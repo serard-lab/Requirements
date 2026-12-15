@@ -4,9 +4,9 @@
     <IsPackable>false</IsPackable>
   </PropertyGroup>
   <ItemGroup>
-    <PackageReference Include="Microsoft.NET.Test.Sdk" Version="18.3.0" />
-    <PackageReference Include="MSTest.TestAdapter" Version="4.2.3" PrivateAssets="all" />
-    <PackageReference Include="MSTest.TestFramework" Version="4.2.3" />
+    <PackageReference Include="Microsoft.NET.Test.Sdk" />
+    <PackageReference Include="MSTest.TestAdapter" PrivateAssets="all" />
+    <PackageReference Include="MSTest.TestFramework" />
     <ProjectReference Include="../../examples/Saga.Rac/Saga.Rac.csproj" />
     <ProjectReference Include="../../examples/Saga.CSharp/Saga.CSharp.csproj" />
   </ItemGroup>
