@@ -1,0 +1,1185 @@
+# RaC spec schema — the contract for every `*.rac.yaml` file.
+#
+# Format: JSON Schema 2020-12 written in YAML. `rac schema --format json` emits the JSON twin
+# (meta/rac-spec.schema.json) used by editors, MCP tool definitions and structured-output flags.
+#
+# Audience: an AI agent first, a person second. Three kinds of content:
+#   - the schema itself   → what the file may contain (checked by any JSON Schema validator)
+#   - `description`       → what each key means and how to fill it
+#   - `x-rac-authoring`   → the procedure to follow, in order
+#   - `x-rac-rules`       → the rules JSON Schema cannot express, each with its `rac validate` code
+#
+# Status: proposal, like PLAN.md. The three specs of PLAN.md §5 validate against it.
+
+$schema: "https://json-schema.org/draft/2020-12/schema"
+$id: "urn:rac:schema:spec:1"
+title: RaC spec
+description: >-
+  Requirement model of one component, independent of any programming language.
+  It declares a style and an assurance level, a ubiquitous language, then requirements, then
+  features, each feature holding acceptance criteria written in exactly one formalism. Everything else in RaC (types, tests,
+  evidence) is derived from this file. Never write target-language names here: they belong to
+  the mapping (rac-mapping.schema.yaml).
+
+# ─────────────────────────────────────────────────────────────────────────────
+# How to write a spec. Follow the steps in order. Each step names the tool to call.
+# ─────────────────────────────────────────────────────────────────────────────
+x-rac-authoring:
+  roles:
+    agent: >-
+      Drafts and edits specs and mappings, answers diagnostics, proposes criteria, implements.
+      Never approves: approval is `rac approve`, a human gesture (PLAN.md §11.2).
+    solutionEngineer: >-
+      States the intent, answers open questions, reads the rendered spec, approves or rejects.
+  procedure:
+    - step: 1
+      do: 'Read the intent (notes, existing code, conversation). Restate it as requirements.'
+      rule: >-
+        One requirement = one sentence a human can challenge. It states an outcome, not a
+        mechanism. No operation name, no type name, no target-language word. Write it in the
+        shape the spec's `style` asks (see `styles`), and give it an origin: a `source`, or a
+        parent through `refines`, `partOf` or `derivedFrom`.
+    - step: 2
+      do: 'Declare the `language` before any criterion.'
+      rule: >-
+        A criterion may only name what `language` declares. Declare types first, then operations
+        with their signature and preconditions, then generators for every generic parameter.
+    - step: 3
+      do: 'Group behaviour into features. Each feature lists the requirements it satisfies and the operations it publishes.'
+    - step: 4
+      do: 'For each criterion, pick the formalism with `formalismChoice` below.'
+    - step: 5
+      do: 'Write criteria, one observable fact per criterion.'
+      rule: >-
+        Split "returns X and does not call f" into two criteria. A failing criterion must name
+        exactly one broken fact.
+    - step: 6
+      do: 'Check completeness with `completenessChecklist` below, and add the missing criteria.'
+    - step: 7
+      do: 'Add at least one `examples` entry to every criterion a reader could misread.'
+      rule: 'The oracle recomputes every example. An example that contradicts its criterion is an error (RAC104).'
+    - step: 8
+      do: 'Call `rac validate` (MCP tool `rac_validate`). Fix every diagnostic. Repeat until clean.'
+    - step: 9
+      do: 'Record what you could not decide in `questions`, with options. Do not guess silently.'
+    - step: 10
+      do: 'Stop and hand over. Show `rac render` output and `rac impact`. The solution engineer approves with `rac approve`.'
+  styles:
+    what: >-
+      `style` says how requirements are written and which attributes are mandatory. It changes
+      strictness, never meaning: the kernel, the formalisms and the generated types are the same
+      in the three styles. `assurance` is a separate axis: it says how much proof the gate asks.
+    choose:
+      - { if: 'A small library or a pattern, read by its implementers only.', use: simple }
+      - { if: 'A product backlog owned by a team, where a requirement is a user need.', use: business }
+      - { if: 'Software where every requirement must be traced from its origin to its proof. Mandatory for `assurance` `high` and `critical`.', use: industrial }
+    simple:
+      statement: 'Free sentence. The EARS patterns below are advised and reported as information (RAC147).'
+      mandatory: [id, statement]
+    business:
+      statement: 'User story — "As a <role>, I can <capability>, so that <benefit>." `I want` is accepted for `I can`.'
+      mandatory: [id, statement, priority, owner]
+      note: 'The benefit clause is the rationale. Criteria are usually `scenario` or `contract`, read as Given / When / Then.'
+    industrial:
+      statement: 'EARS, mandatory. One `shall`. Clause order — Where, While, When or If-then, the <system> shall <response>.'
+      mandatory: [id, statement, kind, priority, rationale, verification, 'an origin — `source`, `refines`, `partOf` or `derivedFrom`']
+      note: 'A statement that fits no pattern is an error. Every chain of parents ends on a requirement that has a `source` (RAC150).'
+  statementPatterns:
+    origin: 'EARS, the Easy Approach to Requirements Syntax. Five basic patterns, and their combination. Mandatory in the `industrial` style, advised in `simple`.'
+    order: 'Clauses always come in the same order — Where <feature>, While <state>, When <trigger> (or If <condition>, then), the <system> shall <response>.'
+    patterns:
+      - { name: ubiquitous,       template: 'The <system> shall <response>.',                              suggests: 'invariant, or contract with given "true"' }
+      - { name: event-driven,     template: 'When <trigger>, the <system> shall <response>.',              suggests: 'contract, or process' }
+      - { name: state-driven,     template: 'While <state>, the <system> shall <response>.',               suggests: 'scenario, or a `given` on the state' }
+      - { name: unwanted,         template: 'If <unwanted condition>, then the <system> shall <response>.', suggests: 'contract on the error case, or process with `never`' }
+      - { name: optional-feature, template: 'Where <feature is enabled>, the <system> shall <response>.',  suggests: 'a feature with a `toggle`, criteria scoped by `where`' }
+      - { name: complex,          template: 'While <state>, when <trigger>, the <system> shall <response>.', suggests: 'the formalism of the trigger, with the state in `given`' }
+    rules:
+      - 'One `shall` per statement. Two obligations are two requirements.'
+      - 'A number has a unit and a bound: "within 30 seconds", not "quickly".'
+      - 'Name the system, not a class or a function.'
+      - 'A `Where` statement names a feature that has a `toggle` (RAC155).'
+      - 'No vague word (fast, simple, appropriate, user-friendly), no escape clause (if possible, as far as practicable), no open list (etc., and so on), no `and/or` (RAC149).'
+  relationChoice:
+    - { if: 'This requirement says the same thing as another, more precisely. It adds information.', use: refines }
+    - { if: 'This requirement is one piece of a larger one, which is nothing more than the sum of its pieces.', use: partOf }
+    - { if: 'This requirement exists only because another one does: it was obtained from it by analysis.', use: derivedFrom }
+    - { if: 'Both requirements cannot hold in the same configuration.', use: conflictsWith }
+    - { if: 'This requirement replaces one that is retired.', use: supersedes }
+    - { if: 'The origin is outside the specs: a regulation clause, a ticket, an incident.', use: 'source, or traces' }
+    - { if: 'This feature cannot work unless another feature is present.', use: 'requires (on the feature)' }
+    - { if: 'Two features must never be enabled together.', use: 'excludes (on the feature)' }
+    - { if: 'What meets the requirement is not code — a design decision, an architecture element, a procedure.', use: 'an artefact of kind `design` with `satisfies`' }
+    - { if: 'What shows conformance is not a test — an analysis, an inspection, a demonstration.', use: 'an artefact of that kind with `verifies`' }
+  formalismChoice:
+    - if: 'The fact is about ONE call — what it returns, which callbacks it calls, what it leaves unchanged.'
+      use: contract
+    - if: 'The fact is a rule true for ALL values, relating several calls (identity, composition, round trip).'
+      use: invariant
+      note: 'algebraic invariant — `forall` + `holds`'
+    - if: 'The fact is a rule true after ANY series of operations on one object.'
+      use: invariant
+      note: 'state invariant — `forall` a history, `after`, `holds`'
+    - if: 'The fact needs a specific series of calls on one stateful object, and the answer depends on earlier calls.'
+      use: scenario
+    - if: 'The fact is about messages between several contexts over time — order, duplicates, deadlines, compensation.'
+      use: process
+    - if: 'The fact is a NUMBER measured while the system runs — a duration, a throughput, a memory size — with a bound.'
+      use: measure
+      note: 'names the criterion whose scenario is the workload, the statistic and the threshold'
+    - if: 'None fits after an honest attempt.'
+      use: manual
+      note: 'counted and published separately; needs a reviewed checker (RAC120)'
+  completenessChecklist:
+    - 'Every operation listed by a feature has at least one criterion (RAC102).'
+    - 'For an operation taking a sum type, every variant has a `returns` criterion (RAC108).'
+    - 'Every callback parameter (`Fn<A,B>`) has a `calls` criterion per variant — including the case where it must NOT be called.'
+    - 'Every operation has a frame condition — `unchanged` in a contract, or `x'' == x` in `ensures`.'
+    - 'Every operation with a state model has `ensures` for every state field, changed or not.'
+    - 'For a process — the duplicate delivery, the lost reply and the timeout each have a criterion or an entry in `questions`.'
+    - 'Every active requirement is satisfied by a feature, or refined by a requirement that is (RAC105).'
+    - 'Every toggled feature has a criterion that fails when the toggle is inverted, in each state.'
+    - 'Every feature keeps at least one applicable criterion in each configuration where it is enabled (RAC145).'
+    - 'A criterion whose truth depends on a toggle of ANOTHER feature says so with `where`.'
+    - 'Every requirement has an origin, and every chain of parents ends on a `source` (RAC150).'
+    - 'Every number in a quality requirement (a delay, a rate, a size) has a `measure` criterion, or a `process` criterion with `within` when the bound is logical time.'
+    - 'Every requirement whose `verification` is not `test` has an artefact of that kind that `verifies` it (RAC148).'
+  never:
+    - 'Never change a criterion to make a failing test pass. A failing test means the code is wrong, or the spec needs a human decision.'
+    - 'Never reuse or renumber an ID. Retire it with `lifecycle: retired` and name the successor with `supersedes`.'
+    - 'Never write target-language names, file paths or library names in a spec.'
+    - 'Never write to `requirements.lock.yaml`, `policies/**`, `**/*.g.*` or `.rac/**`.'
+    - 'Never call `rac approve`. It is not exposed to agents, and an approval that no human signed fails the gate (RAC115).'
+    - 'Never weaken a criterion (`given` narrowed, `then` loosened, example removed) without an entry in `questions` that says why.'
+    - 'Never add a toggle to make a failing criterion "not applicable". A toggle is a product decision, approved like a requirement.'
+    - 'Never write `on`, `off`, `yes` or `no` for a toggle state. The values are `enabled` and `disabled`.'
+    - 'Never lower `style` or `assurance`, and never loosen a `threshold`, to make a diagnostic or a failure disappear. They are approved like a requirement.'
+    - 'Never invent a `source`. A requirement whose origin you do not know goes to `questions`.'
+    - 'Never write or edit the record an artefact points to in order to make it match. A record is approved by a human, with its digest (RAC154).'
+
+# ─────────────────────────────────────────────────────────────────────────────
+# Rules checked by `rac validate` that a JSON Schema validator cannot check.
+# ─────────────────────────────────────────────────────────────────────────────
+x-rac-rules:
+  - { code: RAC100, severity: error,   rule: "No duplicate YAML key. No duplicate ID inside a spec." }
+  - { code: RAC101, severity: error,   rule: "Every variable in an expression is bound: by the operation signature, by `forall`, by an `is` pattern in `given`, by a `capture`, or by the state model." }
+  - { code: RAC102, severity: error,   rule: "Every operation listed in a feature's `operations` is the `when` of at least one criterion of that feature, or is exercised by one of its scenarios or invariants." }
+  - { code: RAC103, severity: error,   rule: "A criterion's formalism is listed in the spec's `uses` (`manual` is always allowed)." }
+  - { code: RAC104, severity: error,   rule: "Every example and every hand-written `then` of a scenario step agrees with what the oracle computes from the criterion, `ensures` and `returns`." }
+  - { code: RAC105, severity: error,   rule: "Every criterion belongs to a feature. Every feature satisfies at least one requirement. Every requirement whose lifecycle is `active` or `deprecated` is satisfied by at least one feature or one `design` artefact, or is refined by, or has as a part, at least one requirement that is." }
+  - { code: RAC106, severity: error,   rule: "Every referenced ID exists: `satisfies`, `operations`, `when`, `requires`, relations, `imports`. A retired ID is not referenced by a live node." }
+  - { code: RAC107, severity: error,   rule: "Every expression type-checks against `language`. `given` and `holds` are Bool. `returns` has the operation's return type. Each `calls` argument has the callback's input type." }
+  - { code: RAC108, severity: error,   rule: "For an operation whose first parameter is a sum type, the `given` of its `returns` criteria cover every variant." }
+  - { code: RAC110, severity: error,   rule: "A capture is defined by an earlier step before a `then` observes it." }
+  - { code: RAC111, severity: error,   rule: "Every command, event, effect and context named by a process criterion is declared in `language`." }
+  - { code: RAC112, severity: error,   rule: "`imports` form no cycle." }
+  - { code: RAC114, severity: info,    rule: "An entry of `questions` with `by: open` blocks approval, not validation." }
+  - { code: RAC115, severity: error,   rule: "A node presented as approved has a matching signed entry in `requirements.lock.yaml`. Checked by `rac gate`." }
+  - { code: RAC116, severity: error,   rule: "Where the policy asks a co-signed approval for the node's assurance level, the lock entry carries two valid signatures from two different approvers. Checked by `rac gate`." }
+  - { code: RAC120, severity: blocker, rule: "A `manual` criterion names a checker that exists and was reviewed." }
+  - { code: RAC121, severity: error,   rule: "Every generic parameter used by an operation signature or a `forall` has an entry in `language.generators`." }
+  - { code: RAC122, severity: error,   rule: "With a state model, an operation's `ensures` constrains every state field (`x' == …`)." }
+  - { code: RAC123, severity: error,   rule: "A process criterion that uses `eventually` declares `within`." }
+  - { code: RAC124, severity: error,   rule: "No key and no unquoted value is a word that YAML 1.1 reads as a boolean (`on`, `off`, `yes`, `no`, `y`, `n`). Quote it or rename it." }
+  - { code: RAC125, severity: error,   rule: "A spec stays inside the JSON-compatible subset of YAML — no custom tag, no anchor or alias, no multi-document stream, no mapping or sequence used as a key." }
+  - { code: RAC126, severity: error,   rule: "A `measure` criterion exercises a criterion of the same spec that is not itself a `measure` and that applies in the same configurations. `from` and `to` name declared events. The unit fits the quantity. Its environment is declared in `rac.yaml`." }
+  - { code: RAC140, severity: error,   rule: "`refines`, `partOf`, `derivedFrom` and `supersedes` between requirements, and `requires` between features, form no cycle." }
+  - { code: RAC141, severity: error,   rule: "A live node does not refine, derive from or require a `retired` node. `supersedes` names only `retired` nodes." }
+  - { code: RAC142, severity: error,   rule: "Two requirements linked by `conflictsWith` are never both satisfiable in one configuration — the features that satisfy them `exclude` each other, or their criteria carry disjoint `where`." }
+  - { code: RAC143, severity: error,   rule: "A feature requires, directly or transitively, no feature it excludes. A feature without a toggle requires no toggled feature. Of two features that exclude each other, at least one has a toggle." }
+  - { code: RAC144, severity: error,   rule: "A toggle key is unique in the spec. `where` names only features that declare a toggle. A `release` or `experiment` toggle declares `expires`." }
+  - { code: RAC145, severity: error,   rule: "In every valid configuration where a feature is enabled, at least one of its criteria applies." }
+  - { code: RAC146, severity: warning, rule: "A toggle past its `expires` date is reported, and fails the gate after the grace period of the policy." }
+  - { code: RAC147, severity: by-style, rule: "A requirement statement follows the shape of the spec's style — a user story in `business`, an EARS pattern with a single `shall` in `industrial`. Error in those two styles. In `simple`, a statement that fits no EARS pattern is reported as information." }
+  - { code: RAC148, severity: error,   rule: "A requirement whose `verification` is `analysis`, `inspection` or `demonstration` is verified by at least one artefact of that kind." }
+  - { code: RAC149, severity: by-style, rule: "A statement contains no vague word, no escape clause, no open list and no `and/or`. Warning in `industrial`, information elsewhere." }
+  - { code: RAC150, severity: by-style, rule: "Every requirement has an origin — following `refines`, `partOf` and `derivedFrom` upward always ends on a requirement that has a `source`. Error in `industrial`, information elsewhere." }
+  - { code: RAC151, severity: error,   rule: "Assurance does not decrease downward — a requirement's assurance level is at least that of every requirement it refines, is part of or derives from. A feature takes the highest level of the requirements it satisfies." }
+  - { code: RAC152, severity: error,   rule: "A spec, or a requirement, whose assurance is `high` or `critical` is in a spec of style `industrial`." }
+  - { code: RAC153, severity: error,   rule: "Levels do not go up along a relation — the target of `refines` and `partOf` is at the same `level` as the source or above it (stakeholder, then system, then software)." }
+  - { code: RAC154, severity: error,   rule: "An artefact's `ref` resolves to a file of the repository or to a URL, and its digest is the one a human approved in `requirements.lock.yaml`. A changed record is `stale`. Checked by `rac gate`." }
+  - { code: RAC155, severity: warning, rule: "The statement and the structure agree — a `Where` statement is satisfied by a feature that has a `toggle`, and a requirement of kind `quality` with a number in its statement has a `measure` criterion or a `within`." }
+
+type: object
+additionalProperties: false
+required: [spec, version, style, uses, language, requirements, features]
+
+properties:
+  spec:
+    description: >-
+      Immutable identifier of the spec. Prefix of every qualified ID (`RESULT:AC-MAP-003`) and
+      namespace of the generated types. Upper case.
+    type: string
+    pattern: "^[A-Z][A-Z0-9]*$"
+    examples: [RESULT, BUILDER, SAGA]
+  version:
+    description: Semantic version of the spec. Bump the major number when an approved criterion changes meaning.
+    type: string
+    pattern: "^[0-9]+\\.[0-9]+\\.[0-9]+(-[0-9A-Za-z.-]+)?$"
+  title:
+    type: string
+  description:
+    description: Free prose for readers. Enters no hash and is never checked.
+    type: string
+  style:
+    description: >-
+      How the requirements of this spec are written, and which of their attributes are
+      mandatory. No default — state it. It changes strictness, never meaning (see
+      `x-rac-authoring.styles`).
+    oneOf:
+      - { const: simple,     description: "Free statements, two mandatory keys. For a library or a pattern." }
+      - { const: business,   description: "User stories, with `priority` and `owner`. For a product backlog." }
+      - { const: industrial, description: "EARS statements, with `kind`, `priority`, `rationale`, `verification` and an origin. For software where the proof is mandatory." }
+  assurance:
+    description: >-
+      How much proof the gate asks for this spec. The policy gives each level its thresholds —
+      coverage, mutation, fuzzing, who signs, which tools must be qualified (PLAN.md §2.10).
+      A requirement can raise it for itself. `high` and `critical` need the `industrial` style.
+    $ref: "#/$defs/assurance"
+    default: standard
+  uses:
+    description: Formalisms this spec may use. Declare only those actually used.
+    type: array
+    minItems: 1
+    uniqueItems: true
+    items: { enum: [contract, invariant, scenario, process, measure] }
+  imports:
+    description: >-
+      Other specs whose types this one names, as `SPEC.Type` (for example `RESULT.Result<Document, BuildError>`).
+      No cycle (RAC112).
+    type: array
+    uniqueItems: true
+    items: { $ref: "#/$defs/specId" }
+  language: { $ref: "#/$defs/language" }
+  requirements:
+    type: array
+    minItems: 1
+    items: { $ref: "#/$defs/requirement" }
+  features:
+    type: array
+    minItems: 1
+    items: { $ref: "#/$defs/feature" }
+  artefacts:
+    description: >-
+      What takes part in the proof without being code or a test — a design document, an
+      analysis, an inspection record, a demonstration. Each is a node of the chain, with a
+      reference and a digest approved by a human.
+    type: array
+    items: { $ref: "#/$defs/artefact" }
+  questions:
+    description: >-
+      What the author could not decide. An agent writes its doubts here instead of guessing.
+      An open question blocks approval (RAC114).
+    type: array
+    items: { $ref: "#/$defs/question" }
+
+allOf:
+  - if: { properties: { uses: { contains: { const: scenario } } }, required: [uses] }
+    then:
+      properties:
+        language: { required: [state, operations] }
+  - if: { properties: { uses: { contains: { const: contract } } }, required: [uses] }
+    then:
+      properties:
+        language: { required: [operations] }
+  - if: { properties: { uses: { contains: { const: process } } }, required: [uses] }
+    then:
+      properties:
+        language: { required: [contexts, events, correlation] }
+  - if: { properties: { style: { const: business } }, required: [style] }
+    then:
+      properties:
+        requirements:
+          items:
+            required: [priority, owner]
+            properties:
+              statement: { pattern: "^As an? .+ I (can|want) .+\\.$" }
+  - if: { properties: { style: { const: industrial } }, required: [style] }
+    then:
+      properties:
+        requirements:
+          items:
+            required: [kind, priority, rationale, verification]
+            anyOf:
+              - required: [source]
+              - required: [refines]
+              - required: [partOf]
+              - required: [derivedFrom]
+            properties:
+              statement:
+                pattern: "^(?!.*\\bshall\\b.*\\bshall\\b)(Where .+, )?([Ww]hile .+, )?([Ww]hen .+, |[Ii]f .+, then )?[Tt]he .+ shall .+\\.$"
+  - if: { properties: { assurance: { enum: [high, critical] } }, required: [assurance] }
+    then:
+      properties:
+        style: { const: industrial }
+
+$defs:
+
+  # ── Identifiers ────────────────────────────────────────────────────────────
+  specId:
+    type: string
+    pattern: "^[A-Z][A-Z0-9]*$"
+  requirementRef:
+    description: "`REQ-001` inside the spec, `OTHER:REQ-001` for an imported spec."
+    type: string
+    pattern: "^([A-Z][A-Z0-9]*:)?REQ-[0-9]{3}$"
+  featureId:
+    type: string
+    pattern: "^FEAT-[A-Z][A-Z0-9]*(-[A-Z0-9]+)*$"
+  featureRef:
+    description: "`FEAT-MAP` inside the spec, `OTHER:FEAT-MAP` for an imported spec."
+    type: string
+    pattern: "^([A-Z][A-Z0-9]*:)?FEAT-[A-Z][A-Z0-9]*(-[A-Z0-9]+)*$"
+  criterionId:
+    description: "`AC-<FEATURE WORD>-<3 digits>`. Take the next free number; never reuse one."
+    type: string
+    pattern: "^AC-[A-Z][A-Z0-9]*-[0-9]{3}$"
+  criterionRef:
+    type: string
+    pattern: "^([A-Z][A-Z0-9]*:)?AC-[A-Z][A-Z0-9]*-[0-9]{3}$"
+  operationId:
+    type: string
+    pattern: "^OP-[A-Z][A-Z0-9]*(-[A-Z0-9]+)*$"
+  preconditionId:
+    type: string
+    pattern: "^PRE-[A-Z][A-Z0-9]*(-[A-Z0-9]+)*$"
+  exampleId:
+    type: string
+    pattern: "^EX-[A-Z][A-Z0-9]*-[0-9]{3}$"
+  artefactId:
+    type: string
+    pattern: "^ART-[A-Z][A-Z0-9]*(-[A-Z0-9]+)*$"
+  identifier:
+    type: string
+    pattern: "^[a-z][A-Za-z0-9]*$"
+  typeName:
+    description: A PascalCase name, as used for types, variants, commands and events.
+    type: string
+    pattern: "^[A-Z][A-Za-z0-9]*$"
+
+  # ── Expression language ────────────────────────────────────────────────────
+  expression:
+    description: |-
+      One expression of the RaC expression language, written as a YAML string.
+      The same language is used in `given`, `then`, `returns`, `holds`, `ensures` and examples.
+
+        expr     := literal | variable | call | constructor | match | binary | conditional | field | list
+        literal  := 42 | 'text' | true | false | None | []
+        variable := x              a bound name (RAC101)
+                  | x'             the value of state field x AFTER the operation (only in `ensures`)
+        call     := map(r, f)      an operation, by its `name`; or a built-in
+        constructor := Ok(x) | Err(e) | Some(v) | Document(t, sections)   variant or record, positional
+        match    := r is Ok(x)     true when r is that variant; binds x for the rest of the criterion
+        binary   := a == b | a != b | a && b | a || b | a implies b | xs ++ ys | a < b | a <= b
+        conditional := c ? a : b
+        field    := d.title
+        list     := [a, b, c]
+
+      Built-ins: `compose(g, f)` (g after f), `identity`, `length(xs)`, `contains(xs, x)`.
+      Predefined types: Bool, Int32, String, List<T>, Option<T>, Fn<A,B>, Duration.
+      Strings inside an expression use single quotes: "Ok(Document('Guide', []))".
+      No assignment, no loop, no I/O, no target-language syntax.
+    type: string
+    minLength: 1
+  typeExpression:
+    description: >-
+      A type: predefined (`Int32`, `List<String>`, `Fn<T,U>`), declared in `language.types`
+      (`Result<T,E>`), imported (`RESULT.Result<Document, BuildError>`), a generic parameter (`T`),
+      or `Self` in the signature of an operation on a stateful object.
+    type: string
+    minLength: 1
+  value:
+    description: A concrete value in an example or a step — a YAML scalar, or an expression without free variables.
+    type: [string, number, boolean]
+  duration:
+    description: ISO 8601 duration.
+    type: string
+    pattern: "^PT([0-9]+H)?([0-9]+M)?([0-9]+(\\.[0-9]+)?S)?$"
+    examples: [PT30S, PT5M]
+
+  # ── Ubiquitous language ────────────────────────────────────────────────────
+  language:
+    description: >-
+      Everything the criteria of this spec are allowed to name. Write it before the criteria.
+      A term missing here is a validation error, not something to work around.
+    type: object
+    additionalProperties: false
+    properties:
+      types:
+        description: Data types without identity. The key is the type with its generic parameters.
+        type: object
+        propertyNames: { pattern: "^[A-Z][A-Za-z0-9]*(<[A-Z][A-Za-z0-9]*(, ?[A-Z][A-Za-z0-9]*)*>)?$" }
+        additionalProperties: { $ref: "#/$defs/typeDefinition" }
+        examples:
+          - { "Result<T,E>": { variants: { Ok: T, Err: E } } }
+      operations:
+        type: array
+        items: { $ref: "#/$defs/operation" }
+      preconditions:
+        type: array
+        items: { $ref: "#/$defs/precondition" }
+      generators:
+        description: >-
+          For each generic parameter, the concrete types substituted to draw test cases.
+          Every combination is exercised, so keep each list short (two is usual).
+        type: object
+        propertyNames: { pattern: "^[A-Z][A-Za-z0-9]*$" }
+        additionalProperties:
+          type: array
+          minItems: 1
+          uniqueItems: true
+          items: { $ref: "#/$defs/typeExpression" }
+        examples:
+          - { T: [Int32, String], E: [String, Int32] }
+      state:
+        description: >-
+          Abstract state model of one instance, for `scenario` and state invariants. It is a model
+          for the oracle, not a design for the implementation: use the smallest state that explains
+          every return value.
+        type: object
+        propertyNames: { pattern: "^[a-z][A-Za-z0-9]*$" }
+        additionalProperties:
+          type: object
+          additionalProperties: false
+          required: [type, initial]
+          properties:
+            type: { $ref: "#/$defs/typeExpression" }
+            initial: { $ref: "#/$defs/expression" }
+      contexts:
+        description: Bounded contexts that exchange messages in a `process`.
+        type: array
+        minItems: 2
+        uniqueItems: true
+        items: { $ref: "#/$defs/identifier" }
+      correlation:
+        description: Name of the field that relates all the messages of one conversation.
+        $ref: "#/$defs/identifier"
+      commands:
+        description: Requests addressed to one context.
+        type: object
+        propertyNames: { $ref: "#/$defs/typeName" }
+        additionalProperties:
+          type: object
+          additionalProperties: false
+          required: [to]
+          properties:
+            to: { $ref: "#/$defs/identifier" }
+            fields: { type: array, items: { $ref: "#/$defs/identifier" } }
+      events:
+        description: Facts published by one context. Name them in the past tense.
+        type: object
+        propertyNames: { $ref: "#/$defs/typeName" }
+        additionalProperties:
+          type: object
+          additionalProperties: false
+          required: [from]
+          properties:
+            from: { $ref: "#/$defs/identifier" }
+            fields: { type: array, items: { $ref: "#/$defs/identifier" } }
+      effects:
+        description: >-
+          Observable business state changes, named `<context>.<verb>`. Declared so that a criterion
+          can count how many times one was committed (idempotence).
+        type: object
+        propertyNames: { pattern: "^[a-z][A-Za-z0-9]*\\.[a-z][A-Za-z0-9]*$" }
+        additionalProperties:
+          type: object
+          additionalProperties: false
+          required: [in, causedBy]
+          properties:
+            in: { $ref: "#/$defs/identifier" }
+            causedBy: { $ref: "#/$defs/typeName", description: "The command that triggers the effect. (Not `on` — YAML 1.1 parsers read that key as the boolean true.)" }
+
+  typeDefinition:
+    description: Exactly one of `variants` (sum type), `record` (product type) or `enum`.
+    type: object
+    additionalProperties: false
+    minProperties: 1
+    maxProperties: 1
+    properties:
+      variants:
+        description: "Sum type. Each variant carries one payload type, or `null` for none."
+        type: object
+        minProperties: 2
+        propertyNames: { $ref: "#/$defs/typeName" }
+        additionalProperties:
+          oneOf: [{ $ref: "#/$defs/typeExpression" }, { type: "null" }]
+      record:
+        description: Product type. Field order is the constructor's positional order.
+        type: object
+        minProperties: 1
+        propertyNames: { $ref: "#/$defs/identifier" }
+        additionalProperties: { $ref: "#/$defs/typeExpression" }
+      enum:
+        type: array
+        minItems: 1
+        uniqueItems: true
+        items: { $ref: "#/$defs/typeName" }
+
+  operation:
+    type: object
+    additionalProperties: false
+    required: [id, signature]
+    properties:
+      id: { $ref: "#/$defs/operationId" }
+      name:
+        description: >-
+          Name used to call the operation inside expressions. Defaults to the ID without `OP-`,
+          in lower camel case: `OP-SET-TITLE` is called `setTitle`.
+        $ref: "#/$defs/identifier"
+      description: { type: string }
+      signature:
+        description: >-
+          `(name: Type, …) -> ReturnType`. The parameter names are the variables criteria may use.
+          For an operation on a stateful object, omit the receiver and use `Self` to return it.
+        type: string
+        pattern: "^\\(.*\\)\\s*->\\s*\\S.*$"
+        examples:
+          - "(r: Result<T,E>, f: Fn<T,U>) -> Result<U,E>"
+          - "(value: String) -> Self"
+      requires:
+        description: Preconditions of the caller. A case outside a precondition is never generated.
+        type: array
+        uniqueItems: true
+        items: { $ref: "#/$defs/preconditionId" }
+      ensures:
+        description: >-
+          Postcondition on the state model (scenario specs). Constrain EVERY state field, with `x'`
+          for the value after the call (RAC122).
+        $ref: "#/$defs/expression"
+        examples: ["title' == Some(value) && sections' == sections"]
+      returns:
+        description: Return value computed from the state BEFORE the call. Omit for an operation returning `Self`.
+        $ref: "#/$defs/expression"
+
+  precondition:
+    type: object
+    additionalProperties: false
+    required: [id, statement, enforcedBy]
+    properties:
+      id: { $ref: "#/$defs/preconditionId" }
+      statement: { type: string, minLength: 1 }
+      enforcedBy:
+        description: How tests guarantee the precondition holds.
+        oneOf:
+          - { const: generators,     description: The generators never produce a violating input. }
+          - { const: tabulated-stub, description: The test double given for a callback makes it true by construction. }
+          - { const: manual,         description: "Stated and reviewed, not mechanically ensured. Published as an assumption." }
+
+  # ── Kernel: requirement, feature, criterion ────────────────────────────────
+  lifecycle:
+    description: >-
+      Where the node stands in the life of the product. `proposed` — written down, not yet
+      committed; reported, never blocks the gate, may lack features or criteria. `active` — the
+      gate applies (default). `deprecated` — still verified, scheduled for removal. `retired` —
+      removed; the ID stays reserved for ever.
+    enum: [proposed, active, deprecated, retired]
+    default: active
+
+  assurance:
+    description: >-
+      `basic` — a prototype, measures are reported. `standard` — the default policy.
+      `high` — coverage counted from criterion tests only, over the whole deliverable, and a
+      co-signed approval. `critical` — `high`, plus condition-level coverage (MC/DC) and
+      qualified tools. What a level asks is in the policy, never here.
+    enum: [basic, standard, high, critical]
+
+  source:
+    description: Where the requirement comes from. Lets an auditor go back to the origin.
+    type: object
+    additionalProperties: false
+    required: [kind, ref]
+    properties:
+      kind:
+        oneOf:
+          - { const: stakeholder, description: A person or a team that asked for it. }
+          - { const: regulation,  description: A law or a regulatory text. Give the clause. }
+          - { const: standard,    description: A published standard. Give the clause. }
+          - { const: contract,    description: A commitment to a customer or a partner. }
+          - { const: incident,    description: A production incident or a defect that must not recur. }
+          - { const: hazard,      description: "An entry of a hazard, risk or threat analysis. Give its identifier." }
+          - { const: decision,    description: An architecture or product decision record. }
+      ref: { type: string, minLength: 1 }
+
+  requirement:
+    type: object
+    additionalProperties: false
+    required: [id, statement]
+    properties:
+      id:
+        type: string
+        pattern: "^REQ-[0-9]{3}$"
+      title: { type: string }
+      statement:
+        description: >-
+          One sentence a human can challenge, in the shape the spec's `style` asks — a user
+          story in `business`, an EARS pattern of `x-rac-authoring.statementPatterns` in
+          `industrial`. An outcome, not a mechanism. A single `shall`.
+        type: string
+        minLength: 10
+        examples:
+          - "When a payment is definitively rejected, the system shall release the stock reserved for the order within 30 seconds."
+          - "Where payment retry is enabled, the system shall retry a rejected payment once before it cancels the order."
+      kind:
+        description: What sort of requirement this is. Default `functional`.
+        oneOf:
+          - { const: functional, description: Something the system does. }
+          - { const: quality,    description: "How well it does it — give `quality`." }
+          - { const: constraint, description: A limit imposed on the solution. }
+          - { const: interface,  description: An agreement with something outside the system. }
+        default: functional
+      quality:
+        description: The quality characteristic concerned, for `kind` `quality`.
+        enum: [performance, reliability, security, usability, compatibility, maintainability, portability, safety]
+      level:
+        description: >-
+          Where the requirement stands between the need and the code. `stakeholder` — a need,
+          in the stakeholder's terms. `system` — what the whole system does. `software` — what
+          this component does. Criteria are the level below. Levels never go up along `refines`
+          and `partOf` (RAC153).
+        enum: [stakeholder, system, software]
+      assurance:
+        description: Raises the spec's assurance level for this requirement. Never lower than its parents' (RAC151).
+        $ref: "#/$defs/assurance"
+      priority:
+        description: >-
+          MoSCoW. The policy decides what each level does at the gate; by default `must` and
+          `should` block, `could` is reported, `wont` is recorded as out of scope.
+        enum: [must, should, could, wont]
+      lifecycle: { $ref: "#/$defs/lifecycle" }
+      rationale:
+        description: Why the requirement exists. Agents use it to settle open decisions.
+        type: string
+      risk:
+        description: What it costs if the requirement is not met. The policy can ask more evidence for `high`.
+        enum: [low, medium, high]
+      source:
+        type: array
+        minItems: 1
+        items: { $ref: "#/$defs/source" }
+      verification:
+        description: >-
+          How conformance is shown. `test` — by criteria in a formalism (default). The three
+          others need an artefact of the same kind that `verifies` the requirement (RAC148).
+        enum: [test, analysis, inspection, demonstration]
+        default: test
+      owner:
+        description: Who answers questions about it. A team or a role, not a person's name.
+        type: string
+      tags:
+        type: array
+        uniqueItems: true
+        items: { type: string, pattern: "^[a-z][a-z0-9-]*$" }
+      refines:
+        description: >-
+          This requirement states the target more precisely — it adds information. The target
+          is satisfied only if every requirement that refines it is. A refined requirement needs
+          no feature of its own. For a plain breakdown into pieces, use `partOf`.
+        type: array
+        uniqueItems: true
+        items: { $ref: "#/$defs/requirementRef" }
+      partOf:
+        description: >-
+          The requirement this one is a piece of (containment). One parent at most, so the
+          breakdown is a tree. The parent is satisfied only if all its parts are, and it carries
+          no feature of its own.
+        $ref: "#/$defs/requirementRef"
+      derivedFrom:
+        description: >-
+          This requirement exists because of the target and was obtained from it by analysis.
+          Each is judged on its own, but a semantic change of the target sends this one back to
+          approval.
+        type: array
+        uniqueItems: true
+        items: { $ref: "#/$defs/requirementRef" }
+      conflictsWith:
+        description: Both cannot hold in the same configuration. Symmetric — declare it on one side (RAC142).
+        type: array
+        uniqueItems: true
+        items: { $ref: "#/$defs/requirementRef" }
+      supersedes:
+        description: The retired requirements this one replaces.
+        type: array
+        uniqueItems: true
+        items: { $ref: "#/$defs/requirementRef" }
+      traces:
+        description: >-
+          Weak links to documents outside the specs — a URL, a ticket, a clause. They enter no
+          hash and change no status. Prefer a precise relation when one exists.
+        type: array
+        uniqueItems: true
+        items: { type: string, minLength: 1 }
+    if:   { properties: { kind: { const: quality } }, required: [kind] }
+    then: { required: [quality] }
+
+  toggle:
+    description: >-
+      Makes the feature optional at run time or at build time. The spec says the feature can be
+      enabled or disabled; the mapping says which flag of the deliverable carries the decision.
+      Every criterion of the feature applies only when it is enabled.
+    type: object
+    additionalProperties: false
+    required: [key, kind, default, decided]
+    properties:
+      key:
+        description: Name of the flag, as the flag provider knows it. Unique in the spec.
+        type: string
+        pattern: "^[a-z][a-z0-9]*(-[a-z0-9]+)*$"
+      kind:
+        description: Why the toggle exists. It decides how long it may live.
+        oneOf:
+          - { const: release,    description: "Ships unfinished or unannounced work switched off. Short-lived — needs `expires`." }
+          - { const: experiment, description: "Compares two behaviours on live traffic. Lives as long as the experiment — needs `expires`." }
+          - { const: ops,        description: "Lets operations degrade or cut a behaviour. A kill switch may be permanent." }
+          - { const: permission, description: "Opens the feature to some users or plans. Long-lived." }
+      default:
+        description: The state when the flag provider gives no answer. The `production` configuration uses it.
+        enum: [enabled, disabled]
+      decided:
+        description: Binding time — when the state is fixed.
+        oneOf:
+          - { const: build,   description: Fixed when the deliverable is built. }
+          - { const: startup, description: Read once when the process starts. }
+          - { const: runtime, description: Evaluated at each use; can change while the system runs. }
+      expires:
+        description: Date after which the toggle must be gone (RAC146). ISO 8601 date.
+        type: string
+        pattern: "^[0-9]{4}-[0-9]{2}-[0-9]{2}$"
+      owner: { type: string }
+      description: { type: string }
+    if:   { properties: { kind: { enum: [release, experiment] } }, required: [kind] }
+    then: { required: [expires] }
+
+  toggleState:
+    enum: [enabled, disabled]
+
+  feature:
+    type: object
+    additionalProperties: false
+    required: [id, satisfies, criteria]
+    properties:
+      id: { $ref: "#/$defs/featureId" }
+      title: { type: string }
+      description: { type: string }
+      lifecycle: { $ref: "#/$defs/lifecycle" }
+      owner: { type: string }
+      since:
+        description: Version of the spec in which the feature appeared.
+        type: string
+      satisfies:
+        description: The requirements this feature satisfies. This decomposition is approved by a human (PLAN.md §11.2).
+        type: array
+        minItems: 1
+        uniqueItems: true
+        items: { $ref: "#/$defs/requirementRef" }
+      requires:
+        description: >-
+          Features this one cannot work without. It is conformant only if they are, in the same
+          configuration, and it can be enabled only where they are. No cycle (RAC140).
+        type: array
+        uniqueItems: true
+        items: { $ref: "#/$defs/featureRef" }
+      excludes:
+        description: Features that must never be enabled together with this one. Symmetric — declare it on one side (RAC143).
+        type: array
+        uniqueItems: true
+        items: { $ref: "#/$defs/featureRef" }
+      toggle: { $ref: "#/$defs/toggle" }
+      operations:
+        description: Operations published by the feature. Each needs at least one criterion (RAC102).
+        type: array
+        uniqueItems: true
+        items: { $ref: "#/$defs/operationId" }
+      criteria:
+        type: array
+        minItems: 1
+        items: { $ref: "#/$defs/criterion" }
+
+  criterion:
+    description: One observable fact, formalised by exactly one formalism. The other keys depend on `formalism`.
+    type: object
+    required: [id, formalism]
+    properties:
+      id: { $ref: "#/$defs/criterionId" }
+      title: { type: string }
+      description: { type: string }
+      formalism: { enum: [contract, invariant, scenario, process, measure, manual] }
+      where:
+        description: >-
+          The toggle states in which this criterion applies, by feature ID. Omit it for a fact
+          true in every configuration. A criterion of a toggled feature already implies that its
+          own feature is enabled; use `where` for the toggles of OTHER features.
+        type: object
+        minProperties: 1
+        propertyNames: { $ref: "#/$defs/featureRef" }
+        additionalProperties: { $ref: "#/$defs/toggleState" }
+        examples:
+          - { FEAT-PAYMENT-RETRY: disabled }
+      lifecycle: { $ref: "#/$defs/lifecycle" }
+      supersedes: { type: array, uniqueItems: true, items: { $ref: "#/$defs/criterionRef" } }
+    allOf:
+      - if:   { properties: { formalism: { const: contract } }, required: [formalism] }
+        then: { $ref: "#/$defs/contractBody" }
+      - if:   { properties: { formalism: { const: invariant } }, required: [formalism] }
+        then: { $ref: "#/$defs/invariantBody" }
+      - if:   { properties: { formalism: { const: scenario } }, required: [formalism] }
+        then: { $ref: "#/$defs/scenarioBody" }
+      - if:   { properties: { formalism: { const: process } }, required: [formalism] }
+        then: { $ref: "#/$defs/processBody" }
+      - if:   { properties: { formalism: { const: measure } }, required: [formalism] }
+        then: { $ref: "#/$defs/measureBody" }
+      - if:   { properties: { formalism: { const: manual } }, required: [formalism] }
+        then: { $ref: "#/$defs/manualBody" }
+    unevaluatedProperties: false
+
+  # ── Formalism: contract ────────────────────────────────────────────────────
+  contractBody:
+    description: >-
+      One case of one call. `given` selects the case, `when` names the operation, `then` is the
+      postcondition. Preconditions go on the operation (`requires`), never in `given`.
+    required: [given, when, then]
+    properties:
+      given:
+        description: >-
+          Bool expression over the operation's parameters. Use `is` to select a variant and bind
+          its payload: "r is Err(e)". Use "true" for a fact that holds in every case.
+        $ref: "#/$defs/expression"
+      when: { $ref: "#/$defs/operationId" }
+      then: { $ref: "#/$defs/contractThen" }
+      examples:
+        type: array
+        items: { $ref: "#/$defs/contractExample" }
+  contractThen:
+    description: State exactly one fact per criterion where possible.
+    type: object
+    additionalProperties: false
+    minProperties: 1
+    properties:
+      returns:
+        description: The returned value, as an expression over the variables bound by `given`.
+        $ref: "#/$defs/expression"
+      calls:
+        description: >-
+          For each callback parameter, the exact ordered list of calls it must receive.
+          `[]` means "never called". One entry per call: the argument expression, or a list of
+          argument expressions for a callback with several parameters.
+        type: object
+        propertyNames: { $ref: "#/$defs/identifier" }
+        additionalProperties:
+          type: array
+          items:
+            oneOf:
+              - { $ref: "#/$defs/expression" }
+              - { type: array, items: { $ref: "#/$defs/expression" } }
+        examples:
+          - { f: [] }
+          - { f: ["x"] }
+      unchanged:
+        description: Frame condition — the parameters that must be observably identical after the call.
+        type: array
+        minItems: 1
+        uniqueItems: true
+        items: { $ref: "#/$defs/identifier" }
+  contractExample:
+    description: A concrete case, always replayed. The oracle checks it against the criterion (RAC104).
+    type: object
+    additionalProperties: false
+    required: [id, given]
+    properties:
+      id: { $ref: "#/$defs/exampleId" }
+      title: { type: string }
+      given:
+        description: >-
+          One concrete value per parameter. A callback is given as a tabulated stub
+          `{ stub: { <input>: <output>, … } }`; an input outside the table fails the test.
+        type: object
+        propertyNames: { $ref: "#/$defs/identifier" }
+        additionalProperties:
+          oneOf:
+            - { $ref: "#/$defs/value" }
+            - type: object
+              additionalProperties: false
+              required: [stub]
+              properties:
+                stub:
+                  type: object
+                  additionalProperties: { $ref: "#/$defs/value" }
+      then:
+        description: Optional. When present, the oracle must compute the same result.
+        $ref: "#/$defs/contractThen"
+
+  # ── Formalism: invariant ───────────────────────────────────────────────────
+  invariantBody:
+    description: >-
+      A rule true for all values. Algebraic invariant: `forall` + `holds`, relating several calls.
+      State invariant: `forall` one variable of type `Sequence<Operation>`, `after` that variable,
+      and `holds` over the state model. Always checked by property-based testing.
+    required: [forall, holds]
+    properties:
+      forall:
+        description: Quantified variables and their types.
+        type: object
+        minProperties: 1
+        propertyNames: { $ref: "#/$defs/identifier" }
+        additionalProperties: { $ref: "#/$defs/typeExpression" }
+      after:
+        description: Name of the `Sequence<Operation>` variable played before `holds` is evaluated. Makes it a state invariant.
+        $ref: "#/$defs/identifier"
+      holds:
+        description: Bool expression. For an algebraic invariant, an equality between two expressions.
+        $ref: "#/$defs/expression"
+      examples:
+        description: Concrete bindings of the `forall` variables, always replayed.
+        type: array
+        items:
+          type: object
+          additionalProperties: false
+          required: [id, given]
+          properties:
+            id: { $ref: "#/$defs/exampleId" }
+            given: { type: object }
+
+  # ── Formalism: scenario ────────────────────────────────────────────────────
+  scenarioBody:
+    description: >-
+      A series of steps on one fresh instance. The oracle advances the state model and compares
+      every actual return value with the model's. Needs `language.state`.
+    required: [steps]
+    properties:
+      steps:
+        type: array
+        minItems: 1
+        items: { $ref: "#/$defs/scenarioStep" }
+  scenarioStep:
+    description: >-
+      An action (`when`), an observation (`then`), or both. `then` next to `when` is the expected
+      return value of that call. `then` alone is a Bool expression over captures.
+    type: object
+    additionalProperties: false
+    anyOf:
+      - required: [when]
+      - required: [then]
+    dependentRequired:
+      with: [when]
+      capture: [when]
+    properties:
+      when: { $ref: "#/$defs/operationId" }
+      with:
+        description: The argument, or a list of arguments in signature order.
+        oneOf:
+          - { $ref: "#/$defs/value" }
+          - { type: array, items: { $ref: "#/$defs/value" } }
+      then: { $ref: "#/$defs/expression" }
+      capture:
+        description: Names the value returned by this call, so that a later `then` can observe it.
+        $ref: "#/$defs/identifier"
+
+  # ── Formalism: process ─────────────────────────────────────────────────────
+  processBody:
+    description: >-
+      Messages between contexts over time, replayed by a deterministic simulator. There is no
+      value to compute: `then` holds assertions over the recorded stream of events and effects.
+    required: [when, then]
+    properties:
+      clock:
+        enum: [virtual]
+        default: virtual
+      given:
+        description: Initial facts of the conversation — the correlation value and the state of each context.
+        type: object
+      when:
+        description: Messages delivered, in order.
+        type: array
+        minItems: 1
+        items: { $ref: "#/$defs/processDelivery" }
+      within: { $ref: "#/$defs/duration" }
+      then:
+        type: array
+        minItems: 1
+        items: { $ref: "#/$defs/processAssertion" }
+    if:
+      properties:
+        then: { contains: { required: [eventually] } }
+      required: [then]
+    then:
+      required: [within]
+  processDelivery:
+    description: One delivered message. Other keys are the message's field values.
+    type: object
+    oneOf:
+      - required: [event]
+      - required: [command]
+    properties:
+      event: { $ref: "#/$defs/typeName" }
+      command: { $ref: "#/$defs/typeName" }
+      copies:
+        description: Number of deliveries of the same message (duplicates). Default 1.
+        type: integer
+        minimum: 1
+      delay: { $ref: "#/$defs/duration" }
+    additionalProperties: { $ref: "#/$defs/value" }
+  processAssertion:
+    description: Exactly one of the four assertion forms.
+    oneOf:
+      - description: The effect is committed exactly `committedCount` times. Idempotence.
+        type: object
+        additionalProperties: false
+        required: [effect, committedCount]
+        properties:
+          effect: { type: string, pattern: "^[a-z][A-Za-z0-9]*\\.[a-z][A-Za-z0-9]*$" }
+          committedCount: { type: integer, minimum: 0 }
+      - description: "Causal order — the `before` event is observed before the `after` event."
+        type: object
+        additionalProperties: false
+        required: [before, after]
+        properties:
+          before: { $ref: "#/$defs/typeName" }
+          after: { $ref: "#/$defs/typeName" }
+      - description: Liveness — the event is observed before `within` elapses.
+        type: object
+        additionalProperties: false
+        required: [eventually]
+        properties:
+          eventually: { $ref: "#/$defs/typeName" }
+      - description: Safety — the event is never observed during the window.
+        type: object
+        additionalProperties: false
+        required: [never]
+        properties:
+          never: { $ref: "#/$defs/typeName" }
+
+  # ── Formalism: measure ─────────────────────────────────────────────────────
+  measureBody:
+    description: >-
+      A quantity measured while the system runs, compared with a bound. `scale` says what is
+      measured, `meter` how, `statistic` which number is kept, `threshold` the bound that fails
+      the gate. The oracle computes nothing: a checker compares the samples with the bound, and
+      an environment that is not the declared one gives `inconclusive`.
+    required: [scale, meter, statistic, threshold]
+    properties:
+      scale:
+        type: object
+        additionalProperties: false
+        required: [quantity, unit]
+        properties:
+          quantity: { enum: [duration, throughput, memory, size, count, ratio] }
+          unit:
+            description: "The unit of every number of this criterion — `ms`, `ops/s`, `MiB`, `%`."
+            type: string
+            minLength: 1
+      meter:
+        type: object
+        additionalProperties: false
+        required: [exercise, samples, environment]
+        dependentRequired:
+          from: [to]
+          to: [from]
+        properties:
+          exercise:
+            description: The criterion whose scenario is the workload. Its generated test is replayed on a real clock.
+            $ref: "#/$defs/criterionId"
+          from:
+            description: "For a `process` workload — the event that starts the measured interval. Without `from` and `to`, the whole exercise is measured."
+            $ref: "#/$defs/typeName"
+          to: { $ref: "#/$defs/typeName" }
+          samples: { type: integer, minimum: 1 }
+          warmup:
+            description: Runs discarded before the samples are taken. Default 0.
+            type: integer
+            minimum: 0
+          environment:
+            description: Name of an environment declared in `rac.yaml` — hardware, runtime, load. A result is valid only there.
+            type: string
+            pattern: "^[a-z][a-z0-9]*(-[a-z0-9]+)*$"
+      statistic: { enum: [min, max, mean, p50, p90, p95, p99] }
+      threshold:
+        description: The bound the statistic must respect. Outside it, the criterion fails.
+        $ref: "#/$defs/bound"
+      goal:
+        description: The value aimed at. Reported, never gating.
+        $ref: "#/$defs/bound"
+  bound:
+    type: object
+    additionalProperties: false
+    minProperties: 1
+    properties:
+      max: { type: number }
+      min: { type: number }
+
+  # ── Escape hatch ───────────────────────────────────────────────────────────
+  manualBody:
+    description: >-
+      A criterion no formalism can express. Counted and published separately; their number is the
+      signal that a construct is missing. Try the five formalisms first.
+    required: [statement, checker]
+    properties:
+      statement: { type: string, minLength: 10 }
+      checker:
+        description: Name of a reviewed native checker, one per target (RAC120).
+        type: string
+      reason:
+        description: Why no formalism fits.
+        type: string
+
+  # ── Artefacts ──────────────────────────────────────────────────────────────
+  artefact:
+    description: >-
+      A node of the chain that is not code. A `design` artefact satisfies requirements, like a
+      feature. The three other kinds are records that verify requirements, like a test. The
+      digest of the record is not written here: `rac approve` records it, signed, in the lock
+      file, and a record that changed afterwards is `stale`.
+    type: object
+    additionalProperties: false
+    required: [id, kind, ref]
+    properties:
+      id: { $ref: "#/$defs/artefactId" }
+      title: { type: string }
+      kind:
+        oneOf:
+          - { const: design,        description: "A design or architecture element — it SATISFIES requirements." }
+          - { const: analysis,      description: "A calculation, a model, a proof, a review of a model — it VERIFIES requirements." }
+          - { const: inspection,    description: "An examination of the product or of its documents, with a record." }
+          - { const: demonstration, description: "The behaviour shown once to a witness, with a record." }
+      ref:
+        description: Path from the repository root, or URL, of the document or record.
+        type: string
+        minLength: 1
+      satisfies:
+        type: array
+        minItems: 1
+        uniqueItems: true
+        items: { $ref: "#/$defs/requirementRef" }
+      verifies:
+        type: array
+        minItems: 1
+        uniqueItems: true
+        items: { $ref: "#/$defs/requirementRef" }
+    if:   { properties: { kind: { const: design } }, required: [kind] }
+    then: { required: [satisfies], properties: { verifies: false } }
+    else: { required: [verifies],  properties: { satisfies: false } }
+
+  # ── Open questions ─────────────────────────────────────────────────────────
+  question:
+    type: object
+    additionalProperties: false
+    required: [id, question, by]
+    properties:
+      id:
+        type: string
+        pattern: "^Q-[0-9]{3}$"
+      about:
+        description: IDs of the nodes concerned.
+        type: array
+        items: { type: string }
+      question: { type: string, minLength: 5 }
+      options:
+        type: array
+        items: { type: string }
+      answer:
+        type: [string, "null"]
+      by:
+        description: Who answered. `open` while unanswered. An agent may answer; the answer is approved with the rest of the spec.
+        enum: [open, agent, human]
+      rationale: { type: string }
+    if:   { properties: { by: { enum: [agent, human] } }, required: [by] }
+    then: { required: [answer] }

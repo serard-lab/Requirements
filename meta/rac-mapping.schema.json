@@ -1,0 +1,379 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:rac:schema:mapping:1",
+  "title": "RaC mapping",
+  "description": "Correspondence between one spec and the API of one target language. It contains no behaviour: only where the code lives, what each spec type is called, how a value is built from test data, how it is read back, and how each operation is called. The adapter generated from this file is the only way acceptance tests see the deliverable, so a wrong `observe` can hide a defect.",
+  "x-rac-authoring": {
+    "procedure": [
+      {
+        "step": 1,
+        "do": "Never start from an empty file. Run `rac scaffold mapping --spec <SPEC> --target <target>` (MCP tool `rac_scaffold_mapping`)."
+      },
+      {
+        "step": 2,
+        "do": "Keep every entry the conventions produced unless the existing code or a requirement contradicts it."
+      },
+      {
+        "step": 3,
+        "do": "Resolve each decision with `by: open`. Read the requirements' `rationale` first. Write `chosen`, `by: agent` and a `rationale` that cites a requirement ID."
+      },
+      {
+        "step": 4,
+        "do": "When the deliverable already exists, point `types` and `operations` at the real symbols. Ask the language server for them; do not invent a name."
+      },
+      {
+        "step": 5,
+        "do": "Call `rac validate`, then `rac compile --target <target>`. Fix every diagnostic."
+      },
+      {
+        "step": 6,
+        "do": "Leave `status: draft`. The solution engineer approves with `rac approve`, which sets `reviewed`."
+      }
+    ],
+    "never": [
+      "Never set `status: reviewed` yourself (RAC115).",
+      "Never write an `observe` that normalises, defaults, catches or hides something the deliverable does (RAC109).",
+      "Never put behaviour in a template — a template is a single expression that builds, reads or calls.",
+      "Never map two spec operations to the same target call."
+    ]
+  },
+  "x-rac-rules": [
+    {
+      "code": "RAC109",
+      "severity": "error",
+      "rule": "A mapping does not weaken the contract — `observe` reads exactly what the deliverable exposes, and `construct` builds exactly the value described."
+    },
+    {
+      "code": "RAC113",
+      "severity": "warning",
+      "rule": "A mapping in `status: draft` blocks the gate."
+    },
+    {
+      "code": "RAC114",
+      "severity": "info",
+      "rule": "A decision with `by: open` blocks approval."
+    },
+    {
+      "code": "RAC115",
+      "severity": "error",
+      "rule": "`status: reviewed` has a matching signed entry in `requirements.lock.yaml` for the current hash of the file."
+    },
+    {
+      "code": "RAC130",
+      "severity": "error",
+      "rule": "Every type, variant and operation of the spec has an entry. No entry names something the spec does not declare."
+    },
+    {
+      "code": "RAC131",
+      "severity": "error",
+      "rule": "Every placeholder of a template is known — a parameter name of the operation, a generic parameter, `value`, or the subject of an `observe`."
+    },
+    {
+      "code": "RAC133",
+      "severity": "error",
+      "rule": "Every toggled feature of the spec has an entry in `toggles`, and `flag` names a symbol of the deliverable."
+    },
+    {
+      "code": "RAC132",
+      "severity": "error",
+      "rule": "After `rac compile`, the generated adapter compiles against the deliverable. If it does not, the mapping and the API disagree."
+    }
+  ],
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "target",
+    "spec",
+    "status",
+    "projects",
+    "types",
+    "operations"
+  ],
+  "properties": {
+    "target": {
+      "description": "Target pack that reads this mapping.",
+      "type": "string",
+      "pattern": "^[a-z][a-z0-9]*$",
+      "examples": [
+        "csharp",
+        "typescript",
+        "rust"
+      ]
+    },
+    "spec": {
+      "type": "string",
+      "pattern": "^[A-Z][A-Z0-9]*$"
+    },
+    "status": {
+      "description": "`draft` until a human approves. `reviewed` is written by `rac approve`, never by hand and never by an agent; the authority is the signed entry in the lock file, not this field.",
+      "enum": [
+        "draft",
+        "reviewed"
+      ]
+    },
+    "projects": {
+      "description": "Where the code lives. Names follow the target's packaging — assemblies, npm packages, crates.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "deliverable",
+        "requirements"
+      ],
+      "properties": {
+        "deliverable": {
+          "type": "string",
+          "description": "The shipped project. It references nothing from RaC."
+        },
+        "requirements": {
+          "type": "string",
+          "description": "Generated requirement types and bindings. References the deliverable."
+        },
+        "acceptanceTests": {
+          "type": "string"
+        },
+        "unitTests": {
+          "type": "string"
+        },
+        "evidence": {
+          "type": "string"
+        }
+      }
+    },
+    "types": {
+      "description": "Spec type → target type. The key is written exactly as in the spec's `language.types`.",
+      "type": "object",
+      "minProperties": 1,
+      "additionalProperties": {
+        "type": "string",
+        "minLength": 1
+      },
+      "examples": [
+        {
+          "Result<T,E>": "Acme.Result.Result<T, E>"
+        }
+      ]
+    },
+    "construct": {
+      "description": "How the adapter builds a value from test data. One template per variant or record. Placeholders: `{value}` for the payload, `{T}` for a generic parameter, `{field}` for a record field.",
+      "type": "object",
+      "additionalProperties": {
+        "$ref": "#/$defs/template"
+      },
+      "examples": [
+        {
+          "Ok": "Result<{T}, {E}>.Ok({value})"
+        }
+      ]
+    },
+    "observe": {
+      "description": "How the adapter reads a value back to compare it with the expected one. `variant` yields the variant name; one template per variant yields its payload; one per record field yields the field.",
+      "type": "object",
+      "additionalProperties": {
+        "$ref": "#/$defs/template"
+      },
+      "examples": [
+        {
+          "variant": "{r}.IsOk ? Ok : Err",
+          "Ok": "{r}.Value",
+          "Err": "{r}.Error"
+        }
+      ]
+    },
+    "operations": {
+      "description": "Operation ID → call template. Placeholders are the parameter names of the operation's signature.",
+      "type": "object",
+      "minProperties": 1,
+      "propertyNames": {
+        "pattern": "^OP-[A-Z][A-Z0-9]*(-[A-Z0-9]+)*$"
+      },
+      "additionalProperties": {
+        "$ref": "#/$defs/template"
+      },
+      "examples": [
+        {
+          "OP-MAP": "{r}.Map({f})"
+        }
+      ]
+    },
+    "toggles": {
+      "description": "For each toggled feature of the spec — the symbol of the deliverable that carries the decision, and how the adapter forces its state in a test. The deliverable reads its flags through its own port or flag client; it never references RaC.",
+      "type": "object",
+      "propertyNames": {
+        "pattern": "^FEAT-[A-Z][A-Z0-9]*(-[A-Z0-9]+)*$"
+      },
+      "additionalProperties": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "flag",
+          "set"
+        ],
+        "properties": {
+          "flag": {
+            "description": "The symbol read at the toggle points. `rac trace` checks that it exists and is read.",
+            "type": "string"
+          },
+          "set": {
+            "description": "Template run by the adapter before a case. Placeholder `{enabled}` is the target's boolean.",
+            "$ref": "#/$defs/template"
+          }
+        }
+      },
+      "examples": [
+        {
+          "FEAT-PAYMENT-RETRY": {
+            "flag": "Acme.Orders.IOrderFeatures.PaymentRetry",
+            "set": "sim.Features.PaymentRetry = {enabled}"
+          }
+        }
+      ]
+    },
+    "instance": {
+      "description": "For a spec with a state model — how a fresh instance is created. Provisional until the Builder phase.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "create"
+      ],
+      "properties": {
+        "create": {
+          "$ref": "#/$defs/template"
+        }
+      }
+    },
+    "process": {
+      "description": "For a `process` spec — the handler under test and the ports it is given. Provisional until the Saga phase.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "handler"
+      ],
+      "properties": {
+        "handler": {
+          "type": "string"
+        },
+        "ports": {
+          "type": "object",
+          "additionalProperties": {
+            "type": "string"
+          }
+        },
+        "messages": {
+          "description": "Command or event name → target type.",
+          "type": "object",
+          "additionalProperties": {
+            "type": "string"
+          }
+        }
+      }
+    },
+    "decisions": {
+      "description": "What the pack's conventions could not settle, and who settled it.",
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/decision"
+      }
+    }
+  },
+  "$defs": {
+    "template": {
+      "description": "A single target-language expression with `{placeholder}` holes. No statement, no control flow beyond a conditional expression.",
+      "type": "string",
+      "minLength": 1
+    },
+    "decision": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "id",
+        "question",
+        "options",
+        "chosen",
+        "by"
+      ],
+      "properties": {
+        "id": {
+          "type": "string",
+          "pattern": "^[a-z][a-z0-9]*(-[a-z0-9]+)*$"
+        },
+        "question": {
+          "type": "string",
+          "minLength": 5
+        },
+        "options": {
+          "type": "array",
+          "minItems": 2,
+          "uniqueItems": true,
+          "items": {
+            "type": "string"
+          }
+        },
+        "chosen": {
+          "description": "One of `options`, or `null` while open.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "by": {
+          "description": "`convention` — the pack decided. `open` — nobody yet. `agent` or `human` — who chose.",
+          "enum": [
+            "convention",
+            "open",
+            "agent",
+            "human"
+          ]
+        },
+        "rationale": {
+          "description": "Required for an agent's choice. Cite the requirement that justifies it.",
+          "type": "string"
+        }
+      },
+      "allOf": [
+        {
+          "if": {
+            "properties": {
+              "by": {
+                "const": "open"
+              }
+            },
+            "required": [
+              "by"
+            ]
+          },
+          "then": {
+            "properties": {
+              "chosen": {
+                "type": "null"
+              }
+            }
+          },
+          "else": {
+            "properties": {
+              "chosen": {
+                "type": "string"
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "by": {
+                "const": "agent"
+              }
+            },
+            "required": [
+              "by"
+            ]
+          },
+          "then": {
+            "required": [
+              "rationale"
+            ]
+          }
+        }
+      ]
+    }
+  }
+}

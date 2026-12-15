@@ -1,0 +1,26 @@
+<Project>
+  <!-- Build metadata stays in obj. Products take no compiler or SDK reference. -->
+  <Target Name="RecordSemanticInputs" BeforeTargets="CoreCompile"
+          Condition="'$(DesignTimeBuild)' != 'true' and ($(MSBuildProjectName.EndsWith('.CSharp')) or $(MSBuildProjectName.EndsWith('.Rac')) or '$(IsTestProject)' == 'true')">
+    <GetFileHash Files="@(Compile)" Algorithm="SHA256">
+      <Output TaskParameter="Items" ItemName="_SemanticSource"/>
+    </GetFileHash>
+    <ItemGroup>
+      <_SemanticInput Include="@(ReferencePathWithRefAssemblies->'R|%(FullPath)')" />
+      <_SemanticInput Include="@(_SemanticSource->'S|%(FileHash)|%(FullPath)')" />
+      <_SemanticInput Include="$(DefineConstants)" />
+    </ItemGroup>
+    <WriteLinesToFile File="$(IntermediateOutputPath)rac.inputs" Lines="@(_SemanticInput)" Overwrite="true" WriteOnlyWhenDifferent="true" />
+  </Target>
+  <Target Name="CheckProductDependencies" BeforeTargets="ResolveProjectReferences"
+          Condition="$(MSBuildProjectName.EndsWith('.CSharp'))">
+    <ItemGroup>
+      <InvalidProductReference Include="@(ProjectReference)"
+          Condition="$([System.Text.RegularExpressions.Regex]::IsMatch('%(ProjectReference.Filename)', '(?i)(^rac\.|\.rac$)'))" />
+      <InvalidProductReference Include="@(PackageReference)"
+          Condition="$([System.Text.RegularExpressions.Regex]::IsMatch('%(PackageReference.Identity)', '(?i)(^rac\.|\.rac$)'))" />
+    </ItemGroup>
+    <Error Condition="'@(InvalidProductReference)' != ''"
+           Text="Product projects must not reference RaC. Found @(InvalidProductReference)." />
+  </Target>
+</Project>

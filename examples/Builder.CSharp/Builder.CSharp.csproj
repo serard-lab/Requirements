@@ -1,0 +1,5 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <ItemGroup>
+    <ProjectReference Include="../Result.CSharp/Result.CSharp.csproj" />
+  </ItemGroup>
+</Project>

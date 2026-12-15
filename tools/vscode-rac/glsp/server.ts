@@ -1,0 +1,481 @@
+// The GLSP server of the RaC diagram. It runs inside the extension host, builds the graphical model from the
+// trace, and turns diagram operations into C# source edits.
+import 'reflect-metadata';
+import {
+  Action, ActionHandler, ApplyLabelEditOperation, Args, ClientId, Command, CreateEdgeOperation, CreateNodeOperation,
+  DefaultModelState, DeleteElementOperation, DiagramConfiguration, DiagramModule, EdgeTypeHint, GEdge, GGraph, GLabel,
+  GModelChangeBoundsOperationHandler, GModelChangeRoutingPointsOperationHandler, GModelElement, GModelFactory,
+  GModelRoot, GNode, LabelEditValidator, MaybePromise, ModelState, ModelSubmissionHandler, OperationHandler,
+  PaletteItem, Point, ReconnectEdgeOperation, RequestModelAction, ServerLayoutKind, ShapeTypeHint, SourceModelStorage,
+  ToolPaletteItemProvider, TriggerEdgeCreationAction, TriggerNodeCreationAction, ValidationStatus, getDefaultMapping
+} from '@eclipse-glsp/server';
+import { AbstractLayoutConfigurator, DefaultElementFilter } from '@eclipse-glsp/layout-elk';
+import type { LayoutOptions } from 'elkjs';
+import { inject, injectable } from 'inversify';
+import * as vscode from 'vscode';
+import { Concept, Edge, Workspace } from './workspace';
+
+// eslint-disable-next-line @typescript-eslint/no-require-imports
+const { view, parseView, relationMap, lanes } = require('../diagram');
+// eslint-disable-next-line @typescript-eslint/no-require-imports
+const { relations } = require('../source-edit');
+
+export const kinds = ['spec', 'requirement', 'feature', 'criterion', 'test', 'evidence', 'operation', 'product',
+  'precondition', 'artefact', 'context', 'property', 'risk', 'toggle', 'group', 'kind'];
+const derived = ['contains', 'belongsTo', 'boundTo', 'declaredOn', 'usesType', 'calls', 'checks', 'resultOf', 'assumes',
+  'exercises', 'reads'];
+const plural: Record<string, string> = { criterion: 'Criteria', property: 'Properties' };
+
+// What the server shares with the extension that hosts it.
+export const host: {
+  workspace?: Workspace;
+  focus: Map<string, string>;
+  // Per diagram: whether the next model needs a full layout, because a node has no position yet.
+  layout: Map<string, boolean>;
+  // Per diagram: the graphical model last built, for tests and selection.
+  models: Map<string, GModelRoot>;
+  focused(client: string, id: string): void;
+  column?: vscode.ViewColumn;
+} = { focus: new Map(), layout: new Map(), models: new Map(), focused: () => undefined };
+
+const encode = (prefix: string, value: string) => prefix + Buffer.from(value).toString('base64url');
+export const nodeId = (id: string) => encode('n', id);
+const edgeId = (edge: Edge) => encode('e', JSON.stringify([edge.from, edge.relation, edge.to]));
+export function conceptOf(element: string): string | undefined {
+  return element.startsWith('n') ? Buffer.from(element.slice(1).split('_')[0], 'base64url').toString() : undefined;
+}
+function edgeOf(element: string): Edge | undefined {
+  if (!element.startsWith('e')) return;
+  const [from, relation, to] = JSON.parse(Buffer.from(element.slice(1).split('_')[0], 'base64url').toString());
+  return { from, relation, to };
+}
+
+@injectable()
+export class RacState extends DefaultModelState {
+  focus = '';
+  // The concept whose neighbourhood the current positions belong to.
+  drawn = '';
+  // The view a box or an edge of a relation map opens on double-click.
+  targets = new Map<string, string>();
+}
+
+// A focus is a concept, or a relation map or traceability lanes of a specification.
+export function known(trace: { nodes: { id: string }[] } | undefined, focus: string): boolean {
+  const chosen = parseView(focus);
+  return !!trace?.nodes.some(node => node.id === (chosen ? chosen.spec : focus));
+}
+
+@injectable()
+class RacStorage implements SourceModelStorage {
+  @inject(ModelState) protected state!: RacState;
+
+  loadSourceModel(_action: RequestModelAction): void {
+    this.state.focus = host.focus.get(this.state.clientId) ?? '';
+  }
+
+  saveSourceModel(): void { /* Every operation is saved to the C# source at once. */ }
+}
+
+@injectable()
+class RacConfiguration implements DiagramConfiguration {
+  // The model state depends on this configuration, so the layout flag is read from the shared host.
+  @inject(ClientId) protected client!: string;
+  needsClientLayout = true;
+  animatedUpdate = true;
+
+  get layoutKind(): ServerLayoutKind {
+    return host.layout.get(this.client) !== false ? ServerLayoutKind.AUTOMATIC : ServerLayoutKind.MANUAL;
+  }
+
+  get typeMapping() { return getDefaultMapping(); }
+
+  get shapeTypeHints(): ShapeTypeHint[] {
+    return kinds.map(kind => ({ elementTypeId: 'node:' + kind, deletable: false, reparentable: false,
+      repositionable: true, resizable: false }));
+  }
+
+  get edgeTypeHints(): EdgeTypeHint[] {
+    const all = kinds.map(kind => 'node:' + kind);
+    const types = (list: string[]) => list.map(kind => 'node:' + kind);
+    return [
+      ...Object.entries<{ from: string[]; to: string[] }>(relations).map(([relation, rule]) => ({
+        elementTypeId: 'edge:' + relation, deletable: true, repositionable: true, routable: true,
+        sourceElementTypeIds: types(rule.from), targetElementTypeIds: types(rule.to) })),
+      ...derived.map(relation => ({ elementTypeId: 'edge:' + relation, deletable: false, repositionable: false,
+        routable: true, sourceElementTypeIds: all, targetElementTypeIds: all })),
+      { elementTypeId: 'edge:map', deletable: false, repositionable: false, routable: true,
+        sourceElementTypeIds: ['node:kind'], targetElementTypeIds: ['node:kind'] }
+    ];
+  }
+}
+
+interface Drawn {
+  id: string; kind: string; name: string; label: string; title: string; rows: string[]; status?: string; parent?: string;
+}
+
+@injectable()
+class RacFactory implements GModelFactory {
+  @inject(ModelState) protected state!: RacState;
+
+  createModel(): void {
+    const state = this.state, workspace = host.workspace, trace = workspace?.effective();
+    const old = new Map<string, { position?: Point; size?: { width: number; height: number }; points?: Point[] }>();
+    const collect = (element: GModelElement) => {
+      if (element instanceof GNode) old.set(element.id, { position: element.position, size: element.size });
+      if (element instanceof GEdge) old.set(element.id, { points: element.routingPoints });
+      element.children.forEach(collect);
+    };
+    try { if (state.drawn === state.focus) collect(state.root); } catch { /* No model yet. */ }
+
+    if (trace && !known(trace, state.focus)) {
+      // A renamed or removed concept falls back to its specification.
+      const spec = (parseView(state.focus)?.spec ?? state.focus).split(':')[0];
+      state.focus = trace.nodes.find(node => node.id === spec)?.id ?? trace.nodes.find(node => node.kind === 'spec')?.id ?? '';
+      host.focused(state.clientId, state.focus);
+    }
+    const graph = GGraph.builder().id('rac').addArg('focus', state.focus).build();
+    state.targets.clear();
+    if (!trace || !workspace) {
+      host.layout.set(state.clientId, false);
+      return state.updateRoot(graph);
+    }
+    const created = new Map<string, Concept>(workspace.created.map(node => [node.id, node]));
+    const nodes = new Map<string, GNode>();
+    const groups = new Map<string, GNode>();
+    const add = (parent: GModelElement, child: GModelElement) => { parent.children.push(child); child.parent = parent; };
+    const text = (id: string, type: string, value: string) => GLabel.builder().id(id).type(type).text(value).build();
+    // A box stacks its kind, its name and its rows.
+    const box = (id: string, type: string, classes: string[], kind: string, name: string, nameType: string, rows: string[]) => {
+      const builder = GNode.builder().id(id).type(type).addCssClasses('rac', ...classes)
+        .layout('vbox').addLayoutOption('paddingLeft', 12).addLayoutOption('paddingRight', 12)
+        .addLayoutOption('paddingTop', 8).addLayoutOption('paddingBottom', 8).addLayoutOption('vGap', 2)
+        .addLayoutOption('hAlign', 'left').add(text(id + '_k', 'label:kind', kind)).add(text(id + '_n', nameType, name));
+      rows.forEach((row, index) => builder.add(text(id + '_r' + index, 'label:row', row)));
+      return builder.build();
+    };
+    const conceptBox = (item: Drawn, extra: string[] = []) => {
+      const id = nodeId(item.id);
+      return box(id, 'node:' + item.kind, [item.kind, ...(item.status ? [item.status] : []), ...extra,
+        ...(created.has(item.id) || workspace.renamed.has(item.id) ? ['pending'] : [])],
+      item.kind.toUpperCase() + (['requirement', 'criterion'].includes(item.kind) ? ' · ' + item.label : ''),
+      item.title, 'label:name', item.rows);
+    };
+    const relation = (edge: Edge) => {
+      if (!nodes.has(edge.from) || !nodes.has(edge.to)) return;
+      const id = edgeId(edge);
+      add(graph, GEdge.builder().id(id).type('edge:' + edge.relation).sourceId(nodeId(edge.from)).targetId(nodeId(edge.to))
+        .addCssClasses('rac', edge.relation, ...(relations[edge.relation] ? ['declared'] : ['derived']),
+          ...(workspace.isPending(edge) ? ['pending'] : []))
+        .add(GLabel.builder().id(id + '_l').type('label:edge').text(edge.relation).build()).build());
+    };
+    const chosen = parseView(state.focus);
+    const map = chosen?.mode === 'map' && relationMap(trace, chosen.spec);
+    const traced = chosen?.mode === 'lanes' && lanes(trace, state.focus);
+    if (map) {
+      // One box per kind and one edge per relation, with its number of links and the multiplicity at each end.
+      const ids = new Map<string, string>();
+      for (const { kind, count, view: target } of map.kinds as { kind: string; count: number; view: string }[]) {
+        const id = encode('k', kind);
+        ids.set(kind, id);
+        state.targets.set(id, target);
+        const node = box(id, 'node:kind', ['kind', kind], 'KIND', kind[0].toUpperCase() + kind.slice(1) + ' ×' + count,
+          'label:fixed', []);
+        nodes.set(kind, node);
+        add(graph, node);
+      }
+      const end = (id: string, value: string, position: number) => GLabel.builder().id(id).type('label:end').text(value)
+        .edgePlacement({ position, side: 'top', rotate: false, offset: 4 }).build();
+      for (const link of map.links as { from: string; relation: string; to: string; count: number; view: string;
+        perSource: string; perTarget: string }[]) {
+        const id = encode('m', JSON.stringify([link.from, link.relation, link.to]));
+        state.targets.set(id, link.view);
+        add(graph, GEdge.builder().id(id).type('edge:map').sourceId(ids.get(link.from)!).targetId(ids.get(link.to)!)
+          .addCssClasses('rac', 'map', link.relation, relations[link.relation] ? 'declared' : 'derived')
+          .add(GLabel.builder().id(id + '_l').type('label:edge').text(link.relation + ' · ' + link.count)
+            .edgePlacement({ position: 0.5, side: 'on', rotate: false, offset: 0 }).build())
+          .add(end(id + '_s', link.perTarget, 0.12)).add(end(id + '_t', link.perSource, 0.88)).build());
+      }
+    } else if (traced) {
+      // Every concept of the chosen kinds, its link counts as rows, and every chosen link.
+      for (const item of traced.nodes as (Drawn & { unlinked: boolean })[]) {
+        const node = conceptBox(item, item.unlinked ? ['unlinked'] : []);
+        nodes.set(item.id, node);
+        add(graph, node);
+      }
+      for (const edge of traced.edges as Edge[]) relation(edge);
+    } else {
+      const spec = state.focus.split(':')[0];
+      const extra = workspace.created.filter(node => node.id.startsWith(spec + ':'));
+      const drawn = view(trace, state.focus, extra.map(node => node.id));
+      if (!drawn) {
+        host.layout.set(state.clientId, false);
+        return state.updateRoot(graph);
+      }
+      for (const item of drawn.nodes as Drawn[]) {
+        if (item.id === drawn.focus && item.kind === 'spec') {
+          const id = nodeId(item.id);
+          const head = text(id + '_k', 'label:kind', 'SPEC · ' + item.name + (drawn.summary ? ' · ' + drawn.summary : ''));
+          head.position = { x: 12, y: 10 };
+          nodes.set(item.id, GNode.builder().id(id).type('node:spec').addCssClasses('rac', 'spec', 'focus').add(head).build());
+        } else nodes.set(item.id, conceptBox(item, item.id === drawn.focus ? ['focus'] : []));
+      }
+      // A specification nests its concepts, one group per kind. A kind with one concept needs no group.
+      for (const item of drawn.nodes as Drawn[]) {
+        const node = nodes.get(item.id)!;
+        if (!item.parent) { add(graph, node); continue; }
+        if ((drawn.nodes as Drawn[]).filter(other => other.parent && other.kind === item.kind).length === 1) {
+          add(nodes.get(item.parent)!, node);
+          continue;
+        }
+        let group = groups.get(item.kind);
+        if (!group) {
+          const id = nodeId(item.parent) + '_g' + item.kind;
+          const label = text(id + '_k', 'label:kind',
+            (plural[item.kind] ?? item.kind[0].toUpperCase() + item.kind.slice(1) + 's').toUpperCase());
+          label.position = { x: 10, y: 8 };
+          group = GNode.builder().id(id).type('node:group').addCssClasses('rac', 'group').add(label).build();
+          groups.set(item.kind, group);
+          add(nodes.get(item.parent)!, group);
+        }
+        add(group, node);
+      }
+      for (const edge of drawn.edges as Edge[]) relation(edge);
+    }
+    // Keep the positions the user arranged. A node without one asks for a full layout.
+    const placed = [...nodes.values(), ...groups.values()];
+    for (const [id, node] of created) if (node.position && !old.has(nodeId(id))) old.set(nodeId(id), { position: node.position });
+    const layout = placed.some(node => !old.get(node.id)?.position);
+    host.layout.set(state.clientId, layout);
+    if (!layout) {
+      for (const node of placed) {
+        node.position = old.get(node.id)!.position!;
+        if (!node.layout && old.get(node.id)!.size) node.size = old.get(node.id)!.size!;
+      }
+      for (const child of graph.children)
+        if (child instanceof GEdge && old.get(child.id)?.points) child.routingPoints = old.get(child.id)!.points!;
+    }
+    state.drawn = state.focus;
+    state.updateRoot(graph);
+    host.models.set(state.clientId, graph);
+  }
+}
+
+@injectable()
+export class RacLayoutConfigurator extends AbstractLayoutConfigurator {
+  protected override graphOptions(): LayoutOptions {
+    return {
+      'elk.algorithm': 'layered', 'elk.direction': 'RIGHT', 'elk.edgeRouting': 'ORTHOGONAL',
+      'elk.layered.spacing.nodeNodeBetweenLayers': '56', 'elk.spacing.nodeNode': '16', 'elk.spacing.edgeNode': '14',
+      'elk.spacing.edgeEdge': '10', 'elk.layered.spacing.edgeNodeBetweenLayers': '18',
+      'elk.layered.spacing.edgeEdgeBetweenLayers': '10', 'elk.edgeLabels.inline': 'true',
+      'elk.spacing.edgeLabel': '3', 'elk.layered.nodePlacement.strategy': 'NETWORK_SIMPLEX',
+      'elk.layered.considerModelOrder.strategy': 'NODES_AND_EDGES', 'elk.padding': '[top=20,left=20,bottom=20,right=20]'
+    };
+  }
+
+  protected override nodeOptions(node: GNode): LayoutOptions | undefined {
+    if (node.type === 'node:spec' && node.children.some(child => child instanceof GNode))
+      return { 'elk.algorithm': 'rectpacking', 'elk.aspectRatio': '1.5', 'elk.spacing.nodeNode': '14',
+        'elk.padding': '[top=38,left=14,bottom=14,right=14]' };
+    if (node.type === 'node:group')
+      return { 'elk.algorithm': 'rectpacking', 'elk.aspectRatio': '1.8', 'elk.spacing.nodeNode': '10',
+        'elk.padding': '[top=30,left=10,bottom=10,right=10]', 'elk.nodeSize.constraints': 'MINIMUM_SIZE',
+        'elk.nodeSize.minimum': '(110,40)' };
+    return undefined;
+  }
+}
+
+// Only edge labels are placed by the layout. The labels of a box are arranged by the client.
+@injectable()
+export class RacElementFilter extends DefaultElementFilter {
+  protected override filterLabel(label: GLabel): boolean {
+    return label.parent instanceof GEdge;
+  }
+}
+
+const warn = (message: string | undefined) => { if (message) vscode.window.showWarningMessage(message); };
+
+// A source edit and its inverse, so that undo and redo in the diagram rewrite the source too.
+function sourceCommand(run: () => Promise<unknown>, back: () => Promise<unknown>): Command {
+  return { execute: async () => { await run(); }, undo: async () => { await back(); }, redo: async () => { await run(); } };
+}
+
+@injectable()
+class CreateRelationHandler extends OperationHandler {
+  readonly operationType = CreateEdgeOperation.KIND;
+  readonly label = 'Relation';
+  readonly elementTypeIds = Object.keys(relations).map(relation => 'edge:' + relation);
+
+  getTriggerActions(): TriggerEdgeCreationAction[] {
+    return this.elementTypeIds.map(type => TriggerEdgeCreationAction.create(type));
+  }
+
+  createCommand(operation: CreateEdgeOperation): Command | undefined {
+    const from = conceptOf(operation.sourceElementId), to = conceptOf(operation.targetElementId);
+    if (!from || !to || !host.workspace) return;
+    const edge = { from, relation: operation.elementTypeId.slice(5), to };
+    const workspace = host.workspace;
+    return sourceCommand(async () => warn(await workspace.relate(edge, true)), () => workspace.relate(edge, false));
+  }
+}
+
+@injectable()
+class CreateConceptHandler extends OperationHandler {
+  readonly operationType = CreateNodeOperation.KIND;
+  readonly label = 'Concept';
+  readonly elementTypeIds = ['node:requirement', 'node:feature'];
+  @inject(ModelState) protected state!: RacState;
+
+  getTriggerActions(): TriggerNodeCreationAction[] {
+    return this.elementTypeIds.map(type => TriggerNodeCreationAction.create(type));
+  }
+
+  createCommand(operation: CreateNodeOperation): Command | undefined {
+    const workspace = host.workspace;
+    if (!workspace) return;
+    const spec = this.state.focus.split(':')[0];
+    const run = () => workspace.create(spec, operation.elementTypeId.slice(5), operation.location);
+    // A declaration is removed in the source, where its references are visible.
+    return { execute: async () => { await run(); }, undo: () => undefined, redo: () => undefined, canUndo: () => false };
+  }
+}
+
+@injectable()
+class DeleteRelationHandler extends OperationHandler {
+  readonly operationType = DeleteElementOperation.KIND;
+
+  createCommand(operation: DeleteElementOperation): Command | undefined {
+    const workspace = host.workspace;
+    const edges = operation.elementIds.map(edgeOf).filter((edge): edge is Edge => !!edge);
+    if (!workspace) return;
+    if (!edges.length) return void warn('Only declared relations can be deleted here. Remove a concept in its source file.');
+    const done: Edge[] = [];
+    return sourceCommand(async () => {
+      done.length = 0;
+      for (const edge of edges) {
+        const refusal = await workspace.relate(edge, false);
+        if (refusal) warn(refusal);
+        else done.push(edge);
+      }
+    }, async () => { for (const edge of done) await workspace.relate(edge, true); });
+  }
+}
+
+@injectable()
+class ReconnectRelationHandler extends OperationHandler {
+  readonly operationType = ReconnectEdgeOperation.KIND;
+
+  createCommand(operation: ReconnectEdgeOperation): Command | undefined {
+    const workspace = host.workspace, before = edgeOf(operation.edgeElementId);
+    const from = conceptOf(operation.sourceElementId), to = conceptOf(operation.targetElementId);
+    if (!workspace || !before || !from || !to) return;
+    const after = { from, relation: before.relation, to };
+    if (after.from === before.from && after.to === before.to) return;
+    const refusal = workspace.allows(after);
+    if (refusal) return void warn(refusal);
+    let moved = false;
+    return sourceCommand(async () => {
+      const failed = await workspace.relate(after, true);
+      moved = !failed;
+      warn(failed ?? await workspace.relate(before, false));
+    }, async () => {
+      if (!moved) return;
+      await workspace.relate(before, true);
+      await workspace.relate(after, false);
+    });
+  }
+}
+
+@injectable()
+class RenameHandler extends OperationHandler {
+  readonly operationType = ApplyLabelEditOperation.KIND;
+
+  createCommand(operation: ApplyLabelEditOperation): Command | undefined {
+    const workspace = host.workspace, id = conceptOf(operation.labelId);
+    const before = id && workspace?.concept(id)?.name;
+    if (!workspace || !id || !before || before === operation.text) return;
+    return sourceCommand(async () => warn(await workspace.rename(id, operation.text)), () => workspace.rename(id, before));
+  }
+}
+
+@injectable()
+class RenameValidator extends LabelEditValidator {
+  validate(label: string, element: GModelElement): ValidationStatus {
+    const id = conceptOf(element.id), node = id && host.workspace?.concept(id);
+    const error = (message: string) => ({ severity: ValidationStatus.Severity.ERROR, message });
+    if (!node || node.kind === 'evidence') return error('This box has no declaration to rename.');
+    if (!/^[A-Za-z_][A-Za-z0-9_]*$/.test(label)) return error('A name must be a C# identifier.');
+    return { severity: ValidationStatus.Severity.OK };
+  }
+}
+
+@injectable()
+class RacPalette extends ToolPaletteItemProvider {
+  getItems(_args?: Args): PaletteItem[] {
+    const item = (id: string, label: string, action: Action, icon: string): PaletteItem =>
+      ({ id, label, sortString: label, actions: [action as PaletteItem.TriggerElementCreationAction], icon });
+    return [
+      { id: 'relations', label: 'Declare a relation', sortString: 'A', actions: [], icon: 'symbol-property',
+        children: Object.keys(relations).map(relation =>
+          item('edge:' + relation, relation, TriggerEdgeCreationAction.create('edge:' + relation), 'arrow-right')) },
+      { id: 'concepts', label: 'Add a concept', sortString: 'B', actions: [], icon: 'symbol-class',
+        children: [
+          item('node:requirement', 'requirement', TriggerNodeCreationAction.create('node:requirement'), 'checklist'),
+          item('node:feature', 'feature', TriggerNodeCreationAction.create('node:feature'), 'package')] }
+    ];
+  }
+}
+
+// Actions of the diagram itself: select another concept, open a declaration, or redraw after a new trace.
+@injectable()
+class RacActionHandler implements ActionHandler {
+  readonly actionKinds = ['racFocus', 'racOpen', 'racRefresh'];
+  @inject(ModelState) protected state!: RacState;
+  @inject(ModelSubmissionHandler) protected submission!: ModelSubmissionHandler;
+
+  execute(action: Action & { elementId?: string; view?: string }): MaybePromise<Action[]> {
+    const id = action.elementId && conceptOf(action.elementId);
+    if (action.kind === 'racOpen') {
+      if (id) host.workspace?.reveal(id, host.column, false);
+      return [];
+    }
+    if (action.kind === 'racFocus') {
+      // A box or an edge of a relation map names the lanes it opens. A command names a view directly.
+      const target = action.view ?? (action.elementId && this.state.targets.get(action.elementId)) ?? id;
+      if (!target || target === this.state.focus || !known(host.workspace?.effective(), target)) return [];
+      this.state.focus = target;
+      host.focused(this.state.clientId, target);
+    }
+    return this.submission.submitModel();
+  }
+}
+
+@injectable()
+export class RacDiagramModule extends DiagramModule {
+  readonly diagramType = 'rac';
+
+  protected bindSourceModelStorage() { return RacStorage; }
+  protected bindModelState() { return { service: RacState }; }
+  protected bindDiagramConfiguration() { return RacConfiguration; }
+  protected bindGModelFactory() { return RacFactory; }
+  protected override bindToolPaletteItemProvider() { return RacPalette; }
+  protected override bindLabelEditValidator() { return RenameValidator; }
+
+  protected override configureActionHandlers(binding: Parameters<DiagramModule['configureActionHandlers']>[0]): void {
+    super.configureActionHandlers(binding);
+    binding.add(RacActionHandler);
+  }
+
+  protected override configureOperationHandlers(binding: Parameters<DiagramModule['configureOperationHandlers']>[0]): void {
+    super.configureOperationHandlers(binding);
+    binding.add(GModelChangeBoundsOperationHandler);
+    binding.add(GModelChangeRoutingPointsOperationHandler);
+    binding.add(CreateRelationHandler);
+    binding.add(CreateConceptHandler);
+    binding.add(DeleteRelationHandler);
+    binding.add(ReconnectRelationHandler);
+    binding.add(RenameHandler);
+  }
+}
+
+export type { GModelRoot };

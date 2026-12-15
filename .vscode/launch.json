@@ -1,0 +1,39 @@
+{
+  "version": "0.2.0",
+  "configurations": [
+    {
+      // VS Code leaves the host empty when asked for a folder that another window already has open,
+      // so the host opens the repository through a workspace file instead.
+      "name": "Run RaC Links",
+      "type": "extensionHost",
+      "request": "launch",
+      "args": [
+        "--extensionDevelopmentPath=${workspaceFolder}/tools/vscode-rac",
+        "${workspaceFolder}/.vscode/RaC.code-workspace"
+      ]
+    },
+    {
+      "name": "Run RaC Links (payment retry diagram)",
+      "type": "extensionHost",
+      "request": "launch",
+      "args": [
+        "--extensionDevelopmentPath=${workspaceFolder}/tools/vscode-rac",
+        "${workspaceFolder}/.vscode/RaC.code-workspace"
+      ],
+      "env": { "RAC_DEMO": "retry" }
+    },
+    {
+      // Runs host-test.js in your own profile, with your sign-ins and extensions. The test edits and saves
+      // examples/Saga.Rac/Saga.Specification.cs, then undoes each edit, and restores the rac.* settings it changes.
+      // Build the extension first (npm run build in tools/vscode-rac). The result is in .rac/host-test.txt.
+      "name": "Test RaC Links",
+      "type": "extensionHost",
+      "request": "launch",
+      "args": [
+        "--extensionDevelopmentPath=${workspaceFolder}/tools/vscode-rac",
+        "--extensionTestsPath=${workspaceFolder}/tools/vscode-rac/host-test.js",
+        "${workspaceFolder}/.vscode/RaC.code-workspace"
+      ]
+    }
+  ]
+}

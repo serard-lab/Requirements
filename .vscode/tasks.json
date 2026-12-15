@@ -1,0 +1,31 @@
+{
+  "version": "2.0.0",
+  "tasks": [
+    {
+      // Writes .rac/trace.<framework>.json for each chosen framework, one after the other, because every run builds
+      // the same projects. With both, net11.0 runs last, so its trace is the newest and the diagram shows it.
+      "label": "RaC: Run checks",
+      "type": "shell",
+      "command": "foreach ($framework in '${input:framework}'.Split(' ')) { dotnet run --project tests/RaC.Checks -c Release -f $framework; if ($LASTEXITCODE) { exit $LASTEXITCODE } }",
+      "options": {
+        "cwd": "${workspaceFolder}",
+        "shell": { "executable": "pwsh", "args": ["-NoProfile", "-Command"] }
+      },
+      "problemMatcher": "$msCompile",
+      "group": "test"
+    }
+  ],
+  "inputs": [
+    {
+      "id": "framework",
+      "type": "pickString",
+      "description": "Run the RaC checks for which target framework?",
+      "options": [
+        { "label": "net11.0", "value": "net11.0" },
+        { "label": "net10.0", "value": "net10.0" },
+        { "label": "Both (net10.0, then net11.0)", "value": "net10.0 net11.0" }
+      ],
+      "default": "net11.0"
+    }
+  ]
+}

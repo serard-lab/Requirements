@@ -1,0 +1,4 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup><OutputType>Exe</OutputType><AssemblyName>rac</AssemblyName></PropertyGroup>
+  <ItemGroup><ProjectReference Include="../RaC.Graph/RaC.Graph.csproj" /></ItemGroup>
+</Project>

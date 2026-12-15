@@ -1,0 +1,6 @@
+bin/
+obj/
+.rac/
+tools/vscode-rac/node_modules/
+tools/vscode-rac/dist/
+tools/**/*.vsix

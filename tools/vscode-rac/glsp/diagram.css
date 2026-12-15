@@ -1,0 +1,49 @@
+html, body { height: 100%; margin: 0; padding: 0; overflow: hidden; background: #0d141d; }
+.rac-diagram { background: #0d141d; }
+.sprotty-graph { background: #0d141d; font-family: var(--vscode-font-family, "Segoe UI", sans-serif); }
+
+/* Boxes */
+.sprotty-graph .rac > .sprotty-node { fill: #17212e; stroke: #456483; stroke-width: 1.5; }
+.sprotty-graph .rac.requirement > .sprotty-node { fill: #1a2a44; stroke: #6ea8ff; }
+.sprotty-graph .rac.feature > .sprotty-node { fill: #1d2f3a; stroke: #5ecbe0; }
+.sprotty-graph .rac.criterion > .sprotty-node { fill: #2a2540; stroke: #a995f5; }
+.sprotty-graph .rac.test > .sprotty-node { fill: #302852; stroke: #bca2ff; }
+.sprotty-graph .rac.risk > .sprotty-node { fill: #3d2418; stroke: #ff9d66; }
+.sprotty-graph .rac.toggle > .sprotty-node { fill: #2d2b17; stroke: #d6c75a; }
+.sprotty-graph .rac.passed > .sprotty-node { fill: #103e34; stroke: #57d699; }
+.sprotty-graph .rac.pending.test > .sprotty-node, .sprotty-graph .rac.evidence.pending > .sprotty-node { fill: #493514; stroke: #f6bf55; }
+.sprotty-graph .rac.failed > .sprotty-node { fill: #521f30; stroke: #ff8697; }
+.sprotty-graph .rac.unlinked > .sprotty-node { stroke: #ff8697; stroke-dasharray: 5 3; }
+.sprotty-graph .rac.kind > .sprotty-node { stroke-width: 2; }
+.sprotty-graph .rac.focus > .sprotty-node { stroke: #5eead4; stroke-width: 3; }
+.sprotty-graph .rac.spec > .sprotty-node, .sprotty-graph .rac.group > .sprotty-node { fill: #111a26; stroke: #33475e; }
+.sprotty-graph .rac.group > .sprotty-node { fill: #141f2d; stroke-dasharray: 2 3; }
+.sprotty-graph .rac.pending:not(.test):not(.evidence) > .sprotty-node { stroke-dasharray: 6 4; stroke: #f6bf55; }
+.sprotty-graph .rac:not(.group) > .sprotty-node.mouseover:not(.selected) { stroke: #a6edf0; }
+.sprotty-graph .rac > .sprotty-node.selected { stroke: #ffffff; stroke-width: 2.5; }
+
+/* Text */
+.sprotty-graph .sprotty-label { fill: #e8eef5; stroke: none; font-size: 13px; }
+.sprotty-node .sprotty-label { text-anchor: start; }
+.sprotty-graph text.sprotty-label[id$="_k"] { fill: #8fa6bd; font-size: 10px; letter-spacing: 0.6px; }
+.sprotty-graph text.sprotty-label[id$="_n"] { font-weight: 600; }
+.sprotty-graph text.sprotty-label[id*="_r"] { fill: #c5d3e0; font-size: 11.5px; }
+.sprotty-graph text.sprotty-label[id$="_l"] { fill: #a6edf0; font-size: 11px; text-anchor: middle;
+  paint-order: stroke; stroke: #0d141d; stroke-width: 5px; stroke-linejoin: round; }
+
+.sprotty-graph text.sprotty-label[id$="_s"], .sprotty-graph text.sprotty-label[id$="_t"] { fill: #f6bf55;
+  font-size: 11px; font-weight: 600; paint-order: stroke; stroke: #0d141d; stroke-width: 4px; stroke-linejoin: round; }
+
+/* Relations: declared ones can be edited, derived ones come from the code. */
+.sprotty-graph .sprotty-edge.rac > path { stroke: #6f8cab; stroke-width: 1.5; fill: none; }
+.sprotty-graph .sprotty-edge.rac.derived > path { stroke: #50657c; stroke-dasharray: 1 0; }
+.sprotty-graph .sprotty-edge.rac.declared > path { stroke: #7fd3e6; }
+.sprotty-graph .sprotty-edge.rac.pending > path { stroke: #f6bf55; stroke-dasharray: 6 4; }
+.sprotty-graph .sprotty-edge.rac.mouseover > path { stroke: #a6edf0; stroke-width: 2.5; }
+.sprotty-graph .sprotty-edge.rac.selected > path { stroke: #ffffff; stroke-width: 2.5; }
+.sprotty-graph .sprotty-edge.rac > path.arrow { fill: #6f8cab; stroke-dasharray: none; }
+.sprotty-graph .sprotty-edge.rac.declared > path.arrow { fill: #7fd3e6; }
+.sprotty-graph .sprotty-edge.rac.pending > path.arrow { fill: #f6bf55; }
+
+.rac-error { position: fixed; left: 8px; bottom: 8px; right: 8px; max-height: 40%; overflow: auto; margin: 0; padding: 8px;
+  background: #521f30; color: #ffffff; font-size: 11px; white-space: pre-wrap; z-index: 100; }
