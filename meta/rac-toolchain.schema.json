@@ -1,0 +1,48 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:rac:schema:toolchain:1",
+  "title": "RaC toolchain",
+  "description": "rac.toolchain.json says which versions of a language a workspace runs with, and the image of each. A workspace's file has 'target'. The repository's file has 'targets', with defaults for each language. The engine is set in .container.yaml.",
+  "$ref": "#/$defs/options",
+  "unevaluatedProperties": false,
+  "oneOf": [{ "required": ["target"] }, { "required": ["targets"] }],
+  "properties": {
+    "$schema": { "type": "string" },
+    "target": { "type": "string", "description": "The language of this workspace, such as php." },
+    "targets": {
+      "type": "object",
+      "description": "Defaults for every workspace of a language.",
+      "additionalProperties": { "$ref": "#/$defs/options", "unevaluatedProperties": false }
+    }
+  },
+  "$defs": {
+    "options": {
+      "type": "object",
+      "properties": {
+        "platforms": { "type": "array", "minItems": 1, "uniqueItems": true, "items": { "enum": ["linux", "windows"] }, "description": "Where tests run. linux, the default, is always a container. windows means tools installed on the host." },
+        "default": { "type": "string", "description": "The version used when none is given. It belongs to the 'versions' beside it, and is optional when there is only one." },
+        "versions": {
+          "type": "object",
+          "minProperties": 1,
+          "propertyNames": { "pattern": "^[A-Za-z0-9][A-Za-z0-9_.-]*$" },
+          "description": "Versions of the language, such as net11.0 or 8.5. They replace the inherited ones.",
+          "additionalProperties": {
+            "type": "object",
+            "additionalProperties": false,
+            "oneOf": [{ "required": ["image"] }, { "required": ["build"] }],
+            "dependentRequired": { "digest": ["image"] },
+            "properties": {
+              "image": { "type": "string", "pattern": "^[a-z0-9][A-Za-z0-9._:/-]*:[A-Za-z0-9_][A-Za-z0-9_.-]*$", "description": "An image with its registry and tag." },
+              "digest": { "type": "string", "pattern": "^sha256:[0-9a-f]{64}$", "description": "The exact image. scripts/Update-ToolchainImages.ps1 writes it, right after 'image'." },
+              "build": { "type": "string", "description": "A Containerfile to build instead, relative to this file. It cannot copy local files." },
+              "setup": { "type": "array", "items": { "type": "string" }, "description": "Shell commands that run once, as root, in an image made from the one above." }
+            }
+          }
+        },
+        "pull": { "enum": ["missing", "always", "never"], "description": "When to download or rebuild images. missing is the default." },
+        "arch": { "type": "string", "pattern": "^[a-z0-9]+(/v[0-9]+)?$", "description": "The image's processor architecture, such as amd64 or arm64." },
+        "env": { "type": "array", "uniqueItems": true, "items": { "type": "string", "pattern": "^[A-Za-z_][A-Za-z0-9_]*$" }, "description": "Names of host variables to pass to the container. Never values." }
+      }
+    }
+  }
+}

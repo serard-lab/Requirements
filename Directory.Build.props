@@ -6,4 +6,11 @@
     <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
     <NuGetAudit>false</NuGetAudit>
   </PropertyGroup>
+  <!-- A project that is published as a package sets IsPackable to true. -->
+  <PropertyGroup>
+    <IsPackable>false</IsPackable>
+    <Authors>Stéphane Erard</Authors>
+    <Copyright>Copyright (c) 2026 Stéphane Erard</Copyright>
+    <PackageLicenseExpression>MIT</PackageLicenseExpression>
+  </PropertyGroup>
 </Project>

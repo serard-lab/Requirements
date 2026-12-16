@@ -1,1 +1,6 @@
-<Project Sdk="Microsoft.NET.Sdk" />
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <IsPackable>true</IsPackable>
+    <Description>Write requirements, acceptance criteria and their links to product code in C#.</Description>
+  </PropertyGroup>
+</Project>

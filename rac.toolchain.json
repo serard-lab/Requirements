@@ -1,0 +1,10 @@
+{
+  "$schema": "meta/rac-toolchain.schema.json",
+  "targets": {
+    "rac": {
+      "versions": {
+        "net11.0": { "build": "toolchains/rac.Containerfile" }
+      }
+    }
+  }
+}

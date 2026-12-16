@@ -3,4 +3,8 @@ obj/
 .rac/
 tools/vscode-rac/node_modules/
 tools/vscode-rac/dist/
-tools/**/*.vsix
+tools/vscode-rac/vsix_builds/
+.nuget/feed/
+.claude_tmp/
+# This computer's changes to .container.yaml.
+.container.local.yaml

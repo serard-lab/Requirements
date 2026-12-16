@@ -1,0 +1,5 @@
+# These run on Linux, also when they are checked out on Windows.
+*.sh text eol=lf
+*.Containerfile text eol=lf
+# Generated files always end their lines with LF, and golden files are compared with them byte for byte.
+src/RaC.Templates.*/**/Golden/** text eol=lf

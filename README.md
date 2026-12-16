@@ -5,7 +5,7 @@ Open [RaC.slnx](RaC.slnx) with the .NET 11 SDK and both .NET 10 and 11 runtimes 
 ## Build and run
 
 ```powershell
-dotnet build examples/Builder.CSharp/Builder.CSharp.csproj -c Release
+dotnet build examples/Builder/Builder.CSharp/Builder.CSharp.csproj -c Release
 dotnet build RaC.slnx -c Release
 dotnet run --project tests/RaC.Checks -c Release --no-build -f net10.0
 dotnet run --project tests/RaC.Checks -c Release --no-build -f net11.0
@@ -16,6 +16,32 @@ The first command builds the Builder library independently. The other commands b
 Run `dotnet test tests/Saga.Tests -c Release` to run the [Saga tests](tests/Saga.Tests/OrderSagaRetryTests.cs) independently. Each RaC.Checks run also runs the matching built test assembly with VSTest and imports its fresh TRX file from `.rac/test-results`. Rerun RaC.Checks to refresh the diagram after changes.
 
 The retry fixture uses the retry-enabled context. Add a parameterless MSTest method with `[TestMethod, Id(typeof(AC_RETRY_001_Retry_Only_Once))]` to link it to that criterion. The runner matches the class and method names to the TRX result. Roslyn records the method declaration and direct operation calls. In the diagram, click a test box or the file and line beside its result to open the method. Click the result itself to inspect the trace.
+
+### Build and check in a container
+
+With Podman or Docker running, RaC needs no .NET or Node on this computer:
+
+```powershell
+./scripts/Initialize-Rac.ps1      # or scripts/initialize-rac.sh. Builds .rac/bin/rac
+.rac/bin/rac doctor               # the engine, the images, and where each setting comes from
+.rac/bin/rac test                 # build, test and check on both frameworks. The trace is in .rac
+.rac/bin/rac run -- dotnet test tests/Saga.Tests -c Release
+.rac/bin/rac run --write src -- dotnet format src/RaC.Sdk
+```
+
+Each run uses a new container, which is removed at the end. The container sees the repository read-only, without `.git`, and can write only to `.rac`, where the trace and the test results go. `--write <path>` makes one more file or folder writable. `bin`, `obj` and `node_modules` stay inside the container, so they never mix with those of the host. Package downloads are kept in `rac-cache-*` volumes.
+
+| File | Content |
+| --- | --- |
+| [.container.yaml](.container.yaml) | Where containers run: `engine: podman` or `docker`, and the machine. A workspace can have its own. |
+| `.container.local.yaml` | This computer's changes to `.container.yaml`, key by key, such as `machine: my-machine`. Git ignores it. |
+| [rac.toolchain.json](rac.toolchain.json) | What runs in them: the versions of each language and their images. |
+
+`rac machine status` compares the Podman machine with `.container.yaml`. `create` and `apply` show their commands and ask first. `scripts/Update-ToolchainImages.ps1` writes the current digest of every image.
+
+Each template pack, such as `src/RaC.Templates.PHP`, holds the files it must generate in `<version>/<profile>/Golden/`. A workspace it generates carries its own `rac.toolchain.json` and Containerfiles, so it runs with nothing else. After changing a template and its golden files, raise the version's generator, then run `scripts/Update-PackDigest.ps1`: it checks the golden files byte for byte and writes the new output digest. `scripts/Test-GoldenWorkspace.ps1` builds and runs the golden workspaces in their containers.
+
+Exit codes of `rac test`: 0 when everything passed, 1 when a check failed, 2 for a mistake in the arguments or files, and 3 when the engine, image or build failed, so nothing was checked.
 
 ### Fuzz, property, coverage and mutation scores
 
@@ -38,6 +64,20 @@ flowchart LR
     Compiler --> Graph[RaC.Graph]
     Compiler --> SDK[RaC.Sdk]
     CLI[RaC.Cli] --> Graph
+    CLI --> Toolchain[RaC.Toolchain]
+    TT[RaC.Toolchain.Tests] --> Toolchain
+    Scaffold[RaC.Scaffold] --> Files[RaC.Scaffold.Files]
+    TTS[RaC.Templates.TypeScript] --> Scaffold
+    TCS[RaC.Templates.CSharp] --> Scaffold
+    TPH[RaC.Templates.PHP] --> Scaffold
+    TPY[RaC.Templates.Python] --> Scaffold
+    TRS[RaC.Templates.Rust] --> Scaffold
+    SCT[RaC.Scaffold.Tests] --> TTS
+    SCT --> TCS
+    SCT --> TPH
+    SCT --> TPY
+    SCT --> TRS
+    SCT --> RR
     Checks --> RR[Result.Rac]
     Checks --> SR[Saga.Rac]
     Checks --> ST[Saga.Tests]
@@ -54,9 +94,9 @@ flowchart LR
 
 | Product | Native specification | Requirements and criterion descriptions |
 | --- | --- | --- |
-| [Builder](examples/Builder.CSharp/Builder.cs) | [BuilderSpecification](examples/Builder.Rac/Builder.Specification.cs) | [2 requirements, 3 criteria](examples/Builder.Rac/Builder.Requirements.cs) |
-| [Result](examples/Result.CSharp/Result.cs) | [ResultSpecification](examples/Result.Rac/Result.Specification.cs) | [3 requirements, 6 criteria](examples/Result.Rac/Result.Requirements.cs) |
-| [Saga](examples/Saga.CSharp/OrderSaga.cs) | [SagaSpecification](examples/Saga.Rac/Saga.Specification.cs) | [12 requirements, 11 criteria](examples/Saga.Rac/Saga.Requirements.cs) |
+| [Builder](examples/Builder/Builder.CSharp/Builder.cs) | [BuilderSpecification](examples/Builder/Builder.Rac/Builder.Specification.cs) | [2 requirements, 3 criteria](examples/Builder/Builder.Rac/Builder.Requirements.cs) |
+| [Result](examples/Result/Result.CSharp/Result.cs) | [ResultSpecification](examples/Result/Result.Rac/Result.Specification.cs) | [3 requirements, 6 criteria](examples/Result/Result.Rac/Result.Requirements.cs) |
+| [Saga](examples/Saga/Saga.CSharp/OrderSaga.cs) | [SagaSpecification](examples/Saga/Saga.Rac/Saga.Specification.cs) | [12 requirements, 11 criteria](examples/Saga/Saga.Rac/Saga.Requirements.cs) |
 
 A consumer of Builder ships Builder.CSharp and Result.CSharp. [Directory.Build.targets](Directory.Build.targets) rejects direct RaC project and package references by naming convention in product projects. [RaC.Checks](tests/RaC.Checks/Program.cs) also inspects compiled assembly references.
 
@@ -97,3 +137,7 @@ The [runner](tests/RaC.Checks/Program.cs) writes local, unsigned schema 2 snapsh
 - Six obligations remain pending in each framework run. Both configurations require reference-environment latency measurements, a durable crash/restart test and independent replay. The native checks observe emitted messages and cannot establish committed effects, actual delivery deadlines, inspection results or compliance.
 
 See [PLAN-CSharp.md](PLAN-CSharp.md) for the separation between these native checks and the planned portable compiler, oracle and evidence gate.
+
+## License
+
+RaC is licensed under the [MIT License](LICENSE). The template packs that write files into your projects, such as [RaC.Templates.CSharp](src/RaC.Templates.CSharp/LICENSE), [RaC.Templates.PHP](src/RaC.Templates.PHP/LICENSE), [RaC.Templates.Python](src/RaC.Templates.Python/LICENSE), [RaC.Templates.Rust](src/RaC.Templates.Rust/LICENSE) and [RaC.Templates.TypeScript](src/RaC.Templates.TypeScript/LICENSE), are under MIT-0, so the generated files owe RaC nothing, not even a notice. [THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md) lists the software it ships or uses, with the licenses.

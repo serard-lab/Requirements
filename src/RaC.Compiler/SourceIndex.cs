@@ -21,13 +21,28 @@ public sealed class SourceIndex
         symbols = compiler.Symbols.ToDictionary(p => Key(p.Key), p => p.Value);
         foreach (var assembly in compiler.Symbols.Keys.Select(s => s.Module.Assembly.GetName().Name!).Distinct())
         {
-            var directory = assembly.EndsWith(".Tests", StringComparison.Ordinal) ? "tests" : "examples";
-            var manifest = Path.Combine(root, directory, assembly, "obj", configuration, framework, "rac.inputs");
+            // An example lives in a folder named after its family, such as examples/Builder/Builder.Rac.
+            var directory = assembly.EndsWith(".Tests", StringComparison.Ordinal)
+                ? "tests"
+                : Path.Combine("examples", assembly[..assembly.IndexOf('.')]);
+            var manifest = Path.Combine(BuildFolder(root, directory, assembly, "obj", configuration, framework), "rac.inputs");
             Index(root, assembly, File.ReadAllLines(manifest));
         }
         foreach (var id in symbols.Values)
             if (!Sites.Any(site => site.Id == id && site.Declaration))
                 throw new InvalidDataException($"No declaration found for {id}. Rebuild the solution.");
+    }
+
+    /// <summary>
+    /// Finds a project's bin or obj folder for the build that this process comes from. It is in the project,
+    /// or under artifacts/ when the sources are read-only (see RaC.Toolchain).
+    /// </summary>
+    public static string BuildFolder(string root, string directory, string project, string kind, string configuration, string framework)
+    {
+        var artifacts = Path.Combine(root, "artifacts");
+        return AppContext.BaseDirectory.StartsWith(artifacts + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase)
+            ? Path.Combine(artifacts, kind, project, $"{configuration.ToLowerInvariant()}_{framework}")
+            : Path.Combine(root, directory, project, kind, configuration, framework);
     }
 
     private void Index(string root, string assembly, string[] inputs)

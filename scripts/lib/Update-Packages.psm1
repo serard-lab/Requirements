@@ -204,6 +204,9 @@ function Get-QuietCsprojFiles {
     <#
     .SYNOPSIS
     Lists the tracked .csproj files of the repository, ignoring build copies under artifacts, bin or obj.
+    .DESCRIPTION
+    Projects under a Golden folder are skipped: they are the expected output of a template pack, whose package
+    versions come from the pack's code, such as CSharpPack.CSharp15.
     .PARAMETER WorkspaceRoot
     Repository root.
     #>
@@ -212,14 +215,15 @@ function Get-QuietCsprojFiles {
     if ($git) {
         $tracked = @(& $git.Source -C $WorkspaceRoot ls-files -- '*.csproj' 2>$null)
         if ($LASTEXITCODE -eq 0 -and $tracked.Count) {
-            return @($tracked | ForEach-Object { [IO.Path]::GetFullPath([IO.Path]::Combine($WorkspaceRoot, $_)) } |
+            return @($tracked | Where-Object { $_ -notmatch '(?:\A|/)Golden/' } |
+                ForEach-Object { [IO.Path]::GetFullPath([IO.Path]::Combine($WorkspaceRoot, $_)) } |
                 Where-Object { Test-Path -LiteralPath $_ -PathType Leaf } | Sort-Object)
         }
     }
     # Matched on the path inside the checkout: a checkout that itself lies under artifacts, as a CI run directory does,
     # still has projects.
     return @(Get-ChildItem -LiteralPath $WorkspaceRoot -Recurse -File -Filter '*.csproj' |
-        Where-Object { [IO.Path]::GetRelativePath($WorkspaceRoot, $_.FullName) -notmatch '(?:\A|[\\/])(\.dotnet|\.git|artifacts|bin|obj)[\\/]' } |
+        Where-Object { [IO.Path]::GetRelativePath($WorkspaceRoot, $_.FullName) -notmatch '(?:\A|[\\/])(\.dotnet|\.git|artifacts|bin|obj|Golden)[\\/]' } |
         ForEach-Object { $_.FullName } | Sort-Object)
 }
 

@@ -1,0 +1,8 @@
+{
+  "Result\\Tests\\Acceptance\\AcMap001Test::check": "RESULT:AC-MAP-001",
+  "Result\\Tests\\Acceptance\\AcMap002Test::check": "RESULT:AC-MAP-002",
+  "Result\\Tests\\Acceptance\\AcMap003Test::check": "RESULT:AC-MAP-003",
+  "Result\\Tests\\Acceptance\\AcMap004Test::check": "RESULT:AC-MAP-004",
+  "Result\\Tests\\Acceptance\\AcMap005Test::check": "RESULT:AC-MAP-005",
+  "Result\\Tests\\Acceptance\\AcMap006Test::check": "RESULT:AC-MAP-006"
+}

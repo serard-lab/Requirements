@@ -18,7 +18,7 @@ internal static class SagaTestRun
         var root = TraceReport.FindRoot();
         var framework = $"net{Environment.Version.Major}.0";
         var config = fixture.Assembly.GetCustomAttribute<AssemblyConfigurationAttribute>()!.Configuration;
-        var dir = Path.Combine(root, "tests", "Saga.Tests", "bin", config, framework);
+        var dir = SourceIndex.BuildFolder(root, "tests", "Saga.Tests", "bin", config, framework);
         var results = Directory.CreateDirectory(Path.Combine(root, ".rac", "test-results")).FullName;
         var file = $"Saga.Tests.{framework}.{Guid.NewGuid():N}.trx";
         var start = new ProcessStartInfo("dotnet")

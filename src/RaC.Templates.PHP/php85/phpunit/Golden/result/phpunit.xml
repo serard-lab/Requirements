@@ -1,0 +1,10 @@
+<phpunit xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:noNamespaceSchemaLocation="vendor/phpunit/phpunit/phpunit.xsd" bootstrap="vendor/autoload.php" failOnWarning="true" failOnRisky="true">
+  <testsuites>
+    <testsuite name="acceptance">
+      <directory>tests/Acceptance</directory>
+    </testsuite>
+  </testsuites>
+  <logging>
+    <junit outputFile=".rac/test-results/php/junit.xml" />
+  </logging>
+</phpunit>

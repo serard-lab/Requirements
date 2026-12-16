@@ -24,7 +24,7 @@
     },
     {
       // Runs host-test.js in your own profile, with your sign-ins and extensions. The test edits and saves
-      // examples/Saga.Rac/Saga.Specification.cs, then undoes each edit, and restores the rac.* settings it changes.
+      // examples/Saga/Saga.Rac/Saga.Specification.cs, then undoes each edit, and restores the rac.* settings it changes.
       // Build the extension first (npm run build in tools/vscode-rac). The result is in .rac/host-test.txt.
       "name": "Test RaC Links",
       "type": "extensionHost",

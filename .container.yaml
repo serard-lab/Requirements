@@ -1,0 +1,8 @@
+# yaml-language-server: $schema=meta/rac-container.schema.json
+# Where RaC runs its containers. The nearest .container.yaml applies, so a workspace can have its own.
+# RAC_ENGINE, RAC_MACHINE, --engine and --machine override it on one computer or for one run.
+engine: podman # podman or docker
+machine: # ignored by Podman on Linux, which needs no machine, and when another engine is chosen
+  name: podman-machine-default # a Podman machine, or a Docker context
+  cpus: 6
+  memory: 16GiB

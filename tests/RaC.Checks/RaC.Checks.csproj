@@ -5,8 +5,8 @@
     <Reference Include="Microsoft.CodeAnalysis.CSharp" HintPath="$(MSBuildToolsPath)/Roslyn/bincore/Microsoft.CodeAnalysis.CSharp.dll" />
     <ProjectReference Include="../Saga.Tests/Saga.Tests.csproj" />
     <ProjectReference Include="../../src/RaC.Compiler/RaC.Compiler.csproj" />
-    <ProjectReference Include="../../examples/Result.Rac/Result.Rac.csproj" />
-    <ProjectReference Include="../../examples/Builder.Rac/Builder.Rac.csproj" />
-    <ProjectReference Include="../../examples/Saga.Rac/Saga.Rac.csproj" />
+    <ProjectReference Include="../../examples/Result/Result.Rac/Result.Rac.csproj" />
+    <ProjectReference Include="../../examples/Builder/Builder.Rac/Builder.Rac.csproj" />
+    <ProjectReference Include="../../examples/Saga/Saga.Rac/Saga.Rac.csproj" />
   </ItemGroup>
 </Project>

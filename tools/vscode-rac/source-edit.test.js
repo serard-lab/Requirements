@@ -5,7 +5,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 const {relations, owner, add, remove, concept, apply} = require('./source-edit');
 const trace = require('../../.rac/trace.net11.0.json');
-const read = name => fs.readFileSync(path.join(__dirname, '../../examples/Saga.Rac', name), 'utf8');
+const read = name => fs.readFileSync(path.join(__dirname, '../../examples/Saga/Saga.Rac', name), 'utf8');
 const spec = read('Saga.Specification.cs'), requirements = read('Saga.Requirements.cs');
 
 test('The class that declares a concept is found by name or by its Id attribute', () => {

@@ -1,14 +1,30 @@
 <Solution>
   <Project Path="src/RaC.Graph/RaC.Graph.csproj" />
   <Project Path="src/RaC.Compiler/RaC.Compiler.csproj" />
+  <Project Path="src/RaC.Toolchain/RaC.Toolchain.csproj" />
+  <Project Path="src/RaC.Scaffold.Files/RaC.Scaffold.Files.csproj" />
+  <Project Path="src/RaC.Scaffold/RaC.Scaffold.csproj" />
+  <Project Path="src/RaC.Templates.CSharp/RaC.Templates.CSharp.csproj" />
+  <Project Path="src/RaC.Templates.PHP/RaC.Templates.PHP.csproj" />
+  <Project Path="src/RaC.Templates.Python/RaC.Templates.Python.csproj" />
+  <Project Path="src/RaC.Templates.Rust/RaC.Templates.Rust.csproj" />
+  <Project Path="src/RaC.Templates.TypeScript/RaC.Templates.TypeScript.csproj" />
   <Project Path="src/RaC.Cli/RaC.Cli.csproj" />
   <Project Path="src/RaC.Sdk/RaC.Sdk.csproj" />
-  <Project Path="examples/Result.CSharp/Result.CSharp.csproj" />
-  <Project Path="examples/Result.Rac/Result.Rac.csproj" />
-  <Project Path="examples/Builder.CSharp/Builder.CSharp.csproj" />
-  <Project Path="examples/Builder.Rac/Builder.Rac.csproj" />
-  <Project Path="examples/Saga.CSharp/Saga.CSharp.csproj" />
-  <Project Path="examples/Saga.Rac/Saga.Rac.csproj" />
+  <Folder Name="/examples/Result/">
+    <Project Path="examples/Result/Result.CSharp/Result.CSharp.csproj" />
+    <Project Path="examples/Result/Result.Rac/Result.Rac.csproj" />
+  </Folder>
+  <Folder Name="/examples/Builder/">
+    <Project Path="examples/Builder/Builder.CSharp/Builder.CSharp.csproj" />
+    <Project Path="examples/Builder/Builder.Rac/Builder.Rac.csproj" />
+  </Folder>
+  <Folder Name="/examples/Saga/">
+    <Project Path="examples/Saga/Saga.CSharp/Saga.CSharp.csproj" />
+    <Project Path="examples/Saga/Saga.Rac/Saga.Rac.csproj" />
+  </Folder>
   <Project Path="tests/Saga.Tests/Saga.Tests.csproj" />
+  <Project Path="tests/RaC.Toolchain.Tests/RaC.Toolchain.Tests.csproj" />
+  <Project Path="tests/RaC.Scaffold.Tests/RaC.Scaffold.Tests.csproj" />
   <Project Path="tests/RaC.Checks/RaC.Checks.csproj" />
 </Solution>

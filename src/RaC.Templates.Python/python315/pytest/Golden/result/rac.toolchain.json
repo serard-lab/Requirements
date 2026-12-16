@@ -1,0 +1,9 @@
+{
+  "target": "python",
+  "default": "3.15",
+  "versions": {
+    "3.15": {
+      "build": "toolchains/python-3.15.Containerfile"
+    }
+  }
+}

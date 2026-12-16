@@ -7,7 +7,7 @@
     <PackageReference Include="Microsoft.NET.Test.Sdk" />
     <PackageReference Include="MSTest.TestAdapter" PrivateAssets="all" />
     <PackageReference Include="MSTest.TestFramework" />
-    <ProjectReference Include="../../examples/Saga.Rac/Saga.Rac.csproj" />
-    <ProjectReference Include="../../examples/Saga.CSharp/Saga.CSharp.csproj" />
+    <ProjectReference Include="../../examples/Saga/Saga.Rac/Saga.Rac.csproj" />
+    <ProjectReference Include="../../examples/Saga/Saga.CSharp/Saga.CSharp.csproj" />
   </ItemGroup>
 </Project>

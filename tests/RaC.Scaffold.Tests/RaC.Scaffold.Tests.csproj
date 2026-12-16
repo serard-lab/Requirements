@@ -1,0 +1,15 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup><IsTestProject>true</IsTestProject></PropertyGroup>
+  <ItemGroup>
+    <PackageReference Include="Microsoft.NET.Test.Sdk" />
+    <PackageReference Include="MSTest.TestAdapter" PrivateAssets="all" />
+    <PackageReference Include="MSTest.TestFramework" />
+    <ProjectReference Include="../../src/RaC.Scaffold/RaC.Scaffold.csproj" />
+    <ProjectReference Include="../../src/RaC.Templates.CSharp/RaC.Templates.CSharp.csproj" />
+    <ProjectReference Include="../../src/RaC.Templates.PHP/RaC.Templates.PHP.csproj" />
+    <ProjectReference Include="../../src/RaC.Templates.Python/RaC.Templates.Python.csproj" />
+    <ProjectReference Include="../../src/RaC.Templates.Rust/RaC.Templates.Rust.csproj" />
+    <ProjectReference Include="../../src/RaC.Templates.TypeScript/RaC.Templates.TypeScript.csproj" />
+    <ProjectReference Include="../../examples/Result/Result.Rac/Result.Rac.csproj" />
+  </ItemGroup>
+</Project>

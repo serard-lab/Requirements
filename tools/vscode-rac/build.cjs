@@ -16,20 +16,28 @@ builds.push(esbuild.buildSync({...glsp, entryPoints:['glsp/host.ts'], platform:'
   external:['vscode'], outfile:'dist/glsp-host.cjs'}));
 builds.push(esbuild.buildSync({...glsp, entryPoints:['glsp/webview.ts'], platform:'browser', format:'iife', target:'es2022',
   loader:{'.ttf':'dataurl'}, outfile:'dist/glsp-webview.js'}));
-// Every bundled package is named with its license. The license text is included where the package ships one.
-const packages = new Set();
+// Every bundled package is named with its license, source and license texts. A license that nobody has reviewed stops the build.
+const reviewed = new Set(['MIT', 'ISC', 'BSD-2-Clause', 'Apache-2.0', 'CC-BY-4.0', 'MPL-2.0', 'EPL-2.0',
+  '(EPL-2.0 OR GPL-2.0 WITH Classpath-exception-2.0)']);
+const folders = new Set();
 for (const {metafile} of builds)
   for (const input of Object.keys(metafile.inputs)) {
-    const match = /^(?:.*\/)?node_modules\/((?:@[^/]+\/)?[^/]+)\//.exec(input.replace(/^[a-z-]+:/, ''));
-    if (match) packages.add(match[1]);
+    const match = /^(?:.*\/)?node_modules\/(?:@[^/]+\/)?[^/]+\//.exec(input.replace(/^[a-z-]+:/, ''));
+    if (match) folders.add(match[0]);
   }
-packages.delete('@resvg/resvg-wasm');
-const notices = [...packages].sort().map(name => {
-  const folder = 'node_modules/' + name + '/';
-  const {version, license} = JSON.parse(fs.readFileSync(folder + 'package.json', 'utf8'));
-  const file = fs.readdirSync(folder).find(entry => /^licen[cs]e(\.md|\.txt)?$/i.test(entry));
-  return name + ' ' + version + ' · ' + (typeof license === 'string' ? license : 'see package') +
-    (file ? '\n' + fs.readFileSync(folder + file, 'utf8').trim() : '');
+const notices = [...folders].map(folder => {
+  const {name, version, license, repository} = JSON.parse(fs.readFileSync(folder + 'package.json', 'utf8'));
+  if (!reviewed.has(license)) throw new Error(name + ' ' + version + ' has a license that is not reviewed: ' + JSON.stringify(license));
+  const path = /^(?:.*github\.com[/:])?([^/:]+\/[^/]+?)(?:\.git)?$/.exec(repository?.url ?? repository ?? '')?.[1];
+  if (!path) throw new Error(name + ' ' + version + ' names no GitHub repository');
+  // EPL and MPL require a way to get the source of this exact version.
+  const tag = /EPL|MPL/.test(license) ? '/tree/' + (name === 'elkjs' ? '' : 'v') + version : '';
+  const texts = fs.readdirSync(folder).filter(entry => /^(licen[cs]e|copying|notice|copyrightnotice|thirdpartynotices?)([-.].*)?$/i.test(entry))
+    .map(entry => fs.readFileSync(folder + entry, 'utf8').trim());
+  // Some packages state their license only in the README.
+  if (!texts.length) texts.push(/^## License\s[\s\S]*/m.exec(fs.readFileSync(folder + 'README.md', 'utf8'))?.[0].trim());
+  if (!texts[0]) throw new Error(name + ' ' + version + ' ships no license text');
+  return name + ' ' + version + ' · ' + license + '\nSource: https://github.com/' + path + tag + '\n\n' + texts.join('\n\n');
 });
-fs.writeFileSync('dist/NOTICE.md', notices.join('\n\n') +
-  '\n\n@resvg/resvg-wasm 2.6.2 · MPL-2.0 · https://mozilla.org/MPL/2.0/\nSource: https://github.com/thx/resvg-js/tree/v2.6.2\n');
+fs.writeFileSync('dist/NOTICE.md', 'RaC Links is licensed under the MIT License. It bundles the packages below, each under its own license.\n' +
+  'Packages offered under EPL-2.0 or GPL-2.0 are used under EPL-2.0.\n\n' + notices.sort().join('\n\n') + '\n');

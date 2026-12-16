@@ -1,0 +1,8 @@
+{
+  "result_acceptance::acceptance::ac_map_001::check": "RESULT:AC-MAP-001",
+  "result_acceptance::acceptance::ac_map_002::check": "RESULT:AC-MAP-002",
+  "result_acceptance::acceptance::ac_map_003::check": "RESULT:AC-MAP-003",
+  "result_acceptance::acceptance::ac_map_004::check": "RESULT:AC-MAP-004",
+  "result_acceptance::acceptance::ac_map_005::check": "RESULT:AC-MAP-005",
+  "result_acceptance::acceptance::ac_map_006::check": "RESULT:AC-MAP-006"
+}

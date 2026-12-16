@@ -1,0 +1,9 @@
+{
+  "target": "csharp",
+  "default": "net10.0",
+  "versions": {
+    "net10.0": {
+      "build": "toolchains/csharp-net10.0.Containerfile"
+    }
+  }
+}

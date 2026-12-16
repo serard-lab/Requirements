@@ -42,7 +42,7 @@ internal static class SagaMutations
         var passing = methods.Where(m => scores[m.Name].Fuzz.FirstFailure == null &&
             scores[m.Name].Property.FirstFailure == null).ToArray();
         if (passing.Length == 0) return scores;
-        const string file = "examples/Saga.CSharp/OrderSaga.cs";
+        const string file = "examples/Saga/Saga.CSharp/OrderSaga.cs";
         var source = File.ReadAllText(Path.Combine(root, file));
         var references = new[] { MetadataReference.CreateFromFile(typeof(object).Assembly.Location) };
         var options = new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary,

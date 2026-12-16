@@ -1,4 +1,12 @@
 <Project Sdk="Microsoft.NET.Sdk">
-  <PropertyGroup><OutputType>Exe</OutputType><AssemblyName>rac</AssemblyName></PropertyGroup>
-  <ItemGroup><ProjectReference Include="../RaC.Graph/RaC.Graph.csproj" /></ItemGroup>
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <AssemblyName>rac</AssemblyName>
+    <!-- rac must start on a Linux system that has no ICU library. Its output does not depend on the culture. -->
+    <InvariantGlobalization>true</InvariantGlobalization>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="../RaC.Graph/RaC.Graph.csproj" />
+    <ProjectReference Include="../RaC.Toolchain/RaC.Toolchain.csproj" />
+  </ItemGroup>
 </Project>

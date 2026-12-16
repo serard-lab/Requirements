@@ -1,1 +1,6 @@
-<Project Sdk="Microsoft.NET.Sdk" />
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <IsPackable>true</IsPackable>
+    <Description>Read and query Requirements as Code (RaC) trace snapshots: related items, test results and change impact.</Description>
+  </PropertyGroup>
+</Project>

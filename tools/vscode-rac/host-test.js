@@ -5,7 +5,7 @@ exports.run = async function () {
   const ext = vscode.extensions.getExtension('rac-local.rac-links');
   const api = await ext.activate();
   let target;
-  const uri = vscode.Uri.joinPath(vscode.workspace.workspaceFolders[0].uri, 'examples/Saga.Rac/Saga.Specification.cs');
+  const uri = vscode.Uri.joinPath(vscode.workspace.workspaceFolders[0].uri, 'examples/Saga/Saga.Rac/Saga.Specification.cs');
   const doc = await vscode.workspace.openTextDocument(uri);
   const position = doc.positionAt(doc.getText().indexOf('FEAT_PAYMENT_RETRY') + 2);
   const hover = async (at = position) => (await vscode.commands.executeCommand('vscode.executeHoverProvider', uri, at))

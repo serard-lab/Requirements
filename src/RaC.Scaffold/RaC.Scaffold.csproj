@@ -1,0 +1,10 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- The engine. Template packs, such as RaC.Templates.TypeScript, reference it. It holds no template and no language. -->
+  <PropertyGroup>
+    <IsPackable>true</IsPackable>
+    <Description>Plan, check and verify the files that Requirements as Code (RaC) template packs generate.</Description>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="../RaC.Scaffold.Files/RaC.Scaffold.Files.csproj" />
+  </ItemGroup>
+</Project>

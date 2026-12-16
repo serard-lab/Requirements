@@ -1,0 +1,170 @@
+#requires -Version 5.1
+Set-StrictMode -Version Latest
+$ErrorActionPreference = 'Stop'
+
+function Find-GoldenWorkspace {
+    <#
+    .SYNOPSIS
+    Returns the golden workspaces whose name, target/version/profile/fixture, matches a wildcard pattern.
+    .DESCRIPTION
+    Each template pack project, src/RaC.Templates.<Target>, holds them in <version>/<profile>/Golden/<fixture>.
+    #>
+    [CmdletBinding()]
+    [OutputType([string[]])]
+    param(
+        [Parameter(Mandatory)][string]$WorkspaceRoot,
+        [string]$Name = '*'
+    )
+    $source = [IO.Path]::Combine($WorkspaceRoot, 'src')
+    foreach ($pack in Get-ChildItem -LiteralPath $source -Directory -Filter 'RaC.Templates.*') {
+        $target = $pack.Name.Substring('RaC.Templates.'.Length).ToLowerInvariant()
+        foreach ($version in Get-ChildItem -LiteralPath $pack.FullName -Directory) {
+            foreach ($profileFolder in Get-ChildItem -LiteralPath $version.FullName -Directory) {
+                $golden = [IO.Path]::Combine($profileFolder.FullName, 'Golden')
+                if (-not (Test-Path -LiteralPath $golden -PathType Container)) { continue }
+                foreach ($fixture in Get-ChildItem -LiteralPath $golden -Directory) {
+                    if ("$target/$($version.Name)/$($profileFolder.Name)/$($fixture.Name)" -like $Name) { $fixture.FullName }
+                }
+            }
+        }
+    }
+}
+
+function Read-TestResult {
+    <#
+    .SYNOPSIS
+    Returns one object per test of the reports under a folder: its name, whether it failed, and the message.
+    .DESCRIPTION
+    Reads JUnit files (*.xml), which Vitest, PHPUnit, Pester and cargo-nextest write, and TRX files (*.trx), which dotnet
+    test writes. In a TRX file, the name of a test is its display name. In a JUnit file, a rac_id property, which
+    pytest writes, names the test. A runner that names tests by class and method, as PHPUnit does, has a test index: a
+    JSON object from class::method to the qualified ID. Its names replace those.
+    .PARAMETER Index
+    The test index, such as rac.test-index.g.json. Optional.
+    #>
+    [CmdletBinding()]
+    param(
+        [Parameter(Mandatory)][string]$Path,
+        [string]$Index
+    )
+    $ids = @{}
+    if ($Index -and (Test-Path -LiteralPath $Index -PathType Leaf)) {
+        foreach ($entry in (Get-Content -LiteralPath $Index -Raw | ConvertFrom-Json).PSObject.Properties) { $ids[$entry.Name] = $entry.Value }
+    }
+    foreach ($file in Get-ChildItem -LiteralPath $Path -Recurse -File | Where-Object Extension -in '.xml', '.trx') {
+        $xml = New-Object Xml.XmlDocument
+        $xml.Load($file.FullName)
+        if ($file.Extension -eq '.trx') {
+            $ns = New-Object Xml.XmlNamespaceManager $xml.NameTable
+            $ns.AddNamespace('t', 'http://microsoft.com/schemas/VisualStudio/TeamTest/2010')
+            foreach ($result in $xml.SelectNodes('//t:UnitTestResult', $ns)) {
+                $message = $result.SelectSingleNode('t:Output/t:ErrorInfo/t:Message', $ns)
+                [pscustomobject]@{
+                    Name    = $result.GetAttribute('testName')
+                    Failed  = $result.GetAttribute('outcome') -ne 'Passed'
+                    Message = if ($message) { $message.InnerText } else { $null }
+                }
+            }
+            continue
+        }
+        foreach ($case in $xml.SelectNodes('//testcase')) {
+            $problem = $case.SelectSingleNode('failure|error')
+            $name = $case.GetAttribute('name')
+            # PHPUnit writes the PHP class in class, cargo-nextest the binary in classname.
+            $class = if ($case.GetAttribute('class')) { $case.GetAttribute('class') } else { $case.GetAttribute('classname') }
+            $runnerName = "$class::$name"
+            $property = $case.SelectSingleNode("properties/property[@name='rac_id']")
+            [pscustomobject]@{
+                Name    = if ($property) { $property.GetAttribute('value') } elseif ($ids.ContainsKey($runnerName)) { $ids[$runnerName] } else { $name }
+                Failed  = $null -ne $problem
+                # PHPUnit writes the reason as the text of the element, with no message attribute. cargo-nextest writes a
+                # short message, and the panic in the text or in system-err.
+                Message = if (-not $problem) { $null } else { (@($problem.GetAttribute('message'), $problem.InnerText) + @($case.SelectNodes('system-out|system-err') | ForEach-Object InnerText)) -join "`n" }
+            }
+        }
+    }
+}
+
+function Test-GoldenWorkspace {
+    <#
+    .SYNOPSIS
+    Runs rac test on a copy of each golden workspace, and checks that every acceptance test fails as generated.
+    .DESCRIPTION
+    A new scaffold must install, compile without errors and run, and each of its tests must fail with its qualified ID and the
+    reason from the catalogue. Each version of the workspace's rac.toolchain.json runs, one after the other. The copy goes to .rac/golden, so the golden files stay as they are. Returns one
+    object per workspace, and throws when one of them does not behave like that.
+    #>
+    [CmdletBinding()]
+    param(
+        [Parameter(Mandatory)][string]$WorkspaceRoot,
+        [string]$Name = '*',
+        [string]$Rac
+    )
+    if (-not $Rac) {
+        $windows = [Environment]::OSVersion.Platform -eq [PlatformID]::Win32NT
+        $Rac = [IO.Path]::Combine($WorkspaceRoot, '.rac', 'bin', $(if ($windows) { 'rac.exe' } else { 'rac' }))
+    }
+    if (-not (Test-Path -LiteralPath $Rac -PathType Leaf)) { throw "rac not found at $Rac. Run scripts/Initialize-Rac.ps1 first." }
+    $workspaces = @(Find-GoldenWorkspace -WorkspaceRoot $WorkspaceRoot -Name $Name)
+    if (-not $workspaces.Count) { throw "No golden workspace matches '$Name'." }
+    $dash = [char]0x2014
+    $failures = @()
+    foreach ($workspace in $workspaces) {
+        $label = $workspace.Substring($WorkspaceRoot.Length).TrimStart('\', '/') -replace '\\', '/'
+        # Inside the repository, so that its .container.yaml applies.
+        $copy = [IO.Path]::Combine($WorkspaceRoot, '.rac', 'golden', [guid]::NewGuid().ToString('N'))
+        try {
+            New-Item -ItemType Directory -Path (Split-Path $copy -Parent) -Force | Out-Null
+            Copy-Item -LiteralPath $workspace -Destination $copy -Recurse
+            # Each version runs alone, so that its report is read before the next one replaces it.
+            $toolchain = Get-Content -LiteralPath ([IO.Path]::Combine($copy, 'rac.toolchain.json')) -Raw | ConvertFrom-Json
+            $versions = @(if ($toolchain.PSObject.Properties['versions']) { $toolchain.versions.PSObject.Properties.Name } else { $null })
+            $index = [IO.Path]::Combine($copy, 'rac.test-index.g.json')
+            $results = [IO.Path]::Combine($copy, '.rac', 'test-results')
+            $output = @()
+            $exitCodes = @()
+            $tests = @()
+            $problems = @()
+            foreach ($version in $versions) {
+                $at = if ($versions.Count -gt 1) { "$version`: " } else { '' }
+                Remove-Item -LiteralPath $results -Recurse -Force -ErrorAction SilentlyContinue
+                $arguments = @('test', '--workspace', $copy) + @(if ($version) { '--version', $version })
+                $run = @(& $Rac @arguments 2>&1 | ForEach-Object { "$_" })
+                $exitCode = $LASTEXITCODE
+                $output += $run
+                $exitCodes += $exitCode
+                $ran = @(if (Test-Path -LiteralPath $results) { Read-TestResult -Path $results -Index $index })
+                $tests += $ran
+                if ($exitCode -ne 1) { $problems += "${at}rac test exited with $exitCode instead of 1, the code for failed tests." }
+                if (-not $ran.Count) { $problems += "${at}No test result was written." }
+                # rac test also returns 1 when a check such as the compiler fails, so the compiler's own messages are read too.
+                foreach ($line in $run -match '\berror (TS|CS)[0-9]+|PHP (Parse|Fatal) error|\berror\[E[0-9]+\]') { $problems += "${at}The compiler failed: $line" }
+                foreach ($test in $ran) {
+                    if (-not $test.Failed) { $problems += "${at}$($test.Name) passed. A new scaffold's test must fail." }
+                    # A runner can put its own words first, as MSTest's Assert.Fail does.
+                    elseif (-not "$($test.Message)".Contains("$($test.Name) $dash ")) { $problems += "${at}$($test.Name) failed with '$($test.Message)', not with its reason." }
+                }
+                foreach ($group in $ran | Group-Object Name | Where-Object Count -gt 1) { $problems += "${at}$($group.Name) ran $($group.Count) times." }
+            }
+            $result = [pscustomobject]@{
+                Workspace = $label
+                Versions  = @($versions)
+                ExitCode  = @($exitCodes)
+                Tests     = @($tests | ForEach-Object Name)
+                Problems  = $problems
+            }
+            if ($problems.Count) {
+                $failures += "${label}:`n  $($problems -join "`n  ")`n  Output of rac test:`n    $(($output | Select-Object -Last 40) -join "`n    ")"
+            }
+            $result
+        }
+        finally {
+            Remove-Item -LiteralPath $copy -Recurse -Force -ErrorAction SilentlyContinue
+        }
+    }
+    if ($failures.Count) { throw "Golden workspaces that do not behave as generated:`n$($failures -join "`n")" }
+    # rac test exits with 1 when the tests fail, as they must here. That code is not the outcome of this check.
+    $global:LASTEXITCODE = 0
+}
+
+Export-ModuleMember -Function 'Find-GoldenWorkspace', 'Read-TestResult', 'Test-GoldenWorkspace'

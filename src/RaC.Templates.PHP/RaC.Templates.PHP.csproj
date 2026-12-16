@@ -1,0 +1,15 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- The default PHP pack. Its code and golden files are under MIT-0, so generated files owe RaC nothing. -->
+  <PropertyGroup>
+    <IsPackable>true</IsPackable>
+    <Description>The PHP template pack of Requirements as Code (RaC): a Composer workspace with PHPUnit tests, one per acceptance criterion.</Description>
+    <PackageLicenseExpression>MIT-0</PackageLicenseExpression>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="../RaC.Scaffold/RaC.Scaffold.csproj" />
+    <!-- <version>/<profile>/Golden/<fixture>/: the expected output of each profile. Names keep their folders; on
+         Windows they have \ separators, which the verifier accepts. Without WithCulture, a name such as
+         AcMap001Test.php could go to a satellite assembly for a culture. -->
+    <EmbeddedResource Include="**/Golden/**" Exclude="bin/**;obj/**" LogicalName="%(RelativeDir)%(Filename)%(Extension)" WithCulture="false" />
+  </ItemGroup>
+</Project>

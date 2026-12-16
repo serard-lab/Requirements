@@ -12,9 +12,9 @@ The engineer describes intent, reviews the generated interpretation and approves
 
 The [solution](RaC.slnx) now contains eleven projects with native C# acceptance checks. See [build commands and the dependency graph](README.md). Each arrow in the following examples goes from consumer to dependency.
 
-- [Builder.Rac](examples/Builder.Rac/Builder.Specification.cs) → [Builder.CSharp](examples/Builder.CSharp/Builder.cs) → [Result.CSharp](examples/Result.CSharp/Result.cs).
-- [Result.Rac](examples/Result.Rac/Result.Specification.cs) → Result.CSharp.
-- [Saga.Rac](examples/Saga.Rac/Saga.Specification.cs) → [Saga.CSharp](examples/Saga.CSharp/OrderSaga.cs).
+- [Builder.Rac](examples/Builder/Builder.Rac/Builder.Specification.cs) → [Builder.CSharp](examples/Builder/Builder.CSharp/Builder.cs) → [Result.CSharp](examples/Result/Result.CSharp/Result.cs).
+- [Result.Rac](examples/Result/Result.Rac/Result.Specification.cs) → Result.CSharp.
+- [Saga.Rac](examples/Saga/Saga.Rac/Saga.Specification.cs) → [Saga.CSharp](examples/Saga/Saga.CSharp/OrderSaga.cs).
 - All three .Rac projects reference [RaC.Sdk](src/RaC.Sdk/Model.cs). [RaC.Checks](tests/RaC.Checks/Program.cs) references the three .Rac projects.
 
 Product projects build without RaC. The C# specification and target binding live in the same .Rac project. A specification names its subject and binds real method symbols via [Operation.Bind](src/RaC.Sdk/Specification.cs). The SDK contains no product references. Build checks reject reverse references by project and package name. The runner checks compiled dependencies.
@@ -51,7 +51,7 @@ A specification root defines an immutable namespace ID, version, style and assur
 
 Use abstract classes for entities with identity and lifecycle. Declare each concrete requirement as a sealed class. Type references carry the edges and the specification plus local ID identifies a node across revisions. Different instances of a class have reference equality. Compare stable IDs when tracking revisions. Use records for immutable descriptions and measurements. Compute digests from canonical content, since record equality alone cannot establish semantic equivalence, particularly for collections.
 
-[Requirements.cs](src/RaC.Sdk/Requirements.cs) defines the authoring surface. A simple requirement supplies a statement and intent. Industrial examples in [Saga.Requirements.cs](examples/Saga.Rac/Saga.Requirements.cs) add sources, typed scope, verification methods and measurable limits.
+[Requirements.cs](src/RaC.Sdk/Requirements.cs) defines the authoring surface. A simple requirement supplies a statement and intent. Industrial examples in [Saga.Requirements.cs](examples/Saga/Saga.Rac/Saga.Requirements.cs) add sources, typed scope, verification methods and measurable limits.
 
 | Concern | Declaration and meaning |
 | --- | --- |
@@ -89,7 +89,7 @@ The reference fixture requests three runs of 2,000 measured samples after 200 wa
 
 The executable path is requirement ↔ feature ↔ toggle ↔ product context ↔ operation ↔ criterion ↔ run record. Mandatory features have no artificial toggle. They can still carry criteria scoped to another feature's switch. Use `ISatisfies<R>` for declared coverage and `IVerifies<R>` for the precise checks. Use `Operation.Bind(...).For<F>()` for declared code links. An operation can serve several features.
 
-[FeatureContext](src/RaC.Sdk/FeatureContext.cs) resolves explicit toggle values or defaults into immutable scopes. [SagaSpecification](examples/Saga.Rac/Saga.Specification.cs) supplies direct and retry scopes. RetrySwitch reads the product-owned OrderContext.PaymentRetry through a typed expression. The order keeps its initial decision. The runner checks dependencies, exclusions, guards and requirement applicability before execution. Expiry enforcement and automatic generation of valid scopes remain future work.
+[FeatureContext](src/RaC.Sdk/FeatureContext.cs) resolves explicit toggle values or defaults into immutable scopes. [SagaSpecification](examples/Saga/Saga.Rac/Saga.Specification.cs) supplies direct and retry scopes. RetrySwitch reads the product-owned OrderContext.PaymentRetry through a typed expression. The order keeps its initial decision. The runner checks dependencies, exclusions, guards and requirement applicability before execution. Expiry enforcement and automatic generation of valid scopes remain future work.
 
 | Requirement | Feature | Required evidence | Current result |
 | --- | --- | --- | --- |
@@ -237,7 +237,7 @@ These are planned commands. Review rendered business statements, examples, diagr
 6. **Distributed behaviour** — Explore Saga interleavings, duplicates, crashes between deduplication and dispatch, lost replies, toggle changes, clocks and latency distributions. Separate attempted commands from committed business effects.
 7. **Industrial delivery** — Add Rust, signed baselines, co-signatures, record digests, offline audit, exports and capability-specific assurance. A missing required collector blocks the requested level.
 
-**Next compiler experiment** — Lower SkipCallback from [Result.Specification.cs](examples/Result.Rac/Result.Specification.cs) into a typed guard, one operation and a zero-call assertion. Compare its IR with a hand-reviewed golden file. Verify that renaming a local preserves the semantic digest and changing the expected count invalidates it. Reject an ambient clock and an unknown helper without executing either.
+**Next compiler experiment** — Lower SkipCallback from [Result.Specification.cs](examples/Result/Result.Rac/Result.Specification.cs) into a typed guard, one operation and a zero-call assertion. Compare its IR with a hand-reviewed golden file. Verify that renaming a local preserves the semantic digest and changing the expected count invalidates it. Reject an ambient clock and an unknown helper without executing either.
 
 ---
 

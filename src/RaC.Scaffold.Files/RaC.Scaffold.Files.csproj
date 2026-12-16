@@ -1,0 +1,7 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- RaC specifies this project, so it must not reference RaC. -->
+  <PropertyGroup>
+    <IsPackable>true</IsPackable>
+    <Description>Plan, check and preview the files that Requirements as Code (RaC) creates in a workspace.</Description>
+  </PropertyGroup>
+</Project>

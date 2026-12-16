@@ -1,0 +1,24 @@
+#requires -Version 5.1
+<#
+.SYNOPSIS
+Installs, compiles and runs each golden workspace of the template packs in its container.
+.DESCRIPTION
+The golden workspaces are the reviewed output of each profile, in src/RaC.Templates.<Target>/<version>/<profile>/Golden/<fixture>. Each one is
+copied to .rac/golden and tested with rac test, which needs only Docker or Podman. Every acceptance test must fail
+with its qualified ID and its reason, as a new scaffold does. Returns one object per workspace, and stops with the
+problems when one of them does not behave like that.
+.PARAMETER Name
+Wildcard pattern on target/version/profile/fixture, such as typescript/ts7/*. Defaults to every workspace.
+.PARAMETER Rac
+The rac executable. Defaults to the one that scripts/Initialize-Rac.ps1 builds in .rac/bin.
+.EXAMPLE
+./scripts/Test-GoldenWorkspace.ps1 -Name typescript/*
+#>
+[CmdletBinding()]
+param(
+    [string]$Name,
+    [string]$Rac
+)
+Import-Module ([IO.Path]::Combine($PSScriptRoot, 'lib/Test-GoldenWorkspace.psm1')) -ErrorAction Stop
+$PSBoundParameters['WorkspaceRoot'] = Split-Path $PSScriptRoot -Parent
+Test-GoldenWorkspace @PSBoundParameters

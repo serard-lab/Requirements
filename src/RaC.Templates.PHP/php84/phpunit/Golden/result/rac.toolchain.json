@@ -1,0 +1,12 @@
+{
+  "target": "php",
+  "default": "8.4",
+  "versions": {
+    "8.4": {
+      "build": "toolchains/php-8.4.Containerfile"
+    },
+    "8.5": {
+      "build": "toolchains/php-8.5.Containerfile"
+    }
+  }
+}

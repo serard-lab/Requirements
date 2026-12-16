@@ -1,0 +1,34 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:rac:schema:container:1",
+  "title": "RaC container engine",
+  "description": ".container.yaml says where containers run: the engine, and the machine it uses. It works for Podman and Docker. .container.local.yaml, beside it and ignored by Git, changes it key by key on one computer. What runs in the containers is set in rac.toolchain.json.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["engine"],
+  "properties": {
+    "schema": { "const": 1, "description": "The format of this file. Optional." },
+    "engine": { "enum": ["podman", "docker"], "description": "The container engine. A local file may leave it out." },
+    "machine": {
+      "description": "The virtual machine that containers run in, or its name alone. It applies only when this file's engine is the one in use.",
+      "anyOf": [
+        { "$ref": "#/$defs/machine/properties/name" },
+        { "$ref": "#/$defs/machine" }
+      ]
+    }
+  },
+  "$defs": {
+    "machine": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "name": { "type": "string", "pattern": "^[A-Za-z0-9][A-Za-z0-9_.-]*$", "description": "The name of a Podman machine or a Docker context. Without it, the engine's default is used." },
+        "cpus": { "type": "integer", "minimum": 1, "description": "The least number of CPUs. More is fine." },
+        "memory": { "type": "string", "pattern": "^[1-9][0-9]{0,6}(MiB|GiB)$", "description": "The least memory, such as 8GiB. More is fine." },
+        "disk": { "type": "string", "pattern": "^[1-9][0-9]{0,6}(MiB|GiB)$", "description": "Podman only. The least disk size." },
+        "rootful": { "type": "boolean", "description": "Podman only. Whether containers run as root in the machine." },
+        "provider": { "type": "string", "pattern": "^[A-Za-z0-9][A-Za-z0-9_.-]*$", "description": "Podman only. The virtual machine provider, such as wsl, hyperv, applehv or libkrun." }
+      }
+    }
+  }
+}

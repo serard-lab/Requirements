@@ -38,7 +38,7 @@ for (const framework of ['net10.0', 'net11.0']) {
     for (const site of tests) {
       const {scores} = graph.results(trace, site.id)[0].node.result;
       const {coverage} = scores;
-      assert.equal(coverage.file, 'examples/Saga.CSharp/OrderSaga.cs');
+      assert.equal(coverage.file, 'examples/Saga/Saga.CSharp/OrderSaga.cs');
       assert.ok(coverage.total > 0 && coverage.covered > 0 && coverage.covered <= coverage.total);
       assert.equal(coverage.covered + coverage.missed.length, coverage.total);
       const source = files.get(coverage.file).toString().split('\n');
@@ -54,7 +54,7 @@ for (const framework of ['net10.0', 'net11.0']) {
     assert.equal(killed.size, 8, 'The fixture should detect every seeded mutation across its methods');
     assert.deepEqual([...unreached[0]].filter(line => unreached.every(set => set.has(line))), [],
       'The fixture should reach every OrderSaga statement across its methods');
-    const saga = 'examples/Saga.Rac/Saga.Specification.cs';
+    const saga = 'examples/Saga/Saga.Rac/Saga.Specification.cs';
     const id = 'SAGA:REQ-006';
     const matches = graph.results(trace, id);
     assert.deepEqual(matches.map(m => m.node.name).sort(), ['ForeignRejectionCannotUseRetry','IgnoreStaleRejection','RetryFirstRejection','StaleRejectionCannotCancelRetry']);

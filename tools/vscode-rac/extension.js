@@ -179,7 +179,7 @@ function activate(context) {
   if (context.extensionMode === vscode.ExtensionMode.Test) return {get diagrams() { return diagrams(); }};
   if (context.extensionMode === vscode.ExtensionMode.Development && ['retry', 'spec'].includes(process.env.RAC_DEMO)) {
     const symbol = process.env.RAC_DEMO === 'spec' ? 'SagaSpecification : Specification' : 'FEAT_PAYMENT_RETRY';
-    const uri = Uri.joinPath(workspace.workspaceFolders[0].uri, 'examples/Saga.Rac/Saga.Specification.cs');
+    const uri = Uri.joinPath(workspace.workspaceFolders[0].uri, 'examples/Saga/Saga.Rac/Saga.Specification.cs');
     window.showTextDocument(uri).then(editor => {
       const pos = editor.document.positionAt(editor.document.getText().indexOf(symbol));
       editor.selection = new vscode.Selection(pos, pos);
