@@ -111,7 +111,7 @@ In both modes, the server learns that a saved file changed from `workspace/didCh
 | `newConcept(spec, kind, name, text)` | Appends a requirement or a feature to the file of its siblings, as today, and returns its real ID right away instead of `…:NEW:…` |
 | `rename(id, name)` | Renames the symbol behind a concept, and every reference to it, with Roslyn's `Renamer` |
 
-Each relation edit is one text change at the spans of the syntax nodes that Roslyn binds: the base list, its entries and the declaration's head. It keeps the file's line endings and puts a new entry on its own line when the others are, at their indentation. That is what makes adding then removing give back the same bytes, which formatting with `Formatter` would not. The table of relations and the kinds they join moves from [source-edit.js](tools/vscode-rac/source-edit.js) to C#, next to the marker list of NativeCompiler. The server sends it with `rac/graph`, so the palette and `allows()` read it instead of hard-coding it.
+Each relation edit changes the spans of the syntax nodes Roslyn binds. It keeps the file's line endings and puts a new entry on its own line when the others are, at their indentation. Adding then removing gives back the same bytes. [EditRules](src/RaC.Frontend/Edits/ConceptEdits.cs) lists the relations and the kinds they join. The server sends the table with `rac/graph` for the palette and `allows()`.
 
 **Renaming a concept.** Today the diagram asks the C# language service to rename. In container mode that service may not work on the host, so the rename moves into `rac lsp`, which works the same way in both modes.
 
@@ -271,9 +271,29 @@ Implemented on 2026-12-18, in the order of §9.
   - the stale-evidence case of §6 on the examples.
 - RaC.Checks still reads the same graph as before.
 
-**Not verified yet.**
+**Verification on 2026-12-18**
 
-- **host-test.js.** It is updated for the server on the host, but it runs in a VS Code window, through **Test RaC Links**.
-- **Container mode.** It builds, but has not been run against a Podman machine, and Test-Extension has no mode parameter yet.
-- **Memory** of the server on this repository (§11).
+- `./scripts/Test-Solution.ps1 -Checks` passed on net10.0 and net11.0. All 18 frontend tests passed on each framework. The checks reported zero failures and six pending verification obligations on each.
+- The extension bundle, license review, TypeScript checks and Node tests passed with both regenerated traces.
+- `./scripts/Test-RacServer.ps1` and `./scripts/Test-RacServer.ps1 -Target rac` exercised the Release CLI over stdio on Windows and Podman. Both graphs with the added relation contained 370 nodes, 1,142 edges, 2,007 sites and zero diagnostics. The test verifies shutdown, rejects stray output on stdout and checks that the file on disk stays unchanged. The Podman container was removed.
+- `rac/memory` reports the server process's working set in bytes. This keeps the host launcher and build processes out of the container measurement.
+
+The following net10.0 measurements were taken while other tests were running. Times include protocol processing in the PowerShell client and exclude drawing in VS Code. Container startup includes restore and build.
+
+| Server | First graph | First edit | Next two edits | Working set after three edit and undo cycles |
+| --- | ---: | ---: | ---: | ---: |
+| Windows host | 59.5 s | 2,637 ms | 1,458 and 1,324 ms | 293 MiB |
+| Podman | 502.1 s | 4,558 ms | 1,498 and 1,369 ms | 324 MiB |
+
+These runs exceeded the one-second target under load. The extension forwards full-text changes immediately so that only the server waits for a pause in typing.
+
+With the other checks finished, `./scripts/Test-RacServer.ps1 -Repeat 4` on the host returned its first graph in 23.4 s. The first edit took 1,373 ms and the next three took 917, 831 and 842 ms. The server used 309 MiB at the end of that run.
+
+**Editor tests**
+
+Run `./scripts/Test-Extension.ps1 -ServerMode host,container` after the solution checks. The CI workflow runs the host test on each build and the Docker test on main and on manual runs. Each test uses its own profile and layout under `.claude_tmp/`.
+
+The VS Code tests passed on Windows with both the host and the Podman server. They exercised unsaved typing, diagnostics on the host file, relation edits, both undo paths, stale edit refusal, rename, stale test boxes and changes to the layout file. The host test also closed and reopened the diagram and verified the saved position. Podman removed the test container on exit. The Linux CI workflow and Docker remain unverified locally.
+
+The runner now uses VS Code Insiders locally and in CI. The Windows host test passed with the installed Insiders build and measured 732 ms from a warm edit to the graph notification. The earlier stable build measured 1,172 ms on the host and 1,798 ms with Podman. The Podman measurement used 100 ms polling. The test checks the diagram separately after receiving the graph. Consistently meeting the one-second goal in §4 remains open.
 

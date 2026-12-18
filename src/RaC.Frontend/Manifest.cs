@@ -60,6 +60,9 @@ public sealed record Manifest(string File, string Name, string? ProjectFile, IRe
                 var file = Path.Combine(project, $"{configuration.ToLowerInvariant()}_{framework}", FileName);
                 if (System.IO.File.Exists(file)) found.Add(file);
             }
+        // The container also sees the host's nested obj folders through the source mounts.
+        // Each build has its own paths, references and generators. Never mix them.
+        if (found.Count != 0) return found.Order(StringComparer.Ordinal).Select(Read).ToArray();
         void Walk(string directory, int depth)
         {
             var file = Path.Combine(directory, "obj", configuration, framework, FileName);

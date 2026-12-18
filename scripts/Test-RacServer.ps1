@@ -5,7 +5,7 @@ Starts rac lsp on the workspace, as the VS Code extension does, and measures how
 .DESCRIPTION
 Waits for the first graph, then adds ISatisfies<REQ_004_Cancel_Unanswered_Payments> to FEAT_PAYMENT_RETRY in the text
 of examples/Saga/Saga.Rac/Saga.Specification.cs that the editor would hold, without writing the file, and times how long
-the edge takes to appear. Returns the times, the size of the graph and the number of diagnostics.
+the edge takes to appear. Returns the times, graph size, diagnostic count and the server's working set after the edits.
 .PARAMETER Rac
 The rac to run: an executable, or rac.dll, which runs with dotnet. Defaults to the solution's build in src/RaC.Cli/bin.
 .PARAMETER Framework
@@ -23,7 +23,7 @@ How long the first graph may take. A first start in the container builds the sol
 .EXAMPLE
 ./scripts/Test-RacServer.ps1 -Target rac -Rac .rac/bin/rac.exe
 #>
-[CmdletBinding()]
+[CmdletBinding(SupportsShouldProcess)]
 param(
     [string]$Rac,
     [ValidateSet('net10.0', 'net11.0')][string]$Framework,

@@ -4,7 +4,8 @@
 import * as vscode from 'vscode';
 import { spawn, ChildProcess } from 'node:child_process';
 import { LiveGraph, Operation, Rule } from './live';
-import { LayoutFile } from './layout';
+import { LayoutFile, layoutFile } from './layout';
+import { logToolOutput } from './output';
 
 // eslint-disable-next-line @typescript-eslint/no-require-imports
 const graph = require('../trace');
@@ -35,7 +36,6 @@ export class Workspace {
   readonly layout: LayoutFile;
   stale = false;
   running = false;
-  readonly output = vscode.window.createOutputChannel('RaC');
   private readonly changed = new vscode.EventEmitter<void>();
   readonly onChange = this.changed.event;
   private process?: ChildProcess;
@@ -44,15 +44,19 @@ export class Workspace {
   private merged?: { key: unknown[]; value: Trace };
   private readonly subscriptions: vscode.Disposable[] = [];
 
-  constructor(readonly folder: vscode.WorkspaceFolder) {
-    this.layout = new LayoutFile(folder);
+  constructor(readonly folder: vscode.WorkspaceFolder, readonly output: vscode.LogOutputChannel, testing = false) {
+    this.layout = new LayoutFile(folder, testing ? '.claude_tmp/host-' + process.pid + '/' + layoutFile : layoutFile);
     this.subscriptions.push(this.layout, this.layout.onChange(() => this.changed.fire()));
   }
 
   // Starts rac lsp for the framework of the last trace, in a trusted workspace only: it loads the build's analyzers.
   async start(): Promise<void> {
     await this.layout.load();
-    if (this.live || !vscode.workspace.isTrusted) return;
+    if (this.live) return;
+    if (!vscode.workspace.isTrusted) {
+      this.output.warn(this.unavailable);
+      return;
+    }
     const frameworks = vscode.workspace.getConfiguration('rac', this.folder.uri).get<string[]>('frameworks', ['net10.0', 'net11.0']);
     const framework = this.trace?.framework ?? frameworks[0] ?? 'net10.0';
     const live = this.live = new LiveGraph(this.folder, framework, this.output);
@@ -67,6 +71,22 @@ export class Workspace {
 
   get serving(): boolean { return !!this.live?.ready; }
 
+  get unavailable(): string {
+    if (!this.live) return 'RaC editing requires a trusted workspace.';
+    const graph = this.live.graph;
+    if (graph?.state === 'failed') return graph.message || 'The RaC server failed to load the workspace.';
+    if (graph?.state === 'building') return 'RaC is building ' + this.live.framework + '. Editing will be available after loading.';
+    if (graph?.state === 'loading') return 'RaC is reading the sources. Editing will be available after loading.';
+    return 'The RaC server is starting (' + this.live.mode + '). Editing will be available when it is ready.';
+  }
+
+  warn(message: string): void {
+    this.output.warn(message);
+    void vscode.window.showWarningMessage(message, 'Show RaC Output').then(choice => {
+      if (choice) this.output.show(true);
+    });
+  }
+
   // Read the newest trace, for its evidence. Without a server, it is the whole diagram.
   async load(): Promise<void> {
     const uris = await vscode.workspace.findFiles(new vscode.RelativePattern(this.folder, '.rac/trace.net*.json'), null);
@@ -75,13 +95,18 @@ export class Workspace {
       try {
         const trace = JSON.parse(Buffer.from(await vscode.workspace.fs.readFile(uri)).toString('utf8'));
         if (trace.schema === 2) traces.push(trace);
-      } catch { /* A trace that is being written is read again on its next change. */ }
+      } catch (error) {
+        this.output.warn('Cannot read ' + uri.fsPath + '. Will retry when it changes. ' + String(error));
+      }
     }
     traces.sort((a, b) => b.started.localeCompare(a.started));
     // The trace of the framework that the server reads comes first. While the checks run, the trace on screen stays.
     const framework = this.live?.framework ?? (this.running ? this.trace?.framework : undefined);
     const latest = (framework && traces.find(trace => trace.framework === framework)) || traces[0];
-    if (!latest) return;
+    if (!latest) {
+      this.output.info('No compatible trace found in .rac/trace.net*.json.');
+      return;
+    }
     this.trace = latest;
     const files = new Map<string, Buffer>();
     await Promise.all(Object.keys(latest.sources).map(async file => {
@@ -90,6 +115,8 @@ export class Workspace {
       } catch { /* A missing source makes the trace stale. */ }
     }));
     this.stale = !graph.current(latest, files);
+    this.output.info('Loaded ' + latest.framework + ' trace from ' + latest.started + ' (' + latest.nodes.length +
+      ' nodes, ' + latest.edges.length + ' relations, ' + (this.stale ? 'stale' : 'current') + ').');
     this.changed.fire();
   }
 
@@ -132,7 +159,7 @@ export class Workspace {
   }
 
   allows(edge: Edge): string | undefined {
-    if (!this.serving) return 'The RaC server is not running, so the diagram cannot change the sources.';
+    if (!this.serving) return this.unavailable;
     const rule = rules.get(edge.relation);
     const from = this.concept(edge.from), to = this.concept(edge.to);
     if (!rule) return 'The relation ' + edge.relation + ' is derived from the code and cannot be edited here.';
@@ -144,7 +171,8 @@ export class Workspace {
   // Asks the server for an edit and applies it to the editors, without saving: it is undone like any refactoring.
   // An undo is sent without a version, as the server checks the text that the edit left.
   async apply(operation: Operation, options: { undo?: boolean } = {}): Promise<Outcome> {
-    if (!this.live) return { refusal: 'The RaC server is not running, so the diagram cannot change the sources.' };
+    if (!this.live || !this.serving) return { refusal: this.unavailable };
+    this.output.debug('Requesting edit ' + operation.operation + (options.undo ? ' (undo/redo)' : '') + '.');
     const result = await this.live.edit(operation, !options.undo);
     if (result.refusal || !result.workspaceEdit) return { refusal: result.refusal ?? 'The server returned no edit.' };
     const changes = (result.ids ?? []).filter(change => change.from !== change.to);
@@ -156,6 +184,7 @@ export class Workspace {
       if (choice !== 'Rename') return {};
     }
     if (!await vscode.workspace.applyEdit(result.workspaceEdit)) return { refusal: 'The editor refused the edit.' };
+    this.output.info('Applied ' + operation.operation + ' in the editor. Changes are unsaved.');
     this.layout.rename(changes);
     return { inverse: result.inverse, id: result.id };
   }
@@ -181,7 +210,7 @@ export class Workspace {
   // Adds a requirement or a feature after its siblings. Its box keeps the place where it was dropped.
   async create(spec: string, kind: string, focus: string, position?: { x: number; y: number }): Promise<Outcome> {
     const trace = this.effective();
-    if (!trace || !this.serving) return { refusal: 'The RaC server is not running, so the diagram cannot change the sources.' };
+    if (!trace || !this.serving) return { refusal: 'Cannot add ' + kind + ' to ' + spec + '. ' + this.unavailable };
     const siblings = trace.nodes.filter(node => node.kind === kind && node.id.startsWith(spec + ':'));
     const numbers = siblings.map(node => Number(/^REQ_(\d+)/.exec(node.name)?.[1])).filter(Number.isFinite);
     const suggestion = kind === 'requirement'
@@ -202,12 +231,15 @@ export class Workspace {
     return outcome;
   }
 
-  // Open the declaration of a concept. Without focus, the diagram keeps the keyboard.
-  async reveal(id: string, column: vscode.ViewColumn | undefined, preserveFocus: boolean): Promise<void> {
+  // Passive selection follows visible editors only. An explicit click can open a preview beside the diagram.
+  async reveal(id: string, column: vscode.ViewColumn | undefined, mode: 'follow' | 'preview' | 'open'): Promise<void> {
     const node = this.concept(id);
     const site = this.effective()?.sites.find(item => item.id === id && item.declaration);
     if (!node || !site || !/^(examples|src|tests)\/[\w./-]+\.cs$/.test(site.file) || site.file.includes('..')) return;
-    const document = await vscode.workspace.openTextDocument(vscode.Uri.joinPath(this.folder.uri, site.file));
+    const uri = vscode.Uri.joinPath(this.folder.uri, site.file);
+    const visible = vscode.window.visibleTextEditors.find(editor => editor.document.uri.toString() === uri.toString());
+    if (mode === 'follow' && !visible) return;
+    const document = visible?.document ?? await vscode.workspace.openTextDocument(uri);
     let start = new vscode.Position(site.line, site.column);
     // A site of an older trace is found again by name.
     if (document.getText(new vscode.Range(start, start.translate(0, node.name.length))) !== node.name) {
@@ -216,10 +248,8 @@ export class Workspace {
       start = document.positionAt(offset < 0 ? Math.max(0, text.indexOf(node.name)) : text.indexOf(node.name, offset));
     }
     const selection = new vscode.Range(start, start.translate(0, node.name.length));
-    const visible = vscode.window.visibleTextEditors.find(editor => editor.document === document);
-    // Following a selection only moves an editor that is already on screen. It never opens a tab by itself.
-    if (preserveFocus && !visible) return;
-    await vscode.window.showTextDocument(document, { selection, preserveFocus, preview: true, viewColumn: visible?.viewColumn ?? column });
+    await vscode.window.showTextDocument(document, { selection, preserveFocus: mode !== 'open', preview: true,
+      viewColumn: visible?.viewColumn ?? column ?? vscode.ViewColumn.Beside });
   }
 
   // The concept under a position. The server's sites follow unsaved text; a trace's sites only a saved, current file.
@@ -261,18 +291,19 @@ export class Workspace {
       const step = (index: number) => {
         if (index === commands.length) return finish();
         const command = commands[index];
-        this.output.appendLine('> ' + command);
+        this.output.info('> ' + command);
         const child = this.process = spawn(command, { cwd: this.folder.uri.fsPath, shell: true, windowsHide: true });
-        child.stdout?.on('data', data => this.output.append(String(data)));
-        child.stderr?.on('data', data => this.output.append(String(data)));
+        if (child.stdout) logToolOutput(child.stdout, this.output);
+        if (child.stderr) logToolOutput(child.stderr, this.output);
         const done = (code: number | null) => {
           if (this.process !== child) return;
           this.process = undefined;
-          this.output.appendLine('> exit ' + code);
+          if (code === 0) this.output.info('Checks completed successfully.');
+          else this.output.error('Checks exited with code ' + code + '.');
           if (code) failed.push(commands.length > 1 ? frameworks[index] : 'the check command');
           step(index + 1);
         };
-        child.on('error', error => { this.output.appendLine(String(error)); done(-1); });
+        child.on('error', error => { this.output.error(String(error)); done(-1); });
         child.on('exit', done);
       };
       step(0);
@@ -286,7 +317,6 @@ export class Workspace {
     child?.kill();
     this.live?.dispose();
     for (const subscription of this.subscriptions) subscription.dispose();
-    this.output.dispose();
     this.changed.dispose();
   }
 }

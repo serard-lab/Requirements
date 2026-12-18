@@ -15,11 +15,14 @@ function Clear-ClaudeTemp {
     The repository, whose .claude_tmp is emptied.
     .PARAMETER OlderThan
     Deletes only what was last changed at least this long ago. Zero, the default, deletes everything.
+    .PARAMETER Name
+    Optional exact names of entries directly under .claude_tmp.
     #>
     [CmdletBinding(SupportsShouldProcess)]
     param(
         [Parameter(Mandatory)][string]$WorkspaceRoot,
-        [TimeSpan]$OlderThan = [TimeSpan]::Zero
+        [TimeSpan]$OlderThan = [TimeSpan]::Zero,
+        [ValidateNotNullOrEmpty()][string[]]$Name
     )
     $root = [IO.Path]::GetFullPath($WorkspaceRoot)
     $folder = [IO.Path]::Combine($root, '.claude_tmp')
@@ -29,11 +32,16 @@ function Clear-ClaudeTemp {
     $before = [DateTime]::UtcNow - $OlderThan
     $failures = @()
     foreach ($item in Get-ChildItem -LiteralPath $folder -Force) {
+        if ($Name -and $item.Name -cnotin $Name) { continue }
         $changed = if ($item.PSIsContainer -and -not $item.LinkType) {
             @(Get-ChildItem -LiteralPath $item.FullName -Recurse -Force -File | ForEach-Object LastWriteTimeUtc) + $item.LastWriteTimeUtc | Sort-Object | Select-Object -Last 1
         } else { $item.LastWriteTimeUtc }
         if ($changed -gt $before) { continue }
-        $size = if ($item.PSIsContainer) { (Get-ChildItem -LiteralPath $item.FullName -Recurse -Force -File | Measure-Object Length -Sum).Sum } else { $item.Length }
+        $size = if ($item.PSIsContainer) {
+            # Empty profiles and test layout folders can contain no files at all.
+            $measure = Get-ChildItem -LiteralPath $item.FullName -Recurse -Force -File | Measure-Object Length -Sum
+            if ($measure) { $measure.Sum } else { 0 }
+        } else { $item.Length }
         $deleted = $PSCmdlet.ShouldProcess($item.FullName, 'Delete')
         if ($deleted) {
             try {

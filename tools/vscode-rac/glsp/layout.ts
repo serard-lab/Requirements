@@ -17,15 +17,21 @@ export class LayoutFile implements vscode.Disposable {
   private broken?: string;
   private timer?: NodeJS.Timeout;
   private written?: string;
+  // Only edits from outside the diagram invalidate the positions in the current model.
+  revision = 0;
   private readonly watcher: vscode.FileSystemWatcher;
   private readonly changed = new vscode.EventEmitter<void>();
   readonly onChange = this.changed.event;
   readonly uri: vscode.Uri;
 
-  constructor(readonly folder: vscode.WorkspaceFolder) {
-    this.uri = vscode.Uri.joinPath(folder.uri, layoutFile);
-    this.watcher = vscode.workspace.createFileSystemWatcher(new vscode.RelativePattern(folder, layoutFile));
-    const reload = () => this.load().then(() => this.changed.fire());
+  constructor(readonly folder: vscode.WorkspaceFolder, file = layoutFile) {
+    this.uri = vscode.Uri.joinPath(folder.uri, file);
+    this.watcher = vscode.workspace.createFileSystemWatcher(new vscode.RelativePattern(folder, file));
+    const reload = async () => {
+      const before = this.revision;
+      await this.load();
+      if (before !== this.revision) this.changed.fire();
+    };
     this.watcher.onDidChange(reload);
     this.watcher.onDidCreate(reload);
     this.watcher.onDidDelete(reload);
@@ -35,12 +41,18 @@ export class LayoutFile implements vscode.Disposable {
     let text: string;
     try {
       text = Buffer.from(await vscode.workspace.fs.readFile(this.uri)).toString('utf8');
-    } catch {
+    } catch (error) {
+      if (!(error instanceof vscode.FileSystemError) || error.code !== 'FileNotFound') return;
+      this.written = undefined;
       this.views = {};
       this.broken = undefined;
+      this.revision++;
       return;
     }
     if (text === this.written) return;
+    this.written = text;
+    clearTimeout(this.timer);
+    this.timer = undefined;
     const parsed: { views?: Record<string, Positions>; error?: string } = parseLayout(text);
     if (parsed.error || !parsed.views) {
       if (this.broken !== parsed.error)
@@ -50,6 +62,7 @@ export class LayoutFile implements vscode.Disposable {
     }
     this.broken = undefined;
     this.views = parsed.views;
+    this.revision++;
   }
 
   get(focus: string): Positions {

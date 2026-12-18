@@ -183,11 +183,23 @@ public sealed class LanguageServerTests
     }
 
     [TestMethod]
+    public void MountedSourcesDoNotMixHostAndContainerManifests()
+    {
+        using var fixture = new Fixture(("Fixture.Specification.cs", Specification));
+        var folder = Path.Combine(fixture.Root, "artifacts", "obj", "Fixture.Rac", "release_net10.0");
+        Directory.CreateDirectory(folder);
+        var manifest = Path.Combine(folder, Manifest.FileName);
+        File.WriteAllText(manifest, "N|Fixture.Rac");
+        Assert.AreEqual(manifest, Manifest.Discover(fixture.Root, "Release", "net10.0").Single().File);
+    }
+
+    [TestMethod]
     public async Task FollowsUnsavedText()
     {
         using var fixture = new Fixture(("Fixture.Specification.cs", Specification));
         var (client, graph) = await StartAsync(fixture);
         await using var _ = client;
+        Assert.IsTrue((await client.RequestAsync("rac/memory", null))["result"]!["workingSetBytes"]!.GetValue<long>() > 0);
         Assert.IsTrue(HasEdge(graph, "FIXTURE:FEAT-RUN", "satisfies", "FIXTURE:REQ-001"));
         var path = fixture.PathOf("Fixture.Specification.cs");
         var uri = new Uri(path).AbsoluteUri;

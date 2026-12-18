@@ -58,6 +58,8 @@ public sealed partial class LanguageServer
         rpc.OnNotification("textDocument/didClose", DidClose);
         rpc.OnNotification("workspace/didChangeWatchedFiles", DidChangeWatchedFiles);
         rpc.OnRequest("rac/graph", (_, _) => Task.FromResult<object?>(Graph()));
+        // Measure the server itself, even when the editor only sees the container launcher.
+        rpc.OnRequest("rac/memory", (_, _) => Task.FromResult<object?>(new { workingSetBytes = Environment.WorkingSet }));
         rpc.OnRequest("rac/at", At);
         rpc.OnRequest("rac/edit", EditAsync);
         rpc.OnRequest("textDocument/codeAction", CodeActionsAsync);

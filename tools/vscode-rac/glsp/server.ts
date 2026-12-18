@@ -6,6 +6,7 @@ import {
   DefaultModelState, DeleteElementOperation, DiagramConfiguration, DiagramModule, EdgeTypeHint, GEdge, GGraph, GLabel,
   GModelChangeBoundsOperationHandler, GModelChangeRoutingPointsOperationHandler, GModelElement, GModelFactory,
   GModelRoot, GNode, LabelEditValidator, MaybePromise, ModelState, ModelSubmissionHandler, OperationHandler,
+  OperationHandlerFactory, OperationHandlerRegistry, SetTypeHintsAction,
   PaletteItem, Point, ReconnectEdgeOperation, RequestModelAction, ServerLayoutKind, ShapeTypeHint, SourceModelStorage,
   ToolPaletteItemProvider, TriggerEdgeCreationAction, TriggerNodeCreationAction, ValidationStatus, getDefaultMapping
 } from '@eclipse-glsp/server';
@@ -79,6 +80,7 @@ export class RacState extends DefaultModelState {
   focus = '';
   // The concept whose neighbourhood the current positions belong to.
   drawn = '';
+  layoutRevision = 0;
   // The view a box or an edge of a relation map opens on double-click.
   targets = new Map<string, string>();
 }
@@ -149,7 +151,9 @@ class RacFactory implements GModelFactory {
       if (element instanceof GEdge) old.set(element.id, { points: element.routingPoints });
       element.children.forEach(collect);
     };
-    try { if (state.drawn === state.focus) collect(state.root); } catch { /* No model yet. */ }
+    try {
+      if (state.drawn === state.focus && state.layoutRevision === workspace?.layout.revision) collect(state.root);
+    } catch { /* No model yet. */ }
 
     if (trace && !known(trace, state.focus)) {
       // A renamed or removed concept falls back to its specification.
@@ -280,7 +284,9 @@ class RacFactory implements GModelFactory {
       for (const child of graph.children)
         if (child instanceof GEdge && old.get(child.id)?.points) child.routingPoints = old.get(child.id)!.points!;
     }
-    if (!layout) workspace.layout.set(state.focus, positionsOf(placed));
+    if (!layout && state.drawn === state.focus && state.layoutRevision === workspace.layout.revision)
+      workspace.layout.set(state.focus, positionsOf(placed));
+    state.layoutRevision = workspace.layout.revision;
     state.drawn = state.focus;
     state.updateRoot(graph);
     host.models.set(state.clientId, graph);
@@ -302,7 +308,6 @@ class RacLayoutEngine extends GlspElkLayoutEngine {
       if (key && saved[key]) { node.position = saved[key]; moved = true; }
     }
     if (moved) for (const child of root.children) if (child instanceof GEdge) child.routingPoints = [];
-    workspace.layout.set(state.focus, positionsOf(nodes));
     return root;
   }
 }
@@ -347,7 +352,7 @@ export class RacElementFilter extends DefaultElementFilter {
   }
 }
 
-const warn = (message: string | undefined) => { if (message) vscode.window.showWarningMessage(message); };
+const warn = (message: string | undefined) => { if (message) host.workspace?.warn(message); };
 
 // Edits of the sources as one diagram command. Undo sends the inverses that the server returned, last first, and redo
 // the inverses of those. The editors' own undo works too: the edits are not saved.
@@ -500,11 +505,16 @@ class RacActionHandler implements ActionHandler {
   readonly actionKinds = ['racFocus', 'racOpen', 'racRefresh'];
   @inject(ModelState) protected state!: RacState;
   @inject(ModelSubmissionHandler) protected submission!: ModelSubmissionHandler;
+  @inject(OperationHandlerRegistry) protected registry!: OperationHandlerRegistry;
+  @inject(OperationHandlerFactory) protected factory!: OperationHandlerFactory;
+  @inject(DiagramConfiguration) protected configuration!: DiagramConfiguration;
+  private hasRules = rules.size > 0;
 
-  execute(action: Action & { elementId?: string; view?: string }): MaybePromise<Action[]> {
+  execute(action: Action & { elementId?: string; view?: string; preview?: boolean }): MaybePromise<Action[]> {
     const id = action.elementId && conceptOf(action.elementId);
     if (action.kind === 'racOpen') {
-      if (id) host.workspace?.reveal(id, host.column, false);
+      if (id && (!action.preview || vscode.workspace.getConfiguration('rac').get('followSelection', true)))
+        return host.workspace?.reveal(id, host.column, action.preview ? 'preview' : 'open').then(() => []) ?? [];
       return [];
     }
     if (action.kind === 'racFocus') {
@@ -513,6 +523,15 @@ class RacActionHandler implements ActionHandler {
       if (!target || target === this.state.focus || !known(host.workspace?.effective(), target)) return [];
       this.state.focus = target;
       host.focused(this.state.clientId, target);
+    }
+    // A trace can open before the first graph. GLSP registers create operations only at session startup.
+    if (!this.hasRules && rules.size) {
+      this.registry.registerHandler(this.factory(CreateRelationHandler));
+      this.hasRules = true;
+      const hints = SetTypeHintsAction.create({
+        shapeHints: this.configuration.shapeTypeHints, edgeHints: this.configuration.edgeTypeHints
+      });
+      return Promise.resolve(this.submission.submitModel()).then(actions => [hints, ...actions]);
     }
     return this.submission.submitModel();
   }

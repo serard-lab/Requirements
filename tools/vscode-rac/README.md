@@ -6,9 +6,11 @@ Hold Shift before moving the pointer onto FEAT_PAYMENT_RETRY or RetrySwitch in e
 
 ## The RaC server
 
-The diagram draws the specifications as their sources declare them, from `rac lsp`, a language server that reads them with Roslyn without running them. It reads the text of open editors too, so a relation typed in C# is drawn about a second later, without saving and without a build. The evidence, meaning the runs and their scores, still comes from the newest trace of the same framework.
+The diagram draws the specifications as their sources declare them, from `rac lsp`, a language server that reads them with Roslyn without running them. It reads the text of open editors too, so a relation typed in C# appears without saving or rebuilding. On this repository a warm edit took about 1.2 seconds to reach the live graph on Windows and 1.8 seconds through Podman. The evidence, meaning the runs and their scores, still comes from the newest trace of the same framework.
 
-The extension starts `rac lsp` in a trusted workspace only, because the server loads the analyzers and source generators of the build. It looks for `rac` in `.rac/bin/`, which `scripts/Initialize-Rac.ps1` fills, then on `PATH`. The launch configurations of this repository set `RAC_EXECUTABLE` to the solution's build of `rac.dll` instead. Its output is in the **RaC Server** output channel.
+The extension starts `rac lsp` in a trusted workspace only, because the server loads the analyzers and source generators of the build. It looks for `rac` in `.rac/bin/`, which `scripts/Initialize-Rac.ps1` fills, then on `PATH`. **Run RaC Links** sets `RAC_EXECUTABLE` to the solution's build of `rac.dll`.
+
+Run **RaC: Show Output** or select **RaC** in the Output panel. The log shows the workspace, saved trace, server mode, framework, launch command, build progress and any errors. The diagram can appear from the saved trace while the server is starting. Wait for **RaC server ready. Editing enabled.** before changing concepts. The same channel records checks, completed edits and reasons for rejected edits. Set the channel's log level to **Debug** to see graph updates and edit requests and retries.
 
 `rac.server` chooses where the server runs. `host` needs the .NET SDK: the server builds the recorded projects when their `rac.inputs` is missing or older than the project, and reads them in place. `container` needs only `rac` and Podman or Docker: the server runs in the rac container, with the workspace mounted read-only at `/work`, and the extension maps the paths. `auto`, the default, follows the platforms that `rac.toolchain.json` gives the `rac` target: `windows` means the host, and `linux`, the default, means the container. The setting can only be set per computer or per user, not by a workspace.
 
@@ -21,8 +23,9 @@ The editor is built on Eclipse GLSP. Its server runs inside the extension host, 
 | Gesture | Effect |
 | --- | --- |
 | Right-click a symbol in a C# editor, then **RaC: Show in Diagram** | Open the diagram if needed and explore that concept |
+| Click a TEST box with `rac.followSelection` on (the default) | Open the test file beside the diagram and select the test declaration. The diagram keeps keyboard focus |
 | Double-click a box | Explore that concept |
-| Ctrl-click a box | Open its C# declaration |
+| Ctrl-click a box | Open its C# declaration and focus the editor |
 | Double-click the name of a box | Rename the declaration and every reference to it |
 | Pick a relation in the palette, then click the source and the target | Declare the relation in the source |
 | Select a relation and press Delete | Withdraw the relation from the source |
@@ -74,4 +77,17 @@ Everything is generated locally. The hover preview is drawn with beautiful-merma
 
 Use **RaC: Show Change Impact** on a symbol to see the dependencies that a change can affect. All commands use the newest schema 2 .rac/trace.net*.json file. Roslyn resolves exact declaration and reference spans at build and check time. The editor uses those spans and the graph's navigation and impact projections directly. Rebuild and rerun after edits. Dirty or mismatched indexed sources suppress navigation. The index represents declared feature bindings, static references and native check results. It does not prove execution of each method or overall compliance.
 
-From tools/vscode-rac run `npm ci --ignore-scripts`, `npm run build`, `npm run check` and `npm test` after both framework runs. `host-test.js` exercises the editor inside VS Code with the server on the host, including the time a typed relation takes to be drawn, relation edits and undo in unsaved editors, a refused stale edit, a rename and the layout file on the Saga example. Build the solution first, as it runs the solution's `rac.dll` (`RAC_EXECUTABLE`); set `RAC_SERVER=container` to run it with the server in the container; run it with `--extensionDevelopmentPath` and `--extensionTestsPath`, and with a separate `--user-data-dir` when VS Code is already open. To run it in your own profile instead, pick **Test RaC Links** in the Run and Debug panel (F5); the result is written to `.rac/host-test.txt`. From the repository root, run `./scripts/New-RacLinksPackage.ps1` to rebuild the offline VSIX in `tools/vscode-rac/vsix_builds`.
+### Test the extension
+
+On this repository with net10.0, `./scripts/Test-RacServer.ps1` measured a 293 MiB working set on Windows and 324 MiB with `-Target rac` on Podman after three unsaved edits and their reversals. These figures cover the language server alone. Allow extra memory for VS Code, the C# extension, the build and the container engine. See [the measurements](../../PLAN-Bidirectional.md#13-status) for startup time and edit latency.
+
+Run these scripts from the repository root in PowerShell 7. The first builds the server and writes both traces. The second installs the locked npm packages, builds and checks the extension, runs the Node tests and opens an isolated VS Code Insiders profile for each server mode. The runner looks for `Code - Insiders.exe` on Windows and `code-insiders` on other platforms. CI downloads the Linux x64 Insiders build.
+
+```powershell
+./scripts/Test-Solution.ps1 -Checks
+./scripts/Test-Extension.ps1 -ServerMode host,container
+```
+
+Omit `-ServerMode` to run just the npm steps. To repeat only the editor test, use `./scripts/Test-Extension.ps1 -Step editor -ServerMode host` or select `container`. Supply `-CodePath` if VS Code Insiders is installed elsewhere. Each run uses the Release build of `rac.dll`. The test covers hover, navigation, unsaved edits, diagnostics, undo, version conflicts, rename, stale results and layout on Saga. Results and logs are under `.claude_tmp/vscode-*/`. **Test RaC Links** (F5) uses your editor profile and writes its result under `.claude_tmp/host-<pid>/`. Both use a separate layout file.
+
+Run `./scripts/New-RacLinksPackage.ps1` to rebuild the offline VSIX in `tools/vscode-rac/vsix_builds`.

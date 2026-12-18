@@ -86,6 +86,10 @@
     },
     "commands": [
       {
+        "command": "rac.showOutput",
+        "title": "RaC: Show Output"
+      },
+      {
         "command": "rac.diagram",
         "title": "RaC: Open Diagram Editor"
       },

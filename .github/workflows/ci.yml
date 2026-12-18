@@ -52,7 +52,7 @@ jobs:
     # The tests read the traces that RaC.Checks writes in the .NET job.
     needs: dotnet
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    timeout-minutes: 45
     steps:
       - uses: actions/checkout@v7
       - name: Download the traces
@@ -74,3 +74,13 @@ jobs:
       - name: Install, test, check and build
         shell: pwsh
         run: ./scripts/Test-Extension.ps1 | Format-Table -AutoSize | Out-String -Width 240
+      - name: Build the language server and its manifests
+        shell: pwsh
+        run: ./scripts/Test-Solution.ps1 -Project RaC.Frontend.Tests -Framework net11.0
+      - name: Test the diagram in VS Code Insiders on the host
+        run: xvfb-run -a pwsh -NoProfile -File ./scripts/Test-Extension.ps1 -Step editor -ServerMode host -DownloadCode
+      - name: Test the diagram in VS Code Insiders with Docker
+        if: github.ref == 'refs/heads/main' || github.event_name == 'workflow_dispatch'
+        env:
+          RAC_ENGINE: docker
+        run: xvfb-run -a pwsh -NoProfile -File ./scripts/Test-Extension.ps1 -Step editor -ServerMode container -DownloadCode

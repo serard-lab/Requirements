@@ -27,8 +27,8 @@
     {
       // Runs host-test.js in your own profile, with your sign-ins and extensions. The test edits
       // examples/Saga/Saga.Rac/Saga.Specification.cs without saving, then undoes each edit, and restores the rac.* settings
-      // and the layout file it changes. Build the solution and the extension first (dotnet build RaC.slnx -c Release, then
-      // npm run build in tools/vscode-rac). The server is that build of rac, on the host. The result is in .rac/host-test.txt.
+      // and uses a separate layout file. Run Test-Solution.ps1 -Checks and Test-Extension.ps1 first.
+      // The result and the layout are in .claude_tmp/host-<pid>/.
       "name": "Test RaC Links",
       "type": "extensionHost",
       "request": "launch",

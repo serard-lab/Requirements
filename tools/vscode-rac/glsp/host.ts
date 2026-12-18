@@ -12,7 +12,7 @@ const { parseView, specOf, viewId } = require('../diagram');
 
 interface Diagram { client: string; panel: vscode.WebviewPanel; endpoint: WebviewEndpoint }
 
-export function activate(context: vscode.ExtensionContext) {
+export function activate(context: vscode.ExtensionContext, output: vscode.LogOutputChannel) {
   const server = new NodeGlspVscodeServer({
     clientId: 'rac', clientName: 'rac',
     serverModules: [
@@ -49,13 +49,15 @@ export function activate(context: vscode.ExtensionContext) {
     if (!workspace || !diagram) return status.hide();
     const live = workspace.live?.graph, outdated = workspace.outdatedTests;
     status.text = workspace.running ? '$(sync~spin) RaC: checks running'
+      : !workspace.live ? '$(lock) RaC: read-only'
+      : !live ? '$(sync~spin) RaC: starting server (' + workspace.live.mode + ')'
       : live?.state === 'building' ? '$(sync~spin) RaC: building ' + live.framework
       : live?.state === 'loading' ? '$(sync~spin) RaC: reading the sources'
       : live?.state === 'failed' ? '$(error) RaC: the server cannot read the sources'
-      : live ? (outdated ? '$(warning) RaC: ' + outdated + (outdated === 1 ? ' test' : ' tests') + ' with stale results'
-        : '$(pass) RaC: results current')
-      : workspace.stale ? '$(warning) RaC: trace is stale' : '$(pass) RaC: trace is current';
-    status.tooltip = (live?.message ? live.message + '\n' : '') + 'Run the RaC checks that rebuild the trace';
+      : outdated ? '$(warning) RaC: ' + outdated + (outdated === 1 ? ' test' : ' tests') + ' with stale results'
+      : '$(pass) RaC: results current';
+    status.command = workspace.serving ? 'rac.check' : 'rac.showOutput';
+    status.tooltip = workspace.serving ? 'Run the RaC checks that rebuild the trace' : workspace.unavailable + '\nShow RaC output';
     status.show();
   }
 
@@ -63,7 +65,8 @@ export function activate(context: vscode.ExtensionContext) {
     if (host.workspace?.folder.uri.toString() === folder.uri.toString()) return host.workspace;
     watcher?.dispose();
     host.workspace?.dispose();
-    const workspace = host.workspace = new Workspace(folder);
+    output.info('Workspace: ' + folder.uri.fsPath);
+    const workspace = host.workspace = new Workspace(folder, output, context.extensionMode === vscode.ExtensionMode.Test);
     const files = vscode.workspace.createFileSystemWatcher(new vscode.RelativePattern(folder, '.rac/trace.net*.json'));
     let timer: NodeJS.Timeout | undefined;
     const reload = () => { clearTimeout(timer); timer = setTimeout(() => workspace.load(), 400); };
@@ -92,7 +95,7 @@ export function activate(context: vscode.ExtensionContext) {
     const selected = selection.selectedElementsIDs ?? [];
     const id = selected.length === 1 && conceptOf(selected[0]);
     if (!id || !diagram?.panel.active || !vscode.workspace.getConfiguration('rac').get('followSelection', true)) return;
-    host.workspace?.reveal(id, host.column, true);
+    host.workspace?.reveal(id, host.column, 'follow');
   }));
   // Source to diagram: the concept under the cursor is selected and centred when it is drawn.
   context.subscriptions.push(vscode.window.onDidChangeTextEditorSelection(event => {
@@ -124,7 +127,9 @@ export function activate(context: vscode.ExtensionContext) {
     const workspace = await bind(folder);
     await ready(workspace);
     const shown = workspace.effective();
-    if (!shown) return void vscode.window.showInformationMessage('No RaC trace in this workspace, and the RaC server is not running. Run the RaC checks first.');
+    if (!shown) return workspace.warn('No RaC trace in this workspace. ' + workspace.unavailable);
+    output.info('Opening diagram for ' + (id ?? 'the default specification') +
+      (workspace.serving ? ' using the live graph.' : ' using the saved trace. ' + workspace.unavailable));
     const focus = id && known(shown, id) ? id : shown.nodes.find(node => node.kind === 'spec')?.id ?? '';
     host.column = column ?? host.column;
     if (diagram) {
@@ -187,7 +192,7 @@ export function activate(context: vscode.ExtensionContext) {
     if (!folder) return;
     const workspace = await bind(folder);
     await ready(workspace);
-    if (!workspace.serving) return void vscode.window.showWarningMessage('The RaC server is not running, so RaC cannot rename.');
+    if (!workspace.serving) return workspace.warn(workspace.unavailable);
     const id = workspace.at(editor.document, editor.selection.active);
     const node = id ? workspace.concept(id) : undefined;
     if (!id || !node) return void vscode.window.showInformationMessage('Place the cursor on a RaC concept, such as a requirement or a feature.');
@@ -195,7 +200,7 @@ export function activate(context: vscode.ExtensionContext) {
       validateInput: value => /^[A-Za-z_][A-Za-z0-9_]*$/.test(value) ? undefined : 'Use a C# identifier.' });
     if (!name || name === node.name) return;
     const outcome = await workspace.rename(id, name);
-    if (outcome.refusal) vscode.window.showWarningMessage(outcome.refusal);
+    if (outcome.refusal) workspace.warn(outcome.refusal);
   }
 
   // Switch the open diagram to the specification of its focus, drawn as it is, as a relation map or as lanes.

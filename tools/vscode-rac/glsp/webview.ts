@@ -1,7 +1,7 @@
 // The diagram client that runs in the webview: GLSP's editor with the RaC boxes, edges and gestures.
 import 'reflect-metadata';
 import {
-  Action, ConsoleLogger, FitToScreenAction, IActionDispatcher, IActionHandler, Point, RenderingContext, SetModelAction,
+  Action, ConsoleLogger, FitToScreenAction, IActionDispatcher, IActionHandler, Point, RenderingContext, SetModelAction, ToolPalette,
   UpdateModelAction, configureActionHandler, toDegrees, ContainerConfiguration, FeatureModule, GEdge, GEdgeView, GLabel, GLabelView, GModelElement, GNode,
   LogLevel, MouseListener, RoundedCornerNodeView, TYPES, bindAsService, bindOrRebind, configureDefaultModelElements,
   configureModelElement, editLabelFeature, findParentByFeature, initializeDiagramContainer, isSelectable
@@ -19,12 +19,15 @@ const edges = ['satisfies', 'verifies', 'refines', 'derivedFrom', 'requires', 'a
   'whenDisabled', 'contains', 'belongsTo', 'boundTo', 'declaredOn', 'usesType', 'calls', 'checks', 'resultOf', 'assumes',
   'exercises', 'reads', 'map'];
 
-// Double-click a box to explore it. Double-click its name to rename it. Ctrl-click opens its declaration.
+// Click a test to preview its declaration. Ctrl-click any box to focus the source editor.
+// Double-click a box to explore it. Double-click its name to rename it.
 // In a relation map, double-click a kind or a relation to open its traceability lanes.
 @injectable()
 class RacMouseListener extends MouseListener {
+  private pressedTest?: { id: string; x: number; y: number };
+
   protected box(target: GModelElement): GNode | undefined {
-    const node = target instanceof GNode ? target : findParentByFeature(target, isSelectable);
+    const node = target instanceof GLabel ? target.parent : target instanceof GNode ? target : findParentByFeature(target, isSelectable);
     return node instanceof GNode && node.type !== 'node:group' ? node : undefined;
   }
 
@@ -36,8 +39,26 @@ class RacMouseListener extends MouseListener {
   }
 
   override mouseDown(target: GModelElement, event: MouseEvent): Action[] {
-    const node = (event.ctrlKey || event.metaKey) && event.button === 0 ? this.box(target) : undefined;
-    return node ? [{ kind: 'racOpen', elementId: node.id } as Action] : [];
+    this.pressedTest = undefined;
+    const node = event.button === 0 && this.box(target);
+    if (!node) return [];
+    if (event.ctrlKey || event.metaKey) return [{ kind: 'racOpen', elementId: node.id } as Action];
+    if (node.type === 'node:test' && !event.shiftKey && !event.altKey && event.detail <= 1)
+      this.pressedTest = { id: node.id, x: event.clientX, y: event.clientY };
+    return [];
+  }
+
+  override mouseMove(_target: GModelElement, event: MouseEvent): Action[] {
+    const down = this.pressedTest;
+    if (down && Math.hypot(event.clientX - down.x, event.clientY - down.y) > 4) this.pressedTest = undefined;
+    return [];
+  }
+
+  override mouseUp(target: GModelElement, event: MouseEvent): Action[] {
+    const down = this.pressedTest;
+    this.pressedTest = undefined;
+    if (!down || event.button !== 0 || this.box(target)?.id !== down.id) return [];
+    return [{ kind: 'racOpen', elementId: down.id, preview: true } as Action];
   }
 }
 
@@ -69,8 +90,18 @@ class FitOnFocus implements IActionHandler {
   }
 }
 
+// A trace-only panel has no relation tools yet. Ask again on model updates until the server supplies them.
+@injectable()
+class LivePalette extends ToolPalette {
+  protected override async setPaletteItems(): Promise<void> {
+    await super.setPaletteItems();
+    if (!this.paletteItems.some(group => group.id === 'relations' && group.children?.length)) this.dynamic = true;
+  }
+}
+
 const racModule = new FeatureModule((bind, unbind, isBound, rebind) => {
   const context = { bind, unbind, isBound, rebind };
+  bindOrRebind(context, ToolPalette).to(LivePalette).inSingletonScope();
   bindOrRebind(context, TYPES.ILogger).to(ConsoleLogger).inSingletonScope();
   bindOrRebind(context, TYPES.LogLevel).toConstantValue(LogLevel.warn);
   configureDefaultModelElements(context);

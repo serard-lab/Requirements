@@ -2,6 +2,68 @@
 Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Stop'
 
+function Invoke-EditorTest {
+    [CmdletBinding(SupportsShouldProcess)]
+    param(
+        [Parameter(Mandatory)][string]$WorkspaceRoot,
+        [Parameter(Mandatory)][string]$Extension,
+        [Parameter(Mandatory)][string]$Mode,
+        [string]$CodePath,
+        [switch]$DownloadCode
+    )
+    $rac = [IO.Path]::Combine($WorkspaceRoot, 'src/RaC.Cli/bin/Release/net11.0/rac.dll')
+    if (-not (Test-Path -LiteralPath $rac)) { throw "Build the solution in Release before starting VS Code. Missing $rac." }
+    if (-not $PSCmdlet.ShouldProcess($WorkspaceRoot, "Run VS Code Insiders tests with the $Mode server")) { return }
+    $profileDir = [IO.Path]::Combine($WorkspaceRoot, '.claude_tmp', "vscode-$Mode-$([Guid]::NewGuid().ToString('N'))")
+    if ($DownloadCode) {
+        if ($CodePath -or -not $IsLinux) { throw 'Use -DownloadCode on Linux without -CodePath.' }
+        $install = [IO.Path]::Combine($profileDir, 'insiders')
+        [IO.Directory]::CreateDirectory($install) | Out-Null
+        $archive = [IO.Path]::Combine($profileDir, 'code-insiders.tar.gz')
+        Invoke-WebRequest -Uri 'https://update.code.visualstudio.com/latest/linux-x64/insider' -OutFile $archive
+        & tar -xzf $archive -C $install --strip-components=1
+        if ($LASTEXITCODE) { throw 'Cannot unpack VS Code Insiders.' }
+        $CodePath = [IO.Path]::Combine($install, 'code-insiders')
+    }
+    if (-not $CodePath) {
+        $CodePath = if ($IsWindows) {
+            $executable = 'Microsoft VS Code Insiders/Code - Insiders.exe'
+            @("$env:LOCALAPPDATA/Programs/$executable", "$env:ProgramFiles/$executable") |
+                Where-Object { Test-Path -LiteralPath $_ } | Select-Object -First 1
+        } else {
+            Get-Command code-insiders -CommandType Application -ErrorAction SilentlyContinue | Select-Object -First 1 -ExpandProperty Source
+        }
+    }
+    if (-not $CodePath -or -not (Test-Path -LiteralPath $CodePath -PathType Leaf)) { throw 'Set -CodePath to the VS Code Insiders executable.' }
+    $result = [IO.Path]::Combine($profileDir, 'result.txt')
+    $start = [Diagnostics.ProcessStartInfo]::new($CodePath)
+    $start.WorkingDirectory = $WorkspaceRoot
+    $start.UseShellExecute = $false
+    if ($IsWindows) { $start.WindowStyle = [Diagnostics.ProcessWindowStyle]::Hidden }
+    $start.RedirectStandardOutput = $true
+    $start.RedirectStandardError = $true
+    $start.Environment['RAC_SERVER'] = $Mode
+    $start.Environment['RAC_EXECUTABLE'] = $rac
+    $start.Environment['RAC_TEST_RESULT'] = $result
+    $start.Environment.Remove('ELECTRON_RUN_AS_NODE') | Out-Null
+    foreach ($arg in @("--user-data-dir=$profileDir", "--extensions-dir=$profileDir/extensions", '--disable-extensions',
+            '--disable-workspace-trust', '--disable-updates', '--skip-welcome', '--skip-release-notes', '--disable-gpu',
+            "--extensionDevelopmentPath=$Extension", "--extensionTestsPath=$Extension/host-test.js", $WorkspaceRoot)) {
+        $start.ArgumentList.Add($arg)
+    }
+    $process = [Diagnostics.Process]::Start($start)
+    try {
+        # The editor writes its own logs below the isolated profile. Keep the script's output to test results.
+        $process.BeginOutputReadLine()
+        $process.BeginErrorReadLine()
+        if (-not $process.WaitForExit(900000)) { $process.Kill($true); throw "VS Code timed out in $Mode mode." }
+        $summary = if (Test-Path -LiteralPath $result) { [IO.File]::ReadAllText($result) } else { "No result. See $profileDir/logs." }
+        if ($process.ExitCode -ne 0 -or $summary -notlike 'Passed*') { throw "VS Code ($Mode) exited with $($process.ExitCode). $summary" }
+        [pscustomobject]@{ Step = "VS Code ($Mode)"; Summary = $summary }
+    }
+    finally { $process.Dispose() }
+}
+
 function Test-Extension {
     <#
     .SYNOPSIS
@@ -17,17 +79,27 @@ function Test-Extension {
     Repository that holds tools/vscode-rac.
     .PARAMETER Step
     The npm scripts to run after npm ci, always in the order build, check, test. Defaults to all three.
+    The editor step by itself reuses the bundle and defaults to the host server.
+    .PARAMETER ServerMode
+    Run the editor test once for each selected mode after the requested npm steps.
+    .PARAMETER SkipInstall
+    Use the installed packages without running npm ci again.
     #>
-    [CmdletBinding()]
+    [CmdletBinding(SupportsShouldProcess)]
     param(
         [Parameter(Mandatory)][string]$WorkspaceRoot,
-        [ValidateSet('test', 'check', 'build')][string[]]$Step = @('build', 'check', 'test')
+        [ValidateSet('test', 'check', 'build', 'editor')][string[]]$Step = @('build', 'check', 'test'),
+        [ValidateSet('host', 'container')][string[]]$ServerMode,
+        [string]$CodePath,
+        [switch]$DownloadCode,
+        [switch]$SkipInstall
     )
     $extension = [IO.Path]::Combine($WorkspaceRoot, 'tools', 'vscode-rac')
     if (-not (Test-Path -LiteralPath ([IO.Path]::Combine($extension, 'package.json')) -PathType Leaf)) { throw "No extension at $extension." }
     # The tests load the bundle that the build writes, so the build comes first.
+    if ($Step -contains 'editor' -and -not $ServerMode) { $ServerMode = @('host') }
     $Step = @('build', 'check', 'test' | Where-Object { $Step -contains $_ })
-    if ($Step -contains 'test') {
+    if ($Step -contains 'test' -or $ServerMode) {
         # The traces of RaC's own checks.
         $missing = @('net10.0', 'net11.0' | ForEach-Object { [IO.Path]::Combine($WorkspaceRoot, '.rac', "trace.$_.json") } |
             Where-Object { -not (Test-Path -LiteralPath $_ -PathType Leaf) })
@@ -35,17 +107,23 @@ function Test-Extension {
         $bundle = [IO.Path]::Combine($extension, 'dist', 'render.cjs')
         if ($Step -notcontains 'build' -and -not (Test-Path -LiteralPath $bundle -PathType Leaf)) { throw "The tests need $bundle. Add -Step build." }
     }
-    $commands = @(, @('ci', '--no-audit', '--no-fund')) + @($Step | ForEach-Object { , @('run', $_) })
+    $commands = @()
+    if ($Step.Count -and -not $SkipInstall) { $commands += , @('ci', '--no-audit', '--no-fund') }
+    $commands += @($Step | ForEach-Object { , @('run', $_) })
     Push-Location -LiteralPath $extension
     try {
         foreach ($arguments in $commands) {
             $label = "npm $($arguments -join ' ')"
+            if (-not $PSCmdlet.ShouldProcess($extension, $label)) { continue }
             $output = @(& npm @arguments 2>&1 | ForEach-Object { "$_" })
             if ($LASTEXITCODE -ne 0) { throw "$label exited with $LASTEXITCODE`:`n$($output -join "`n")" }
             [pscustomobject]@{ Step = $label; Summary = ($output | Where-Object { $_.Trim() } | Select-Object -Last 1) }
         }
     }
     finally { Pop-Location }
+    foreach ($mode in $ServerMode) {
+        Invoke-EditorTest -WorkspaceRoot $WorkspaceRoot -Extension $extension -Mode $mode -CodePath $CodePath -DownloadCode:$DownloadCode
+    }
 }
 
 Export-ModuleMember -Function 'Test-Extension'

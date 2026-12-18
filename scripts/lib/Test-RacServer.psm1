@@ -17,7 +17,7 @@ function Test-RacServer {
     .PARAMETER Target
     rac to run the server in the rac container, with the workspace mounted read-only. Empty runs it on this computer.
     #>
-    [CmdletBinding()]
+    [CmdletBinding(SupportsShouldProcess)]
     param(
         [Parameter(Mandatory)][string]$WorkspaceRoot,
         [string]$Rac,
@@ -27,7 +27,9 @@ function Test-RacServer {
         [int]$Repeat = 3,
         [TimeSpan]$Timeout = [TimeSpan]::FromMinutes(10)
     )
+    if (-not $PSCmdlet.ShouldProcess($WorkspaceRoot, 'Start rac lsp and measure live edits')) { return }
     if (-not $Rac) { $Rac = [IO.Path]::Combine($WorkspaceRoot, 'src', 'RaC.Cli', 'bin', $Configuration, 'net11.0', 'rac.dll') }
+    $Rac = [IO.Path]::GetFullPath($Rac, $WorkspaceRoot)
     if (-not (Test-Path -LiteralPath $Rac)) { throw "No rac at $Rac. Build the solution first: dotnet build RaC.slnx -c $Configuration." }
     $arguments = @('lsp', '--workspace', $WorkspaceRoot, '--framework', $Framework, '--configuration', $Configuration) + @(if ($Target) { '--target', $Target })
     $start = [Diagnostics.ProcessStartInfo]::new($(if ($Rac.EndsWith('.dll')) { 'dotnet' } else { $Rac }))
@@ -43,7 +45,8 @@ function Test-RacServer {
     $client = [RacServerClient]::new($process)
     try {
         $clock = [Diagnostics.Stopwatch]::StartNew()
-        $client.Request('initialize', @{ processId = $PID; rootUri = ([Uri]$WorkspaceRoot).AbsoluteUri; capabilities = @{}
+        $rootUri = if ($Target) { 'file:///work' } else { ([Uri]$WorkspaceRoot).AbsoluteUri }
+        $client.Request('initialize', @{ processId = $PID; rootUri = $rootUri; capabilities = @{}
             initializationOptions = @{ framework = $Framework; configuration = $Configuration } }, $Timeout) | Out-Null
         $client.Notify('initialized', @{})
         $graph = $client.WaitFor('rac/graphChanged', { param($g) $g.state -in 'ready', 'failed' }, $Timeout)
@@ -51,13 +54,19 @@ function Test-RacServer {
         $first = $clock.Elapsed
 
         $path = [IO.Path]::Combine($WorkspaceRoot, 'examples', 'Saga', 'Saga.Rac', 'Saga.Specification.cs')
-        $uri = ([Uri]$path).AbsoluteUri
+        $uri = "$rootUri/examples/Saga/Saga.Rac/Saga.Specification.cs"
         $text = [IO.File]::ReadAllText($path)
         $anchor = 'IControlledBy<RetrySwitch>,'
         if (-not $text.Contains($anchor)) { throw "$path no longer declares FEAT_PAYMENT_RETRY with $anchor." }
         $changed = $text.Replace($anchor, "$anchor ISatisfies<REQ_004_Cancel_Unanswered_Payments>,")
         $client.Notify('textDocument/didOpen', @{ textDocument = @{ uri = $uri; languageId = 'csharp'; version = 1; text = $text } })
-        $hasEdge = { param($g) @($g.edges | Where-Object { $_.from -eq 'SAGA:FEAT-PAYMENT-RETRY' -and $_.relation -eq 'satisfies' -and $_.to -eq 'SAGA:REQ-004' }).Count -gt 0 }
+        $hasEdge = {
+            param($g)
+            foreach ($edge in $g.edges) {
+                if ($edge.from -eq 'SAGA:FEAT-PAYMENT-RETRY' -and $edge.relation -eq 'satisfies' -and $edge.to -eq 'SAGA:REQ-004') { return $true }
+            }
+            return $false
+        }
         $times = @()
         $version = 1
         for ($i = 0; $i -lt $Repeat; $i++) {
@@ -68,7 +77,13 @@ function Test-RacServer {
             $client.Notify('textDocument/didChange', @{ textDocument = @{ uri = $uri; version = ++$version }; contentChanges = @(@{ text = $text }) })
             $client.WaitFor('rac/graphChanged', { param($g) -not (& $hasEdge $g) }, [TimeSpan]::FromMinutes(2)) | Out-Null
         }
-        if ([IO.File]::ReadAllText($path) -ne $text) { throw "The server wrote $path." }
+        $memory = $client.Request('rac/memory', $null, [TimeSpan]::FromSeconds(30))
+        if ([IO.File]::ReadAllText($path) -cne $text) { throw "The server wrote $path." }
+        $client.Request('shutdown', $null, [TimeSpan]::FromSeconds(30)) | Out-Null
+        $client.Notify('exit', $null)
+        $process.StandardInput.Close()
+        if (-not $process.WaitForExit(30000)) { throw 'The server did not stop after exit.' }
+        if ($process.ExitCode -ne 0) { throw "The server exited with $($process.ExitCode)." }
         [pscustomobject]@{
             Mode = if ($Target) { "container ($Target)" } else { 'host' }
             Framework = $Framework
@@ -78,19 +93,15 @@ function Test-RacServer {
             Sites = @($drawn.sites).Count
             Diagnostics = @($drawn.diagnostics).Count
             EdgeMilliseconds = $times
+            WorkingSetMiB = [Math]::Round($memory.workingSetBytes / 1MB)
         }
     }
     catch {
-        throw "$($_.Exception.Message)`nServer log:`n$(if ($process.HasExited) { $errors.Result } else { '(still running)' })"
+        $process.StandardInput.Close()
+        throw "$($_.Exception.Message)`nServer log:`n$(if ($process.WaitForExit(30000)) { $errors.Result } else { '(still running)' })"
     }
     finally {
-        if (-not $process.HasExited) {
-            try {
-                $client.Request('shutdown', $null, [TimeSpan]::FromSeconds(30)) | Out-Null
-                $client.Notify('exit', $null)
-            } catch { }
-            if (-not $process.WaitForExit(30000)) { $process.Kill($true) }
-        }
+        if (-not $process.HasExited) { $process.Kill($true) }
         $process.Dispose()
     }
 }
@@ -159,11 +170,16 @@ class RacServerClient {
             $line = $this.ReadLine($deadline)
             if ($line -eq '') { break }
             if ($line.StartsWith('Content-Length:')) { $length = [int]$line.Substring(15).Trim() }
+            elseif (-not $line.StartsWith('Content-Type:')) { throw "Unexpected server output: $line" }
         }
+        if ($length -lt 0) { throw 'Missing Content-Length.' }
         $body = [byte[]]::new($length)
         $read = 0
         while ($read -lt $length) {
-            $count = $this.Output.ReadAsync($body, $read, $length - $read).GetAwaiter().GetResult()
+            $task = $this.Output.ReadAsync($body, $read, $length - $read)
+            $left = $deadline - [DateTime]::UtcNow
+            if ($left -le [TimeSpan]::Zero -or -not $task.Wait($left)) { throw 'Timed out reading the server response.' }
+            $count = $task.Result
             if ($count -eq 0) { throw 'The server stopped.' }
             $read += $count
         }

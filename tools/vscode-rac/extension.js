@@ -86,6 +86,9 @@ async function preview(context, result) {
 }
 
 function activate(context) {
+  const output = window.createOutputChannel('RaC', {log: true});
+  context.subscriptions.push(output, vscode.commands.registerCommand('rac.showOutput', () => output.show(true)));
+  output.info('RaC Links ' + context.extension.packageJSON.version + ' activated. Open a diagram to start the RaC server.');
   const selector = {language: 'csharp', scheme: 'file'};
   context.subscriptions.push(languages.registerHoverProvider(selector, {
     async provideHover(document, position, token) {
@@ -113,7 +116,7 @@ function activate(context) {
   }));
   // The diagram editor is loaded on first use. It works on a stale trace too and shows what is pending.
   let editor;
-  const diagrams = () => editor ??= require('./dist/glsp-host.cjs').activate(context);
+  const diagrams = () => editor ??= require('./dist/glsp-host.cjs').activate(context, output);
   context.subscriptions.push(vscode.commands.registerCommand('rac.diagram', async target => {
     const source = target ? window.visibleTextEditors.find(e => Buffer.from(e.document.uri.toString()).toString('base64url') === target.resource)
       : window.activeTextEditor;
