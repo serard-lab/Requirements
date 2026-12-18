@@ -49,10 +49,17 @@ jobs:
 
   extension:
     name: VS Code extension
+    # The tests read the traces that RaC.Checks writes in the .NET job.
+    needs: dotnet
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@v7
+      - name: Download the traces
+        uses: actions/download-artifact@v7
+        with:
+          name: rac-trace
+          path: .rac
       # The build compiles ShiftState for net10.0 with the SDK of the repository.
       - uses: actions/setup-dotnet@v6
         with:

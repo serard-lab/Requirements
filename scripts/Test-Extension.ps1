@@ -4,6 +4,7 @@
 Installs, tests, type-checks and bundles the VS Code extension of tools/vscode-rac.
 .DESCRIPTION
 Runs npm ci, then npm run test, check and build in tools/vscode-rac. Needs Node and the .NET SDK, which builds ShiftState.
+The tests read .rac/trace.net10.0.json and .rac/trace.net11.0.json: run scripts/Test-Solution.ps1 -Checks first.
 Returns one object per step, and throws with the output of the first step that fails.
 .PARAMETER Step
 The npm scripts to run after npm ci: test, check or build. Defaults to all three.

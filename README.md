@@ -45,7 +45,7 @@ Exit codes of `rac test`: 0 when everything passed, 1 when a check failed, 2 for
 
 ### Continuous integration
 
-Two GitHub workflows run the same scripts on Ubuntu. [ci.yml](.github/workflows/ci.yml) runs on each push and pull request: `scripts/Test-Solution.ps1 -Checks` builds the solution, runs its tests and RaC.Checks on both frameworks, and `scripts/Test-Extension.ps1` installs, tests, type-checks and bundles the VS Code extension. [containers.yml](.github/workflows/containers.yml) runs on `main`, every night and on request, with Docker: it builds rac with `scripts/Initialize-Rac.ps1`, then runs `scripts/Test-Example.ps1` on the examples of each language, Result first with `-Publish` for Builder, `scripts/Test-Registry.ps1` and `scripts/Test-GoldenWorkspace.ps1`.
+Two GitHub workflows run the same scripts on Ubuntu. [ci.yml](.github/workflows/ci.yml) runs on each push and pull request: `scripts/Test-Solution.ps1 -Checks` builds the solution, runs its tests and RaC.Checks on both frameworks, and then `scripts/Test-Extension.ps1` installs, tests, type-checks and bundles the VS Code extension, whose tests read the traces of the first job. [containers.yml](.github/workflows/containers.yml) runs on `main`, every night and on request, with Docker: it builds rac with `scripts/Initialize-Rac.ps1`, then runs `scripts/Test-Example.ps1` on the examples of each language, Result first with `-Publish` for Builder, `scripts/Test-Registry.ps1` and `scripts/Test-GoldenWorkspace.ps1`.
 
 ### Fuzz, property, coverage and mutation scores
 
