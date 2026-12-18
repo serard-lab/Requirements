@@ -18,10 +18,11 @@ mcr.microsoft.com/dotnet/sdk:11.0.
 .PARAMETER Version
 Package version. Defaults to 0.1.0-local.<UTC timestamp>.
 .PARAMETER Project
-Projects under src to pack. Defaults to RaC.Sdk and RaC.Graph.
+Projects under src to pack, in this order. Defaults to RaC.Sdk, RaC.Graph and RaC.Compiler. A package names the
+version of the run for the projects it references, so pack RaC.Compiler with RaC.Sdk and RaC.Graph.
 .EXAMPLE
 ./scripts/New-LocalNuGetFeed.ps1
-Packs RaC.Sdk and RaC.Graph into Registries/.nuget/feed.
+Packs RaC.Sdk, RaC.Graph and RaC.Compiler into Registries/.nuget/feed.
 .EXAMPLE
 ./scripts/New-LocalNuGetFeed.ps1 -WhatIf
 Shows what would be packed, without creating a container or writing files.

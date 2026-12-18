@@ -16,15 +16,20 @@
     <PackageVersion Include="xunit" Version="2.9.3" />
     <PackageVersion Include="xunit.runner.visualstudio" Version="4.0.2" />
   </ItemGroup>
-  <!-- Roslyn, at its latest version. Builder.CSharp.Generator is an analyzer, and a compiler refuses an analyzer that
-       references a newer Roslyn than its own (CS9057), so the projects that load it compile with
-       Microsoft.Net.Compilers.Toolset instead of the SDK's compiler. Keep the three at the same version: Roslyn
-       publishes them together. -->
+  <!-- Roslyn, at its latest version, for the projects that run it in their own process, such as RaC.Compiler. Keep the
+       two at the same version: Roslyn publishes them together. -->
   <ItemGroup>
     <PackageVersion Include="Microsoft.CodeAnalysis.Analyzers" Version="5.13.0" />
     <PackageVersion Include="Microsoft.CodeAnalysis.CSharp" Version="5.13.0" />
-    <PackageVersion Include="Microsoft.Net.Compilers.Toolset" Version="5.13.0" />
   </ItemGroup>
+  <!-- The Roslyn of the oldest SDK that builds this repository: 11.0.1xx, which the net11.0 target requires. A compiler
+       refuses an analyzer or a generator that references a newer Roslyn than its own (CS9057), so
+       Builder.CSharp.Generator references this version rather than the latest one: the SDK's compiler then loads it.
+       Raise it only with the SDK that the repository requires, to the Roslyn version that the SDK's Roslyn folder holds.
+       Update-Packages leaves it alone, because it is not a PackageVersion. -->
+  <PropertyGroup>
+    <SdkRoslynVersion>5.12.0</SdkRoslynVersion>
+  </PropertyGroup>
   <!-- Products of this repository, from the local registry. A version here is the Version of the product's project. -->
   <ItemGroup>
     <PackageVersion Include="Result.CSharp" Version="0.2.0" />

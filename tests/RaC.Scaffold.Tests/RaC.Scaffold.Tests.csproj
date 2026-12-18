@@ -4,8 +4,8 @@
     <PackageReference Include="Microsoft.NET.Test.Sdk" />
     <PackageReference Include="MSTest.TestAdapter" PrivateAssets="all" />
     <PackageReference Include="MSTest.TestFramework" />
-    <!-- The C# compiler, which compiles what the C# transformer writes. It comes from NuGet rather than from the SDK,
-         because the tests run Builder's generator, which needs a Roslyn at least as new as the one it references. -->
+    <!-- The C# compiler, which compiles what the C# transformer writes. The tests run Builder's generator, which needs a
+         Roslyn at least as new as SdkRoslynVersion of Directory.Packages.props. -->
     <PackageReference Include="Microsoft.CodeAnalysis.CSharp" />
     <!-- The specifications, which must also compile against a projected product. -->
     <EmbeddedResource Include="../../examples/*/*.Rac/*.cs" LogicalName="spec/%(Filename)%(Extension)" WithCulture="false" />

@@ -4,8 +4,6 @@
     <ProjectReference Include="../Builder.CSharp/Builder.CSharp/Builder.CSharp.csproj" />
     <!-- The criteria of the generated builders declare [Builder] classes, which the generator completes. -->
     <ProjectReference Include="../Builder.CSharp/Builder.CSharp.Generator/Builder.CSharp.Generator.csproj" OutputItemType="Analyzer" ReferenceOutputAssembly="false" />
-    <!-- The compiler that loads the generator, at the generator's Roslyn version: the SDK's may be older. -->
-    <PackageReference Include="Microsoft.Net.Compilers.Toolset" PrivateAssets="all" />
   </ItemGroup>
   <!-- Builder names Result's types as Result's specification does. Result.CSharp comes with Builder.CSharp's package, so
        the file is compiled here instead of referencing Result.Rac, which would bring the project a second time. -->

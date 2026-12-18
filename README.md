@@ -131,7 +131,7 @@ To let a product use another one:
 2. Map its name to `rac-local` in `nuget.config`. Without that, a package of the same name on nuget.org could be taken instead.
 3. Add its version to `Directory.Packages.props`. It must be the `Version` of the product's project.
 
-The build stops with an explanation when the second step is missing or the versions differ. `scripts/New-LocalNuGetFeed.ps1` adds RaC.Sdk and RaC.Graph to the same feed, for projects outside this repository.
+The build stops with an explanation when the second step is missing or the versions differ. `scripts/New-LocalNuGetFeed.ps1` adds RaC.Sdk, RaC.Graph and RaC.Compiler to the same feed, for projects outside this repository. `scripts/Test-LocalNuGetFeed.ps1` checks them: in a container that sees only the feed, a new project references RaC.Compiler, restores the other packages through it, and runs.
 
 ### Rust, TypeScript, Python, PHP and PowerShell
 
@@ -227,7 +227,7 @@ Requirement classes and acceptance description records keep stable numeric prefi
 
 ## Query the graph
 
-The [native compiler](src/RaC.Compiler/NativeCompiler.cs) resolves typed relationships, including declarations that have no test runs. [Roslyn](src/RaC.Compiler/SourceIndex.cs) indexes declarations and references using the build's sources, references and conditional symbols. The compiler uses Roslyn from the .NET SDK. The product projects do not reference it.
+The [native compiler](src/RaC.Compiler/NativeCompiler.cs) resolves typed relationships, including declarations that have no test runs. [Roslyn](src/RaC.Compiler/SourceIndex.cs) indexes declarations and references using the build's sources, references and conditional symbols. The compiler takes Roslyn from NuGet, at the version of [Directory.Packages.props](Directory.Packages.props). The product projects do not reference it.
 
 After running the checks from this repository, query the latest snapshot from the solution root.
 

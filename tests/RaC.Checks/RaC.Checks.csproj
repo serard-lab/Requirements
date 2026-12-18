@@ -1,8 +1,8 @@
 <Project Sdk="Microsoft.NET.Sdk">
   <PropertyGroup><OutputType>Exe</OutputType></PropertyGroup>
   <ItemGroup>
-    <Reference Include="Microsoft.CodeAnalysis" HintPath="$(MSBuildToolsPath)/Roslyn/bincore/Microsoft.CodeAnalysis.dll" />
-    <Reference Include="Microsoft.CodeAnalysis.CSharp" HintPath="$(MSBuildToolsPath)/Roslyn/bincore/Microsoft.CodeAnalysis.CSharp.dll" />
+    <!-- The Roslyn of RaC.Compiler, which runs Builder's generator: see RaC.Compiler.csproj. -->
+    <PackageReference Include="Microsoft.CodeAnalysis.CSharp" />
     <ProjectReference Include="../Saga.Tests/Saga.Tests.csproj" />
     <ProjectReference Include="../../src/RaC.Compiler/RaC.Compiler.csproj" />
     <ProjectReference Include="../../examples/Result/Result.Rac/Result.Rac.csproj" />

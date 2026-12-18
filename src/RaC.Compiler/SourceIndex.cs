@@ -13,6 +13,7 @@ public sealed class SourceIndex
     private readonly TraceGraph graph;
     private readonly Dictionary<string, PortableExecutableReference> references = [];
     private readonly Dictionary<string, AnalyzerFileReference> analyzers = [];
+    private readonly List<string> loadFailures = [];
     private readonly Dictionary<string, string> symbols;
     public Dictionary<string, string> Sources { get; } = [];
     public List<Site> Sites { get; } = [];
@@ -68,8 +69,20 @@ public sealed class SourceIndex
             if (parts[0] == "A")
             {
                 if (!analyzers.TryGetValue(parts[1], out var analyzer))
+                {
                     analyzers[parts[1]] = analyzer = new AnalyzerFileReference(parts[1], AnalyzerLoader.Instance);
+                    var file = parts[1];
+                    analyzer.AnalyzerLoadFailed += (_, e) =>
+                    {
+                        if (e.ErrorCode != AnalyzerLoadFailureEventArgs.FailureErrorCode.NoAnalyzers)
+                            loadFailures.Add(LoadFailure(file, e));
+                    };
+                }
                 generators.AddRange(analyzer.GetGenerators(LanguageNames.CSharp));
+                // A generator that does not load leaves its partial declarations incomplete, and the compilation would
+                // then fail with an error that hides the cause, such as CS0115 on a member the generator writes.
+                if (loadFailures.Count > 0)
+                    throw new InvalidDataException($"{assembly}: {string.Join(Environment.NewLine, loadFailures)}");
             }
             if (parts[0] == "R")
             {
@@ -180,6 +193,19 @@ public sealed class SourceIndex
         if (symbol is not IMethodSymbol method) return key;
         var args = method.Parameters.Select(p => Signature(p.Type) + (p.RefKind == RefKind.None ? "" : "&"));
         return $"{key}`{method.Arity}({string.Join(",", args)})";
+    }
+
+    /// <summary>
+    /// Describes an analyzer that Roslyn could not load. An assembly without analyzers, such as a library that generators
+    /// share, is reported too (NoAnalyzers), but is not a failure: Index does not record it.
+    /// </summary>
+    private static string LoadFailure(string path, AnalyzerLoadFailureEventArgs e)
+    {
+        var running = typeof(Compilation).Assembly.GetName().Version;
+        var cause = e.ErrorCode == AnalyzerLoadFailureEventArgs.FailureErrorCode.ReferencesNewerCompiler
+            ? $"it references Roslyn {e.ReferencedCompilerVersion}, newer than the Roslyn {running} of this process"
+            : $"{e.ErrorCode}: {e.Message}" + (e.Exception == null ? "" : $" ({e.Exception.GetType().Name}: {e.Exception.Message})");
+        return $"the analyzer {path} did not load{(e.TypeName == null ? "" : $" type {e.TypeName}")}: {cause}.";
     }
 
     /// <summary>Loads the analyzers of a build into this process. Only trusted builds are indexed, as for the specifications.</summary>

@@ -7,6 +7,7 @@ RaC is licensed under the [MIT License](LICENSE). The software it uses keeps its
 | Artifact | Third-party content |
 | --- | --- |
 | RaC.Sdk and RaC.Graph NuGet packages | None |
+| RaC.Compiler NuGet package | None. It declares Roslyn's Microsoft.CodeAnalysis.CSharp (MIT) as a dependency, which NuGet downloads with its own license. |
 | RaC.Scaffold and RaC.Scaffold.Files, not published yet | None |
 | RaC.Templates.CSharp, RaC.Templates.PHP, RaC.Templates.Python, RaC.Templates.Rust and RaC.Templates.TypeScript, not published yet | None. They are under MIT-0, so the files they generate carry no notice. |
 | The standalone `rac` executable, built locally and not distributed yet | The .NET runtime, Roslyn and YamlDotNet, all MIT. Their notices must go with it when it is distributed. |
@@ -30,7 +31,7 @@ The build fails if a bundled package has a license outside this list, or no lice
 | Software | License |
 | --- | --- |
 | Microsoft.NET.Test.Sdk, MSTest and their dependencies | MIT |
-| Roslyn, taken from the installed .NET SDK | MIT |
+| Roslyn: the compiler of the installed .NET SDK, and the Microsoft.CodeAnalysis packages that Builder's generator references | MIT |
 | esbuild, @types/node, @types/vscode | MIT |
 | TypeScript | Apache-2.0 |
 

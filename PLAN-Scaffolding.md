@@ -504,12 +504,12 @@ Extract `Compare-QuietSemVer` from [Update-Packages.psm1](scripts/lib/Update-Pac
 
 ### 6.1 Publishing RaC as NuGet packages
 
-[scripts/New-LocalNuGetFeed.ps1](scripts/New-LocalNuGetFeed.ps1) already packs RaC.Sdk and RaC.Graph into the local registry, `Registries/.nuget/feed`, which Git ignores. It packs in a container and gives each run a new version. [nuget.config](Registries/.nuget/nuget.config) takes `RaC.*` only from that feed. A test project outside this repository restored and used RaC.Sdk from it.
+[scripts/New-LocalNuGetFeed.ps1](scripts/New-LocalNuGetFeed.ps1) already packs RaC.Sdk, RaC.Graph and RaC.Compiler into the local registry, `Registries/.nuget/feed`, which Git ignores. It packs in a container and gives each run a new version. [nuget.config](Registries/.nuget/nuget.config) takes `RaC.*` only from that feed. A test project outside this repository restored and used RaC.Sdk from it. [scripts/Test-LocalNuGetFeed.ps1](scripts/Test-LocalNuGetFeed.ps1) repeats that check for RaC.Compiler, which brings RaC.Sdk, RaC.Graph and Roslyn.
 
 | Package | State | Work left |
 | --- | --- | --- |
 | RaC.Sdk, RaC.Graph | Pack and restore, with MIT license, author and description | Readme and repository link |
-| RaC.Compiler | Not packable yet: it takes Roslyn from the SDK's folder, so a package would not declare it | Use the `Microsoft.CodeAnalysis.CSharp` package |
+| RaC.Compiler | Packs since 2026-12-18, with the same metadata. It takes Roslyn from the `Microsoft.CodeAnalysis.CSharp` package, which the package declares, and depends on RaC.Sdk and RaC.Graph at the version of the same run | Readme and repository link |
 | `rac` | Not packable yet | Pack it as a .NET tool, beside the standalone executable of §8.1 |
 | RaC.Concepts, RaC.Scaffold, RaC.Scaffold.Files | Do not exist yet | Make them packable from the start |
 
