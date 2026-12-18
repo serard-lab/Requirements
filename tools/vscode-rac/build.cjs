@@ -34,8 +34,10 @@ const notices = [...folders].map(folder => {
   const tag = /EPL|MPL/.test(license) ? '/tree/' + (name === 'elkjs' ? '' : 'v') + version : '';
   const texts = fs.readdirSync(folder).filter(entry => /^(licen[cs]e|copying|notice|copyrightnotice|thirdpartynotices?)([-.].*)?$/i.test(entry))
     .map(entry => fs.readFileSync(folder + entry, 'utf8').trim());
-  // Some packages state their license only in the README.
-  if (!texts.length) texts.push(/^## License\s[\s\S]*/m.exec(fs.readFileSync(folder + 'README.md', 'utf8'))?.[0].trim());
+  // Some packages state their license only in the README, whose name differs in case, such as readme.md: Linux tells
+  // them apart.
+  const readme = fs.readdirSync(folder).find(entry => /^readme\.md$/i.test(entry));
+  if (!texts.length && readme) texts.push(/^## License\s[\s\S]*/m.exec(fs.readFileSync(folder + readme, 'utf8'))?.[0].trim());
   if (!texts[0]) throw new Error(name + ' ' + version + ' ships no license text');
   return name + ' ' + version + ' · ' + license + '\nSource: https://github.com/' + path + tag + '\n\n' + texts.join('\n\n');
 });
