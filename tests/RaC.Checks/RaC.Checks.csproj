@@ -1,7 +1,7 @@
 <Project Sdk="Microsoft.NET.Sdk">
   <PropertyGroup><OutputType>Exe</OutputType></PropertyGroup>
   <ItemGroup>
-    <!-- The Roslyn of RaC.Compiler, which runs Builder's generator: see RaC.Compiler.csproj. -->
+    <!-- The Roslyn of RaC.Frontend, which runs Builder's generator: see RaC.Frontend.csproj. -->
     <PackageReference Include="Microsoft.CodeAnalysis.CSharp" />
     <ProjectReference Include="../Saga.Tests/Saga.Tests.csproj" />
     <ProjectReference Include="../../src/RaC.Compiler/RaC.Compiler.csproj" />

@@ -563,7 +563,7 @@ The MSTest methods in `tests/RaC.Scaffold.Tests` carry `[Id(typeof(AC_SCAFFOLD_â
 Registering this spec in [RaC.Checks](tests/RaC.Checks/Program.cs) needs these changes:
 
 - **The subject cannot depend on RaC.** RaC.Checks rejects a product that references RaC.Sdk, and RaC.Scaffold does. `FilePlan` and `FileWriter` therefore live in `RaC.Scaffold.Files`, which references nothing from RaC.
-- **Project locations.** [SourceIndex](src/RaC.Compiler/SourceIndex.cs) looks only in `examples/` and `tests/`. Let it find `src/` projects too.
+- **Project locations.** [Manifest.Discover](src/RaC.Frontend/Manifest.cs) looks in `examples/`, `src/` and `tests/`, and under `artifacts/` when the sources are mounted read-only.
 - **Build records.** [Directory.Build.targets](Directory.Build.targets) writes `rac.inputs` only for `.CSharp`, `.Rac` and test projects. Include `RaC.Scaffold.Files`.
 - **Fixed lists.** RaC.Checks expects exactly three specifications, and [SagaTestRun](tests/RaC.Checks/SagaTestRun.cs) runs only the Saga fixture. Generalize both.
 - **Golden files.** Exclude `Golden/**/*.cs` from the test project's compilation and from the source list in [TraceReport](tests/RaC.Checks/TraceReport.cs).

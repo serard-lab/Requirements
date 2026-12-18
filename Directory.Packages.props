@@ -16,11 +16,12 @@
     <PackageVersion Include="xunit" Version="2.9.3" />
     <PackageVersion Include="xunit.runner.visualstudio" Version="4.0.2" />
   </ItemGroup>
-  <!-- Roslyn, at its latest version, for the projects that run it in their own process, such as RaC.Compiler. Keep the
-       two at the same version: Roslyn publishes them together. -->
+  <!-- Roslyn, at its latest version, for the projects that run it in their own process, such as RaC.Frontend. Keep them
+       at the same version: Roslyn publishes them together. -->
   <ItemGroup>
     <PackageVersion Include="Microsoft.CodeAnalysis.Analyzers" Version="5.13.0" />
     <PackageVersion Include="Microsoft.CodeAnalysis.CSharp" Version="5.13.0" />
+    <PackageVersion Include="Microsoft.CodeAnalysis.CSharp.Workspaces" Version="5.13.0" />
   </ItemGroup>
   <!-- The Roslyn of the oldest SDK that builds this repository: 11.0.1xx, which the net11.0 target requires. A compiler
        refuses an analyzer or a generator that references a newer Roslyn than its own (CS9057), so

@@ -17,7 +17,9 @@ builds.push(esbuild.buildSync({...glsp, entryPoints:['glsp/host.ts'], platform:'
 builds.push(esbuild.buildSync({...glsp, entryPoints:['glsp/webview.ts'], platform:'browser', format:'iife', target:'es2022',
   loader:{'.ttf':'dataurl'}, outfile:'dist/glsp-webview.js'}));
 // Every bundled package is named with its license, source and license texts. A license that nobody has reviewed stops the build.
-const reviewed = new Set(['MIT', 'ISC', 'BSD-2-Clause', 'Apache-2.0', 'CC-BY-4.0', 'MPL-2.0', 'EPL-2.0',
+// BlueOak-1.0.0 (minimatch, through vscode-languageclient) is permissive: it asks, as MIT does, that its notice stays
+// with the code.
+const reviewed = new Set(['MIT', 'ISC', 'BSD-2-Clause', 'Apache-2.0', 'BlueOak-1.0.0', 'CC-BY-4.0', 'MPL-2.0', 'EPL-2.0',
   '(EPL-2.0 OR GPL-2.0 WITH Classpath-exception-2.0)']);
 const folders = new Set();
 for (const {metafile} of builds)
@@ -28,7 +30,7 @@ for (const {metafile} of builds)
 const notices = [...folders].map(folder => {
   const {name, version, license, repository} = JSON.parse(fs.readFileSync(folder + 'package.json', 'utf8'));
   if (!reviewed.has(license)) throw new Error(name + ' ' + version + ' has a license that is not reviewed: ' + JSON.stringify(license));
-  const path = /^(?:.*github\.com[/:])?([^/:]+\/[^/]+?)(?:\.git)?$/.exec(repository?.url ?? repository ?? '')?.[1];
+  const path = /^(?:.*github\.com[/:]|github:)?([^/:]+\/[^/]+?)(?:\.git)?$/.exec(repository?.url ?? repository ?? '')?.[1];
   if (!path) throw new Error(name + ' ' + version + ' names no GitHub repository');
   // EPL and MPL require a way to get the source of this exact version.
   const tag = /EPL|MPL/.test(license) ? '/tree/' + (name === 'elkjs' ? '' : 'v') + version : '';

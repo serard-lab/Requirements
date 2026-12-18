@@ -7,17 +7,19 @@ RaC is licensed under the [MIT License](LICENSE). The software it uses keeps its
 | Artifact | Third-party content |
 | --- | --- |
 | RaC.Sdk and RaC.Graph NuGet packages | None |
-| RaC.Compiler NuGet package | None. It declares Roslyn's Microsoft.CodeAnalysis.CSharp (MIT) as a dependency, which NuGet downloads with its own license. |
+| RaC.Frontend NuGet package | None. It declares Roslyn's Microsoft.CodeAnalysis.CSharp.Workspaces (MIT) as a dependency, which NuGet downloads with its own license, together with Humanizer.Core and System.Composition (both MIT). |
+| RaC.Compiler NuGet package | None. It declares RaC.Frontend as a dependency. |
 | RaC.Scaffold and RaC.Scaffold.Files, not published yet | None |
 | RaC.Templates.CSharp, RaC.Templates.PHP, RaC.Templates.Python, RaC.Templates.Rust and RaC.Templates.TypeScript, not published yet | None. They are under MIT-0, so the files they generate carry no notice. |
-| The standalone `rac` executable, built locally and not distributed yet | The .NET runtime, Roslyn and YamlDotNet, all MIT. Their notices must go with it when it is distributed. |
+| The standalone `rac` executable, built locally and not distributed yet | The .NET runtime, Roslyn with its Workspaces layer, Humanizer.Core, System.Composition and YamlDotNet, all MIT. Their notices must go with it when it is distributed. |
 | RaC Links, the VS Code extension | The npm packages bundled by [build.cjs](tools/vscode-rac/build.cjs) |
 
 The extension contains `dist/NOTICE.md`, which is generated on each build from the files that were really bundled. It gives the version, license, source link and license text of every package.
 
 | License | Bundled packages |
 | --- | --- |
-| MIT, ISC, BSD-2-Clause, Apache-2.0 | Most packages, including beautiful-mermaid, Inversify and Winston |
+| MIT, ISC, BSD-2-Clause, Apache-2.0 | Most packages, including beautiful-mermaid, Inversify, Winston, vscode-languageclient and yaml |
+| BlueOak-1.0.0 | minimatch, through vscode-languageclient. A permissive license: its notice must go with the code. |
 | EPL-2.0 | Eclipse GLSP, Sprotty and elkjs. GLSP and Sprotty also offer GPL-2.0 with the Classpath exception; RaC uses them under EPL-2.0. |
 | MPL-2.0 | @resvg/resvg-wasm |
 | CC-BY-4.0 | The Codicons icon font, by Microsoft |

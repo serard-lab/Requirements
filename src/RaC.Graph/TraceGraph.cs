@@ -18,9 +18,14 @@ public sealed record Edge(string From, string Relation, string To);
 public sealed record Site(string Id, string File, int Line, int Column, int Length, bool Declaration);
 public sealed record Step(string Id, string? Via, string? Relation);
 
+/// <param name="Basis">
+/// For each test with evidence, the digest of each concept that the evidence rests on, as the sources were when it ran:
+/// an editor compares them with the live digests to tell which results were produced on other code. Optional.
+/// </param>
 public sealed record Snapshot(int Schema, string Framework, DateTimeOffset Started,
     Dictionary<string, string> Sources, Node[] Nodes, Edge[] Edges, Site[] Sites,
-    Dictionary<string, string[]> Links, Dictionary<string, Step[]> Impacts)
+    Dictionary<string, string[]> Links, Dictionary<string, Step[]> Impacts,
+    Dictionary<string, Dictionary<string, string>>? Basis = null)
 {
     public const int Version = 2;
     public static JsonSerializerOptions Json { get; } = new(JsonSerializerDefaults.Web)

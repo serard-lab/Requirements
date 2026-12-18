@@ -23,13 +23,38 @@ public interface ICommands
 /// <summary>The engine, an image or a preparation step failed, so no check could give a result.</summary>
 public sealed class ToolchainException(string message) : Exception(message);
 
-public sealed class HostCommands : ICommands
+/// <param name="output">
+/// Where the programs that would print to this console print instead, such as standard error when standard output carries
+/// a protocol. A command run with <see cref="ToolchainRunner.Interactive"/> keeps the console, as it is the one that speaks it.
+/// </param>
+public sealed class HostCommands(TextWriter? output = null) : ICommands
 {
     public async Task<int> ShowAsync(string program, IReadOnlyList<string> arguments, CancellationToken cancel)
     {
-        using var process = Start(new(program, arguments));
+        if (output == null || arguments.Contains(ToolchainRunner.Interactive))
+        {
+            using var shown = Start(new(program, arguments));
+            if (shown == null) return CommandResult.NotFound;
+            await WaitAsync(shown, cancel);
+            return shown.ExitCode;
+        }
+        using var process = Start(new(program, arguments)
+        {
+            RedirectStandardOutput = true, RedirectStandardError = true, StandardOutputEncoding = Encoding.UTF8, StandardErrorEncoding = Encoding.UTF8
+        });
         if (process == null) return CommandResult.NotFound;
+        void Print(object _, DataReceivedEventArgs line)
+        {
+            if (line.Data == null) return;
+            lock (output) output.WriteLine(line.Data);
+        }
+        process.OutputDataReceived += Print;
+        process.ErrorDataReceived += Print;
+        process.BeginOutputReadLine();
+        process.BeginErrorReadLine();
         await WaitAsync(process, cancel);
+        // The last lines are printed once the streams end.
+        process.WaitForExit();
         return process.ExitCode;
     }
 

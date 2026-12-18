@@ -1,5 +1,6 @@
 <Solution>
   <Project Path="src/RaC.Graph/RaC.Graph.csproj" />
+  <Project Path="src/RaC.Frontend/RaC.Frontend.csproj" />
   <Project Path="src/RaC.Compiler/RaC.Compiler.csproj" />
   <Project Path="src/RaC.Toolchain/RaC.Toolchain.csproj" />
   <Project Path="src/RaC.Scaffold.Files/RaC.Scaffold.Files.csproj" />
@@ -34,5 +35,6 @@
   <Project Path="tests/Saga.Tests/Saga.Tests.csproj" />
   <Project Path="tests/RaC.Toolchain.Tests/RaC.Toolchain.Tests.csproj" />
   <Project Path="tests/RaC.Scaffold.Tests/RaC.Scaffold.Tests.csproj" />
+  <Project Path="tests/RaC.Frontend.Tests/RaC.Frontend.Tests.csproj" />
   <Project Path="tests/RaC.Checks/RaC.Checks.csproj" />
 </Solution>

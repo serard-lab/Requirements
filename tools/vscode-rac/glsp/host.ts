@@ -1,11 +1,10 @@
 // The extension side of the RaC diagram: it starts the GLSP server in the extension host, opens the diagram
 // in a webview and keeps the diagram and the C# editors in step.
 import 'reflect-metadata';
-import { configureELKLayoutModule } from '@eclipse-glsp/layout-elk';
 import { CenterAction, LogLevel, SelectAction, ServerModule, createAppModule } from '@eclipse-glsp/server/node';
 import { GlspVscodeConnector, NodeGlspVscodeServer, WebviewEndpoint } from '@eclipse-glsp/vscode-integration/node';
 import * as vscode from 'vscode';
-import { RacDiagramModule, RacElementFilter, RacLayoutConfigurator, conceptOf, host, known, nodeId } from './server';
+import { RacDiagramModule, RacElementFilter, RacElkLayoutModule, RacLayoutConfigurator, conceptOf, host, known, nodeId } from './server';
 import { Workspace } from './workspace';
 
 // eslint-disable-next-line @typescript-eslint/no-require-imports
@@ -18,7 +17,7 @@ export function activate(context: vscode.ExtensionContext) {
     clientId: 'rac', clientName: 'rac',
     serverModules: [
       createAppModule({ logLevel: LogLevel.warn, fileLog: false, consoleLog: true }),
-      new ServerModule().configureDiagramModule(new RacDiagramModule(), configureELKLayoutModule({
+      new ServerModule().configureDiagramModule(new RacDiagramModule(), new RacElkLayoutModule({
         algorithms: ['layered', 'rectpacking'], layoutConfigurator: RacLayoutConfigurator, elementFilter: RacElementFilter }))
     ]
   });
@@ -48,10 +47,15 @@ export function activate(context: vscode.ExtensionContext) {
   function report(): void {
     const workspace = host.workspace;
     if (!workspace || !diagram) return status.hide();
+    const live = workspace.live?.graph, outdated = workspace.outdatedTests;
     status.text = workspace.running ? '$(sync~spin) RaC: checks running'
-      : workspace.pending ? '$(circle-large-outline) RaC: edits pending checks'
+      : live?.state === 'building' ? '$(sync~spin) RaC: building ' + live.framework
+      : live?.state === 'loading' ? '$(sync~spin) RaC: reading the sources'
+      : live?.state === 'failed' ? '$(error) RaC: the server cannot read the sources'
+      : live ? (outdated ? '$(warning) RaC: ' + outdated + (outdated === 1 ? ' test' : ' tests') + ' with stale results'
+        : '$(pass) RaC: results current')
       : workspace.stale ? '$(warning) RaC: trace is stale' : '$(pass) RaC: trace is current';
-    status.tooltip = 'Run the RaC checks that rebuild the trace';
+    status.tooltip = (live?.message ? live.message + '\n' : '') + 'Run the RaC checks that rebuild the trace';
     status.show();
   }
 
@@ -73,10 +77,13 @@ export function activate(context: vscode.ExtensionContext) {
     // and current again when an edit is undone.
     const saved = vscode.workspace.onDidSaveTextDocument(document => {
       const file = vscode.workspace.asRelativePath(document.uri, false).replaceAll('\\', '/');
-      if (workspace.trace?.sources[file]) reload();
+      if (!workspace.trace?.sources[file] && !workspace.live?.graph?.sites.some(site => site.file === file)) return;
+      reload();
+      if (vscode.workspace.getConfiguration('rac', folder.uri).get<string>('checks', 'afterSave') === 'afterSave') workspace.check(2000);
     });
     watcher = vscode.Disposable.from(files, change, saved, { dispose: () => clearTimeout(timer) });
     await workspace.load();
+    await workspace.start();
     return workspace;
   }
 
@@ -104,14 +111,21 @@ export function activate(context: vscode.ExtensionContext) {
   }));
   const operation = (name: string, action: () => object) =>
     context.subscriptions.push(vscode.commands.registerCommand(name, () => diagram && connector.dispatchAction(action() as SelectAction, diagram.client)));
-  operation('rac.layout', () => ({ kind: 'layout', isOperation: true }));
+  // Laying out again forgets the positions of the view on screen.
+  context.subscriptions.push(vscode.commands.registerCommand('rac.layout', () => {
+    if (!diagram) return;
+    host.workspace?.layout.forget(host.focus.get(diagram.client) ?? '');
+    connector.dispatchAction({ kind: 'layout', isOperation: true } as never, diagram.client);
+  }));
   context.subscriptions.push(vscode.commands.registerCommand('rac.fit', () => send({ kind: 'fit', elementIds: [], animate: true, padding: 24 })));
 
   async function open(folder: vscode.WorkspaceFolder, id: string | undefined, column: vscode.ViewColumn | undefined) {
     await started;
     const workspace = await bind(folder);
-    if (!workspace.trace) return void vscode.window.showInformationMessage('No RaC trace in this workspace. Run the RaC checks first.');
-    const focus = id && known(workspace.effective(), id) ? id : workspace.trace.nodes.find(node => node.kind === 'spec')?.id ?? '';
+    await ready(workspace);
+    const shown = workspace.effective();
+    if (!shown) return void vscode.window.showInformationMessage('No RaC trace in this workspace, and the RaC server is not running. Run the RaC checks first.');
+    const focus = id && known(shown, id) ? id : shown.nodes.find(node => node.kind === 'spec')?.id ?? '';
     host.column = column ?? host.column;
     if (diagram) {
       diagram.panel.reveal(undefined, true);
@@ -148,9 +162,40 @@ export function activate(context: vscode.ExtensionContext) {
       report();
     });
     report();
-    if (workspace.stale && vscode.workspace.getConfiguration('rac', folder.uri).get<string>('checks', 'afterDiagramEdit') !== 'manual')
+    if (!workspace.serving && workspace.stale && vscode.workspace.getConfiguration('rac', folder.uri).get<string>('checks', 'afterSave') !== 'manual')
       workspace.check();
     return diagram;
+  }
+
+  // The first graph of a server that is starting, so that the diagram opens on it and knows the rules of its edits.
+  async function ready(workspace: Workspace): Promise<void> {
+    const live = workspace.live;
+    if (!live || live.ready || live.graph?.state === 'failed') return;
+    // With a trace to show, the diagram does not wait long: the live graph replaces it when it comes.
+    const patience = workspace.trace ? 20000 : 180000;
+    await vscode.window.withProgress({ location: vscode.ProgressLocation.Window, title: 'RaC: reading the specifications' }, () =>
+      new Promise<void>(resolve => {
+        const done = () => { clearTimeout(timer); change.dispose(); resolve(); };
+        const timer = setTimeout(done, patience);
+        const change = live.onChange(graph => { if (graph.state === 'ready' || graph.state === 'failed') done(); });
+      }));
+  }
+
+  // RaC: Rename Concept, from a C# editor: the server renames the symbol and every reference, as from the diagram.
+  async function renameAt(editor: vscode.TextEditor): Promise<void> {
+    const folder = vscode.workspace.getWorkspaceFolder(editor.document.uri);
+    if (!folder) return;
+    const workspace = await bind(folder);
+    await ready(workspace);
+    if (!workspace.serving) return void vscode.window.showWarningMessage('The RaC server is not running, so RaC cannot rename.');
+    const id = workspace.at(editor.document, editor.selection.active);
+    const node = id ? workspace.concept(id) : undefined;
+    if (!id || !node) return void vscode.window.showInformationMessage('Place the cursor on a RaC concept, such as a requirement or a feature.');
+    const name = await vscode.window.showInputBox({ title: 'Rename ' + node.kind + ' ' + node.name, value: node.name,
+      validateInput: value => /^[A-Za-z_][A-Za-z0-9_]*$/.test(value) ? undefined : 'Use a C# identifier.' });
+    if (!name || name === node.name) return;
+    const outcome = await workspace.rename(id, name);
+    if (outcome.refusal) vscode.window.showWarningMessage(outcome.refusal);
   }
 
   // Switch the open diagram to the specification of its focus, drawn as it is, as a relation map or as lanes.
@@ -162,5 +207,5 @@ export function activate(context: vscode.ExtensionContext) {
     connector.dispatchAction({ kind: 'racFocus', view: focus } as never, diagram.client);
   }
 
-  return { open, show, get diagram() { return diagram; }, host, connector, nodeId };
+  return { open, show, renameAt, get diagram() { return diagram; }, host, connector, nodeId };
 }

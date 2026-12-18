@@ -10,7 +10,9 @@
       "args": [
         "--extensionDevelopmentPath=${workspaceFolder}/tools/vscode-rac",
         "${workspaceFolder}/.vscode/RaC.code-workspace"
-      ]
+      ],
+      // The diagram's server is the solution's build of rac, so that a change to RaC.Frontend shows without Initialize-Rac.
+      "env": { "RAC_EXECUTABLE": "${workspaceFolder}/src/RaC.Cli/bin/Release/net11.0/rac.dll" }
     },
     {
       "name": "Run RaC Links (payment retry diagram)",
@@ -23,9 +25,10 @@
       "env": { "RAC_DEMO": "retry" }
     },
     {
-      // Runs host-test.js in your own profile, with your sign-ins and extensions. The test edits and saves
-      // examples/Saga/Saga.Rac/Saga.Specification.cs, then undoes each edit, and restores the rac.* settings it changes.
-      // Build the extension first (npm run build in tools/vscode-rac). The result is in .rac/host-test.txt.
+      // Runs host-test.js in your own profile, with your sign-ins and extensions. The test edits
+      // examples/Saga/Saga.Rac/Saga.Specification.cs without saving, then undoes each edit, and restores the rac.* settings
+      // and the layout file it changes. Build the solution and the extension first (dotnet build RaC.slnx -c Release, then
+      // npm run build in tools/vscode-rac). The server is that build of rac, on the host. The result is in .rac/host-test.txt.
       "name": "Test RaC Links",
       "type": "extensionHost",
       "request": "launch",
@@ -33,7 +36,8 @@
         "--extensionDevelopmentPath=${workspaceFolder}/tools/vscode-rac",
         "--extensionTestsPath=${workspaceFolder}/tools/vscode-rac/host-test.js",
         "${workspaceFolder}/.vscode/RaC.code-workspace"
-      ]
+      ],
+      "env": { "RAC_EXECUTABLE": "${workspaceFolder}/src/RaC.Cli/bin/Release/net11.0/rac.dll" }
     }
   ]
 }

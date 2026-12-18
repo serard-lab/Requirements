@@ -1,0 +1,17 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <IsPackable>true</IsPackable>
+    <Description>Read Requirements as Code (RaC) specifications from their C# sources with Roslyn, without running them, and edit them: the static frontend behind the trace and rac lsp.</Description>
+  </PropertyGroup>
+  <ItemGroup>
+    <!-- The ID rule of RaC.Sdk, compiled here too, so that reading by reflection and reading the sources give the same IDs. -->
+    <Compile Include="../RaC.Sdk/RacIdRule.cs" Link="RacIdRule.cs" />
+    <ProjectReference Include="../RaC.Graph/RaC.Graph.csproj" />
+    <!-- Roslyn comes from NuGet rather than from the SDK's folder, so that a package of the frontend declares it and its
+         version does not depend on the installed SDK. The frontend runs the source generators of the examples in this
+         process, and Roslyn refuses a generator that references a newer Roslyn than its own: this version must stay at
+         least SdkRoslynVersion of Directory.Packages.props, which Builder's generator references. The workspace layer
+         gives the formatter, the syntax editor and the renamer. -->
+    <PackageReference Include="Microsoft.CodeAnalysis.CSharp.Workspaces" />
+  </ItemGroup>
+</Project>

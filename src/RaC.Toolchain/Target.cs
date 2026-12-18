@@ -26,7 +26,11 @@ public sealed record PackageCache(string Volume, string Variable)
 }
 
 /// <param name="IsCheck">False when the command only prepares the run, such as a build.</param>
-public sealed record Step(bool IsCheck, params string[] Command);
+public sealed record Step(bool IsCheck, params string[] Command)
+{
+    /// <summary>The command reads this process's standard input and writes its standard output, as a language server does.</summary>
+    public bool Interactive { get; init; }
+}
 
 /// <summary>What the runner must know about a language.</summary>
 /// <param name="Install">

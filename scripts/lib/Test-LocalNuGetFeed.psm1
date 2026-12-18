@@ -3,8 +3,8 @@ Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Stop'
 Import-Module (Join-Path $PSScriptRoot 'ContainerEngine.psm1') -ErrorAction Stop
 
-# The consumer: a project that knows nothing of this repository. It references RaC.Compiler alone, so RaC.Sdk, RaC.Graph
-# and Roslyn must come as the dependencies that the package declares.
+# The consumer: a project that knows nothing of this repository. It references RaC.Compiler alone, so RaC.Sdk, RaC.Graph,
+# RaC.Frontend and Roslyn must come as the dependencies that the package declares.
 $consumerProject = @'
 <Project Sdk="Microsoft.NET.Sdk">
   <PropertyGroup>
@@ -48,11 +48,11 @@ using RaC.Sdk;
 // A compilation without specifications gives an empty graph.
 var compiler = new NativeCompiler();
 if (compiler.Graph is not TraceGraph || compiler.Specs.Count != 0) throw new InvalidOperationException("Unexpected compilation.");
-// Roslyn, which RaC.Compiler declares as a dependency.
+// Roslyn, which RaC.Compiler declares through RaC.Frontend.
 var tree = CSharpSyntaxTree.ParseText("class C { }");
 if (tree.GetDiagnostics().Any()) throw new InvalidOperationException("Roslyn reported diagnostics.");
 
-foreach (var type in new[] { typeof(NativeCompiler), typeof(Specification), typeof(TraceGraph), typeof(CSharpSyntaxTree) })
+foreach (var type in new[] { typeof(NativeCompiler), typeof(RaC.Frontend.StaticReader), typeof(Specification), typeof(TraceGraph), typeof(CSharpSyntaxTree) })
 {
     var assembly = type.Assembly;
     var version = assembly.GetCustomAttribute<AssemblyInformationalVersionAttribute>()?.InformationalVersion ?? "";
@@ -105,7 +105,7 @@ function Test-LocalNuGetFeed {
         $Version = $newest.Name.Substring('RaC.Compiler.'.Length) -replace '\.nupkg$'
     }
     # RaC.Compiler names RaC.Sdk and RaC.Graph at its own version: New-LocalNuGetFeed packs them in the same run.
-    foreach ($name in 'RaC.Compiler', 'RaC.Sdk', 'RaC.Graph') {
+    foreach ($name in 'RaC.Compiler', 'RaC.Frontend', 'RaC.Sdk', 'RaC.Graph') {
         $package = Join-Path $feed "$name.$Version.nupkg"
         if (-not (Test-Path -LiteralPath $package -PathType Leaf)) { throw "Missing package $package. Run scripts/New-LocalNuGetFeed.ps1 first." }
     }
@@ -139,7 +139,7 @@ function Test-LocalNuGetFeed {
             $loaded = @{}
             foreach ($line in $lines) { if ($line -match '^([A-Za-z.]+)=(.*)$') { $loaded[$Matches[1]] = $Matches[2] } }
             $problems = @(
-                foreach ($name in 'RaC.Compiler', 'RaC.Sdk', 'RaC.Graph') {
+                foreach ($name in 'RaC.Compiler', 'RaC.Frontend', 'RaC.Sdk', 'RaC.Graph') {
                     if ($libraries[$name] -ne $Version) { "restore took $name $($libraries[$name]), not $Version" }
                     if ($loaded[$name] -ne $Version) { "$name $($loaded[$name]) ran, not $Version" }
                 }

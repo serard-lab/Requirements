@@ -133,6 +133,11 @@ function activate(context) {
     if (!result) return window.showInformationMessage('This symbol is not in the RaC trace. Run the RaC checks first if it is new.');
     return diagrams().open(folder, result.id, source.viewColumn);
   }));
+  // RaC: Rename Concept: rac lsp renames the symbol and its references, and says what happens to the stable ID.
+  context.subscriptions.push(vscode.commands.registerCommand('rac.rename', async () => {
+    const source = window.activeTextEditor;
+    if (source) await diagrams().renameAt(source);
+  }));
   // The relation map, the traceability lanes and the plain specification of the diagram's specification.
   for (const [command, mode] of [['rac.map', 'map'], ['rac.lanes', 'lanes'], ['rac.spec', 'spec']])
     context.subscriptions.push(vscode.commands.registerCommand(command, async () => {

@@ -19,8 +19,8 @@ function New-LocalNuGetFeed {
     .PARAMETER Version
     Package version. Defaults to 0.1.0-local.<UTC timestamp>.
     .PARAMETER Project
-    Projects under src to pack, in this order. Defaults to RaC.Sdk, RaC.Graph and RaC.Compiler, which depends on the other
-    two: a package names the version of the run for the projects it references, so they are packed together.
+    Projects under src to pack, in this order. Defaults to RaC.Sdk, RaC.Graph, RaC.Frontend and RaC.Compiler, which depends
+    on the other three: a package names the version of the run for the projects it references, so they are packed together.
     #>
     [CmdletBinding(SupportsShouldProcess)]
     [OutputType([string])]
@@ -30,7 +30,7 @@ function New-LocalNuGetFeed {
         [string]$Image = 'mcr.microsoft.com/dotnet/sdk:11.0',
         [ValidatePattern('^\d+\.\d+\.\d+(-[0-9A-Za-z.-]+)?$')]
         [string]$Version = ('0.1.0-local.' + [DateTime]::UtcNow.ToString('yyyyMMddHHmmss')),
-        [ValidatePattern('^[A-Za-z0-9.]+$')][string[]]$Project = @('RaC.Sdk', 'RaC.Graph', 'RaC.Compiler')
+        [ValidatePattern('^[A-Za-z0-9.]+$')][string[]]$Project = @('RaC.Sdk', 'RaC.Graph', 'RaC.Frontend', 'RaC.Compiler')
     )
     $engineName = Resolve-ContainerEngine -Engine $Engine -WorkspaceRoot $WorkspaceRoot
 

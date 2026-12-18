@@ -1,0 +1,11 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup><IsTestProject>true</IsTestProject></PropertyGroup>
+  <ItemGroup>
+    <PackageReference Include="Microsoft.NET.Test.Sdk" />
+    <PackageReference Include="MSTest.TestAdapter" PrivateAssets="all" />
+    <PackageReference Include="MSTest.TestFramework" />
+    <!-- No reference to RaC.Sdk: the fixtures compile against its built assembly, and the static frontend, which takes
+         every project that references RaC.Sdk into its workspace, leaves this one out. -->
+    <ProjectReference Include="../../src/RaC.Frontend/RaC.Frontend.csproj" />
+  </ItemGroup>
+</Project>

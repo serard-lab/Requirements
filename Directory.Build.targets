@@ -13,6 +13,12 @@
       <Output TaskParameter="Items" ItemName="_SemanticSource"/>
     </GetFileHash>
     <ItemGroup>
+      <!-- The project itself: rac lsp builds one workspace from every manifest, and a reference to another recorded
+           project's output (O) becomes a project reference there. -->
+      <_SemanticInput Include="N|$(AssemblyName)" />
+      <_SemanticInput Include="P|$(MSBuildProjectFullPath)" />
+      <_SemanticInput Include="O|$([System.IO.Path]::GetFullPath('$(TargetRefPath)'))" Condition="'$(TargetRefPath)' != ''" />
+      <_SemanticInput Include="O|$([System.IO.Path]::GetFullPath('$(TargetPath)'))" />
       <_SemanticInput Include="@(ReferencePathWithRefAssemblies->'R|%(FullPath)')" />
       <_SemanticInput Include="@(_SemanticSource->'S|%(FileHash)|%(FullPath)')" />
       <!-- Source generators write code that the sources use, such as the builders of Builder.Rac's [Builder] classes. -->

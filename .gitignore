@@ -16,3 +16,5 @@ Registries/*/feed/*
 .claude_tmp/
 # This computer's changes to .container.yaml.
 .container.local.yaml
+# This computer's box positions in the RaC diagram.
+.rac-layout.local.yaml

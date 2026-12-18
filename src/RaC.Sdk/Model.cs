@@ -1,4 +1,4 @@
-using System.Text.RegularExpressions;
+using RaC.Ids;
 
 namespace RaC.Sdk;
 
@@ -32,19 +32,11 @@ public static class RacId
             !typeof(IRacId).IsAssignableFrom(marker))
             throw new ArgumentException("Expected a sealed, non-generic RaC ID marker.", nameof(marker));
 
-        if (typeof(Specification).IsAssignableFrom(marker) && marker.Name.EndsWith(nameof(Specification), StringComparison.Ordinal))
-            return marker.Name[..^nameof(Specification).Length].ToUpperInvariant();
-
-        var pattern = marker.IsSubclassOf(typeof(Requirement)) ? @"REQ_[0-9]+"
-            : marker.IsSubclassOf(typeof(AcceptanceId)) ? @"AC_[A-Z0-9]+_[0-9]+"
-            : null;
-        if (pattern is null)
-            return marker.Name.Replace('_', '-');
-
-        var match = Regex.Match(marker.Name, $@"^({pattern})_[A-Za-z][A-Za-z0-9]*(?:_[A-Za-z0-9]+)*$");
-        if (!match.Success)
-            throw new ArgumentException($"Expected a numbered ID and descriptive suffix on {marker.Name}.", nameof(marker));
-        return match.Groups[1].Value.Replace('_', '-');
+        var kind = typeof(Specification).IsAssignableFrom(marker) ? RacIdKind.Specification
+            : marker.IsSubclassOf(typeof(Requirement)) ? RacIdKind.Requirement
+            : marker.IsSubclassOf(typeof(AcceptanceId)) ? RacIdKind.Criterion
+            : RacIdKind.Other;
+        return RacIdRule.Format(marker.Name, kind);
     }
 }
 

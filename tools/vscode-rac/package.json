@@ -6,7 +6,7 @@
   "version": "0.9.0",
   "license": "MIT",
   "engines": {
-    "vscode": "^1.90.0"
+    "vscode": "^1.91.0"
   },
   "activationEvents": [
     "onLanguage:csharp",
@@ -34,12 +34,28 @@
         "rac.checks": {
           "type": "string",
           "enum": [
-            "afterDiagramEdit",
+            "afterSave",
             "manual"
           ],
-          "default": "afterDiagramEdit",
+          "default": "afterSave",
           "scope": "resource",
-          "description": "Run the checks that rebuild the trace after each diagram edit, or only on request."
+          "description": "Run the checks that rebuild the trace after a specification, product or test file is saved, or only on request. Diagram edits are not saved, so they start no run by themselves."
+        },
+        "rac.server": {
+          "type": "string",
+          "enum": [
+            "auto",
+            "host",
+            "container"
+          ],
+          "enumDescriptions": [
+            "Follow the platforms of the rac target in rac.toolchain.json: windows means the host, linux the container.",
+            "Run rac lsp on this computer. It needs the .NET SDK.",
+            "Run rac lsp in the rac container, with the workspace mounted read-only. It needs only rac and a container engine."
+          ],
+          "default": "auto",
+          "scope": "machine-overridable",
+          "description": "Where rac lsp runs: the server that reads the specifications from their sources and computes the diagram's edits."
         },
         "rac.checkCommand": {
           "type": "string",
@@ -111,6 +127,10 @@
       {
         "command": "rac.show",
         "title": "RaC: Show in Diagram"
+      },
+      {
+        "command": "rac.rename",
+        "title": "RaC: Rename Concept"
       }
     ],
     "menus": {
@@ -136,13 +156,18 @@
           "command": "rac.show",
           "when": "editorLangId == csharp",
           "group": "navigation@9"
+        },
+        {
+          "command": "rac.rename",
+          "when": "editorLangId == csharp",
+          "group": "1_modification@9"
         }
       ]
     }
   },
   "scripts": {
     "build": "node build.cjs",
-    "test": "node --test trace.test.js diagram.test.js source-edit.test.js",
+    "test": "node --test trace.test.js diagram.test.js layout.test.js",
     "check": "tsc -p glsp"
   },
   "devDependencies": {
@@ -158,14 +183,17 @@
     "esbuild": "0.28.2",
     "inversify": "6.2.2",
     "reflect-metadata": "0.2.2",
-    "typescript": "7.0.2"
+    "typescript": "7.0.2",
+    "vscode-languageclient": "12.0.0",
+    "yaml": "2.9.1"
   },
   "capabilities": {
     "untrustedWorkspaces": {
       "supported": "limited",
-      "description": "The checks that rebuild the trace run only in a trusted workspace.",
+      "description": "The checks that rebuild the trace, and the RaC server that reads the sources with the build's analyzers, run only in a trusted workspace.",
       "restrictedConfigurations": [
-        "rac.checkCommand"
+        "rac.checkCommand",
+        "rac.server"
       ]
     }
   }

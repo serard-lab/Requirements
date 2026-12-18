@@ -35,6 +35,7 @@ Each run uses a new container, which is removed at the end. The container sees t
 | --- | --- |
 | [.container.yaml](.container.yaml) | Where containers run: `engine: podman` or `docker`, and the machine. A workspace can have its own. |
 | `.container.local.yaml` | This computer's changes to `.container.yaml`, key by key, such as `machine: my-machine`. Git ignores it. |
+| `.rac-layout.local.yaml` | This computer's box positions in the RaC diagram, by view and stable ID ([schema](meta/rac-layout.schema.json)). Git ignores it. |
 | [rac.toolchain.json](rac.toolchain.json) | What runs in them: the versions of each language and their images. |
 
 `rac machine status` compares the Podman machine with `.container.yaml`. `create` and `apply` show their commands and ask first. `scripts/Update-ToolchainImages.ps1` writes the current digest of every image.
@@ -231,7 +232,9 @@ Requirement classes and acceptance description records keep stable numeric prefi
 
 ## Query the graph
 
-The [native compiler](src/RaC.Compiler/NativeCompiler.cs) resolves typed relationships, including declarations that have no test runs. [Roslyn](src/RaC.Compiler/SourceIndex.cs) indexes declarations and references using the build's sources, references and conditional symbols. The compiler takes Roslyn from NuGet, at the version of [Directory.Packages.props](Directory.Packages.props). The product projects do not reference it.
+The [static reader](src/RaC.Frontend/StaticReader.cs) reads the structure of each specification from its sources with Roslyn, without loading or running it: concepts, typed relationships including declarations that have no test runs, and the positions of their declarations and references. It compiles each project again from the sources, references, analyzers and conditional symbols that the build recorded in `rac.inputs`. A declaration that only running it could read, such as an `Applicability` computed by a method, is reported as RAC307 instead of being guessed. The [native compiler](src/RaC.Compiler/NativeCompiler.cs) still loads the compiled specifications to run the checks, and the trace fails if what it reads differs from the sources. RaC.Frontend takes Roslyn from NuGet, at the version of [Directory.Packages.props](Directory.Packages.props). The product projects do not reference it.
+
+`rac graph --framework net10.0` prints what the sources of the last build declare, and its diagnostics. `rac lsp` serves the same graph to an editor, reading the text of open files as it changes, and computes the edits that the diagram asks for. Add `--target rac` to run it in the rac container.
 
 After running the checks from this repository, query the latest snapshot from the solution root.
 
@@ -246,9 +249,9 @@ Use a qualified ID, a unique symbol name, or a repository-relative C# path with 
 
 ## Follow a feature in VS Code
 
-Run the checks, then use [RaC Links](tools/vscode-rac/README.md). Hold Shift and hover over `FEAT_PAYMENT_RETRY` on Windows for a local Mermaid diagram with named, directed relationships. Choose **Explore diagram** to open the diagram editor: double-click a concept to see its neighbors, Ctrl-click it to open its declaration, and declare or withdraw relations such as **satisfies** directly in the diagram, which rewrites the C# source. Ctrl+click the symbol, or use **RaC: Show Related Symbols and Evidence**. Follow the links in either direction between `REQ_006_Retry_Rejected_Payment_Once`, the feature, `RetrySwitch`, `OrderContext.PaymentRetry`, `OrderSaga.Handle`, `RetryFirstRejection` and the run record. Feature-to-method links come from explicit `Operation.Bind(...).For<TFeature>()` declarations.
+Run the checks, then use [RaC Links](tools/vscode-rac/README.md). Hold Shift and hover over `FEAT_PAYMENT_RETRY` on Windows for a local Mermaid diagram with named, directed relationships. Choose **Explore diagram** to open the diagram editor: double-click a concept to see its neighbors, Ctrl-click it to open its declaration, and declare or withdraw relations such as **satisfies** directly in the diagram, which edits the C# source in the editor, unsaved. The diagram follows what you type in C# without a build: it is drawn by `rac lsp`, on the host or in the rac container. Ctrl+click the symbol, or use **RaC: Show Related Symbols and Evidence**. Follow the links in either direction between `REQ_006_Retry_Rejected_Payment_Once`, the feature, `RetrySwitch`, `OrderContext.PaymentRetry`, `OrderSaga.Handle`, `RetryFirstRejection` and the run record. Feature-to-method links come from explicit `Operation.Bind(...).For<TFeature>()` declarations.
 
-The [runner](tests/RaC.Checks/Program.cs) writes local, unsigned schema 2 snapshots to `.rac/trace.net10.0.json` and `.rac/trace.net11.0.json`. Use **RaC: Show Change Impact** for the same graph traversal as the CLI. Rebuild and rerun after editing indexed source files. The default command fails on native failures. Add `-- --require-complete` to the dotnet run command to also reject pending checks. This checks execution completeness only.
+The [runner](tests/RaC.Checks/Program.cs) writes local, unsigned schema 2 snapshots to `.rac/trace.net10.0.json` and `.rac/trace.net11.0.json`. Each records, for every test with evidence, a digest of the concepts its evidence rests on, so that the diagram can tell which results were produced on other code. Use **RaC: Show Change Impact** for the same graph traversal as the CLI. Rebuild and rerun after editing indexed source files. The default command fails on native failures. Add `-- --require-complete` to the dotnet run command to also reject pending checks. This checks execution completeness only.
 
 ## What the checks establish
 

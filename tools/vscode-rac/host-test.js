@@ -36,9 +36,12 @@ exports.run = async function () {
   await vscode.window.showTextDocument(doc);
   const config = vscode.workspace.getConfiguration('rac');
   const checks = config.inspect('checks').globalValue;
-  // Edits are undone below, so the long check run is left out.
+  const server = config.inspect('server').globalValue;
+  // Edits are undone below, so the long check run is left out. The server is the build that RAC_EXECUTABLE names.
   await config.update('checks', 'manual', vscode.ConfigurationTarget.Global);
+  await config.update('server', process.env.RAC_SERVER ?? 'host', vscode.ConfigurationTarget.Global);
   const original = doc.getText();
+  let latency = 0;
   const wait = async (what, test) => {
     for (let i = 0; i < 150; i++) {
       if (await test()) return;
@@ -96,53 +99,118 @@ exports.run = async function () {
     connector.dispatchAction({kind: 'racFocus', elementId: nodeId('SAGA:FEAT-PAYMENT-RETRY')}, client);
     await wait('back to the feature', () => panel.title === 'RaC · FEAT-PAYMENT-RETRY');
 
-    // Diagram to source: declare a relation, then undo it.
+    // The diagram draws the live graph of rac lsp, which follows unsaved text.
+    const live = host.workspace.live;
+    // The first read compiles every recorded project: up to two minutes on a cold machine.
+    for (let i = 0; i < 1200 && !host.workspace.serving && live?.graph?.state !== 'failed'; i++) await new Promise(resolve => setTimeout(resolve, 100));
+    assert.ok(host.workspace.serving, 'rac lsp is not running: ' + (live?.graph?.message ?? 'no graph'));
+    const edgeIn = (from, relation, to) => () => live.graph.edges.some(e => e.from === from && e.relation === relation && e.to === to);
+    const typed = 'ISatisfies<REQ_004_Cancel_Unanswered_Payments>';
+    const header = 'IControlledBy<RetrySwitch>,';
+    const typing = new vscode.WorkspaceEdit();
+    typing.insert(uri, doc.positionAt(doc.getText().indexOf(header) + header.length), ' ' + typed + ',');
+    const before = Date.now();
+    assert.ok(await vscode.workspace.applyEdit(typing));
+    await wait('typed relation in the live graph', edgeIn('SAGA:FEAT-PAYMENT-RETRY', 'satisfies', 'SAGA:REQ-004'));
+    latency = Date.now() - before;
+    assert.ok(doc.isDirty, 'A typed relation is not saved');
+    assert.ok(latency < 5000, 'The live graph took ' + latency + ' ms');
+    await vscode.commands.executeCommand('undo');
+    await wait('typing undone', () => doc.getText() === original && !edgeIn('SAGA:FEAT-PAYMENT-RETRY', 'satisfies', 'SAGA:REQ-004')());
+
+    // Diagram to source: declare a relation, then undo it. The edit is in the editor, unsaved, and starts no check run.
     const added = 'ISatisfies<REQ_003_Release_Stock_Within_30_Seconds>';
     const create = {kind: 'createEdge', isOperation: true, elementTypeId: 'edge:satisfies',
       sourceElementId: nodeId('SAGA:FEAT-PAYMENT-RETRY'), targetElementId: nodeId('SAGA:REQ-003')};
     connector.dispatchAction(create, client);
-    await wait('relation written to the source', () => doc.getText().includes('ISatisfies<REQ_002_Commit_Each_Effect_Once>,\n    ' + added) ||
+    await wait('relation written to the editor', () => doc.getText().includes('ISatisfies<REQ_002_Commit_Each_Effect_Once>,\n    ' + added) ||
       doc.getText().includes('ISatisfies<REQ_002_Commit_Each_Effect_Once>,\r\n    ' + added));
-    await wait('diagram edit saved', () => !doc.isDirty);
-    await wait('pending relation drawn', () => /"cssClasses":\[[^\]]*"satisfies"[^\]]*"pending"/.test(model()) && model().includes(nodeId('SAGA:REQ-003')));
-    assert.equal(host.workspace.added.length, 1);
+    assert.ok(doc.isDirty, 'A diagram edit is not saved');
+    assert.ok(!host.workspace.running, 'A diagram edit starts no check run');
+    const satisfies = 'e' + Buffer.from(JSON.stringify(['SAGA:FEAT-PAYMENT-RETRY', 'satisfies', 'SAGA:REQ-003'])).toString('base64url');
+    await wait('relation drawn from the live graph', () => model().includes(satisfies));
     connector.dispatchAction({kind: 'glspUndo'}, client);
-    await wait('undo restores the source', () => doc.getText() === original);
-    await wait('undo clears the pending edit', () => !host.workspace.pending);
+    await wait('diagram undo restores the text', () => doc.getText() === original);
+    // The text editor's undo works as well.
+    connector.dispatchAction(create, client);
+    await wait('relation written again', () => doc.getText().includes(added));
+    await vscode.window.showTextDocument(doc, vscode.ViewColumn.One);
+    await vscode.commands.executeCommand('undo');
+    await wait('editor undo restores the text', () => doc.getText() === original);
 
     // Withdraw a declared relation, then undo it. A derived relation is refused.
     const existing = {from: 'SAGA:FEAT-PAYMENT-RETRY', relation: 'requires', to: 'SAGA:FEAT-COMPENSATION'};
     const edge = id => 'e' + Buffer.from(JSON.stringify([id.from, id.relation, id.to])).toString('base64url');
+    await wait('graph read again', edgeIn(existing.from, existing.relation, existing.to));
     connector.dispatchAction({kind: 'deleteElement', isOperation: true, elementIds: [edge(existing)]}, client);
     await wait('relation removed from the source', () => doc.getText().includes('class FEAT_PAYMENT_RETRY : Feature, IControlledBy<RetrySwitch>'));
     await wait('removed relation leaves the diagram', () => !model().includes(edge(existing)));
     connector.dispatchAction({kind: 'glspUndo'}, client);
     await wait('undo restores the relation', () => doc.getText() === original && model().includes(edge(existing)));
-    assert.match(await host.workspace.relate({from: 'SAGA:AC-RETRY-001', relation: 'belongsTo', to: 'SAGA:FEAT-RESERVATION'}, true), /derived from the code/);
-    assert.match(await host.workspace.relate({from: 'SAGA:REQ-006', relation: 'satisfies', to: 'SAGA:REQ-005'}, true), /cannot declare/);
+    assert.match((await host.workspace.relate({from: 'SAGA:AC-RETRY-001', relation: 'belongsTo', to: 'SAGA:FEAT-RESERVATION'}, true)).refusal, /derived from the code/);
+    assert.match((await host.workspace.relate({from: 'SAGA:REQ-006', relation: 'satisfies', to: 'SAGA:REQ-005'}, true)).refusal, /cannot declare/);
+
+    // An edit computed on an older graph is refused, never applied at a shifted offset.
+    const old = live.graph.version;
+    const shifted = new vscode.WorkspaceEdit();
+    shifted.insert(uri, new vscode.Position(0, 0), '// shifted\n');
+    await vscode.workspace.applyEdit(shifted);
+    await wait('graph after the shift', () => live.graph.version > old);
+    await assert.rejects(live.request('rac/edit', {operation: {operation: 'addRelation', ...existing, relation: 'satisfies', to: 'SAGA:REQ-003'}, version: old}),
+      error => error.code === -32801);
+    await vscode.commands.executeCommand('undo');
+    await wait('shift undone', () => doc.getText() === original);
 
     // A criterion declares its relations on the class tagged with its identifier.
+    await wait('graph current', () => !live.graph.edges.some(e => e.from === 'SAGA:AC-RETRY-001' && e.relation === 'whenEnabled'));
     const criterion = {from: 'SAGA:AC-RETRY-001', relation: 'whenEnabled', to: 'SAGA:TOGGLE:RetrySwitch'};
-    assert.equal(await host.workspace.relate(criterion, true), undefined);
+    const declared = await host.workspace.relate(criterion, true);
+    assert.equal(declared.refusal, undefined);
     assert.match(doc.getText(), /class RetryFirstRejection : Process<FEAT_PAYMENT_RETRY>,[\s\S]{0,220}IVerifies<REQ_002_Commit_Each_Effect_Once>,\r?\n    IWhenEnabled<RetrySwitch>/);
-    assert.equal(await host.workspace.relate(criterion, false), undefined);
-    assert.equal(doc.getText(), original);
+    await wait('criterion relation in the graph', edgeIn(criterion.from, criterion.relation, criterion.to));
+    assert.equal((await host.workspace.apply(declared.inverse, {undo: true})).refusal, undefined);
+    await wait('criterion relation undone', () => doc.getText() === original);
+
+    // A rename that keeps the stable ID applies at once and renames every reference; undo renames it back.
+    const declaration = await vscode.workspace.openTextDocument(vscode.Uri.joinPath(uri, '..', 'Saga.Requirements.cs'));
+    const declarationText = declaration.getText();
+    await wait('graph current again', edgeIn('SAGA:FEAT-COMPENSATION', 'satisfies', 'SAGA:REQ-003'));
+    const renamed = await host.workspace.rename('SAGA:REQ-003', 'REQ_003_Release_Stock');
+    assert.equal(renamed.refusal, undefined);
+    assert.ok(declaration.getText().includes('class REQ_003_Release_Stock : FunctionalRequirement'));
+    assert.ok(doc.getText().includes('ISatisfies<REQ_003_Release_Stock>,') && doc.isDirty && declaration.isDirty);
+    await wait('rename in the graph', () => live.graph.nodes.some(n => n.id === 'SAGA:REQ-003' && n.name === 'REQ_003_Release_Stock'));
+    assert.equal((await host.workspace.apply(renamed.inverse, {undo: true})).refusal, undefined);
+    await wait('rename undone', () => doc.getText() === original && declaration.getText() === declarationText);
+
+    // Box positions are kept in the layout file of this computer.
+    const layoutUri = vscode.Uri.joinPath(vscode.workspace.workspaceFolders[0].uri, '.rac-layout.local.yaml');
+    const layoutBefore = await vscode.workspace.fs.readFile(layoutUri).then(data => Buffer.from(data).toString(), () => undefined);
+    try {
+      connector.dispatchAction({kind: 'changeBounds', isOperation: true,
+        newBounds: [{elementId: nodeId('SAGA:REQ-006'), newPosition: {x: 4321, y: 1234}}]}, client);
+      await wait('position saved', async () => /SAGA:REQ-006: \{ x: 4321, y: 1234 \}/.test(
+        await vscode.workspace.fs.readFile(layoutUri).then(data => Buffer.from(data).toString(), () => '')));
+    } finally {
+      if (layoutBefore === undefined) await vscode.workspace.fs.delete(layoutUri).then(undefined, () => undefined);
+      else await vscode.workspace.fs.writeFile(layoutUri, Buffer.from(layoutBefore));
+    }
 
     // Source to diagram and back: the selections follow each other.
     const source = await vscode.window.showTextDocument(doc, vscode.ViewColumn.One);
     await host.workspace.reveal('SAGA:TOGGLE:RetrySwitch', vscode.ViewColumn.One, true);
     assert.equal(source.document.getText(source.selection), 'RetrySwitch');
-    await wait('trace current again after the undo', () => !host.workspace.stale);
     assert.equal(host.workspace.at(doc, position), 'SAGA:FEAT-PAYMENT-RETRY');
     panel.dispose();
   } finally {
-    if (doc.getText() !== original) {
-      const all = new vscode.WorkspaceEdit();
-      all.replace(uri, new vscode.Range(doc.positionAt(0), doc.positionAt(doc.getText().length)), original);
-      await vscode.workspace.applyEdit(all);
-      await doc.save();
-    }
+    // Nothing was saved: the editors go back to the files on disk.
+    for (const open of vscode.workspace.textDocuments)
+      if (open.isDirty && open.uri.fsPath.startsWith(vscode.Uri.joinPath(uri, '..', '..').fsPath)) {
+        await vscode.window.showTextDocument(open);
+        await vscode.commands.executeCommand('workbench.action.files.revert');
+      }
     await config.update('checks', checks, vscode.ConfigurationTarget.Global);
+    await config.update('server', server, vscode.ConfigurationTarget.Global);
   }
   const editor = await vscode.window.showTextDocument(uri, vscode.ViewColumn.One);
   editor.selection = new vscode.Selection(position, position);
@@ -152,5 +220,7 @@ exports.run = async function () {
   await vscode.commands.executeCommand('workbench.action.revertAndCloseActiveEditor');
   console.log('RaC VS Code hover and definitions passed.');
   await vscode.workspace.fs.writeFile(vscode.Uri.joinPath(vscode.workspace.workspaceFolders[0].uri,
-    '.rac', 'host-test.txt'), Buffer.from('Passed: gated Mermaid hover, diagram editor model, focus changes, relation create, delete and undo in the C# source, definitions and impact ' + new Date().toISOString()));
+    '.rac', 'host-test.txt'), Buffer.from('Passed: gated Mermaid hover, diagram editor model, focus changes, live graph (typed relation drawn in ' + latency +
+    ' ms), relation create, delete and undo in the unsaved C# editors, refused stale edit, rename, layout file, definitions and impact ' +
+    new Date().toISOString()));
 };

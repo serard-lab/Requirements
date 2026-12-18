@@ -6,6 +6,7 @@ try
 {
     if (args is [var command, ..] && ToolchainCommands.Handles(command)) return await ToolchainCommands.RunAsync(args);
     if (args is [var scaffold, ..] && ScaffoldCommands.Handles(scaffold)) return ScaffoldCommands.Run(args);
+    if (args is [var editor, ..] && EditorCommands.Handles(editor)) return await EditorCommands.RunAsync(args);
     var arguments = args.ToList();
     var json = arguments.Remove("--json");
     var file = arguments.IndexOf("--trace");
@@ -19,6 +20,7 @@ try
     {
         Console.WriteLine("rac summary | links <id> | impact <id> [--trace file] [--json]  (id can be file.cs:line:column)");
         Console.WriteLine(ScaffoldCommands.Help);
+        Console.WriteLine(EditorCommands.Help);
         Console.WriteLine(ToolchainCommands.Help);
         return 0;
     }

@@ -1,0 +1,34 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:rac:schema:layout:1",
+  "title": "RaC diagram layout",
+  "description": ".rac-layout.local.yaml keeps the box positions of the RaC diagram on one computer, like a .env. Git ignores it. The VS Code extension writes it a second after a box is moved, and reads it again when it changes. ELK places the boxes it does not list.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["schema"],
+  "properties": {
+    "schema": { "const": 1, "description": "The format of this file." },
+    "views": {
+      "type": "object",
+      "description": "Each view, named by its kind and what it shows: explore <concept ID>, spec <specification ID>, map <specification ID>, or lanes <specification ID> with its filter.",
+      "propertyNames": { "pattern": "^(explore|spec|map|lanes) \\S+$" },
+      "additionalProperties": {
+        "type": "object",
+        "description": "The boxes of the view, by stable ID. A group is named <specification ID>#<kind>, and a kind of a relation map #<kind>. An ID that is no longer in the graph is kept, as it may come back on another branch.",
+        "additionalProperties": { "$ref": "#/$defs/point" }
+      }
+    }
+  },
+  "$defs": {
+    "point": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["x", "y"],
+      "description": "The position of a box, relative to the box that contains it.",
+      "properties": {
+        "x": { "type": "number" },
+        "y": { "type": "number" }
+      }
+    }
+  }
+}

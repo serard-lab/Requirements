@@ -1,15 +1,11 @@
 <Project Sdk="Microsoft.NET.Sdk">
   <PropertyGroup>
     <IsPackable>true</IsPackable>
-    <Description>Compile Requirements as Code (RaC) specifications into a trace graph: typed relationships from the specification assemblies, and exact source locations from Roslyn.</Description>
+    <Description>Compile Requirements as Code (RaC) specifications into a trace graph: the structure that RaC.Frontend reads from the sources with Roslyn, checked against the specification assemblies, and the results of their native checks.</Description>
   </PropertyGroup>
   <ItemGroup>
+    <ProjectReference Include="../RaC.Frontend/RaC.Frontend.csproj" />
     <ProjectReference Include="../RaC.Graph/RaC.Graph.csproj" />
     <ProjectReference Include="../RaC.Sdk/RaC.Sdk.csproj" />
-    <!-- Roslyn comes from NuGet rather than from the SDK's folder, so that a package of the compiler declares it and its
-         version does not depend on the installed SDK. SourceIndex runs the source generators of the examples in this
-         process, and Roslyn refuses a generator that references a newer Roslyn than its own: this version must stay at
-         least SdkRoslynVersion of Directory.Packages.props, which Builder's generator references. -->
-    <PackageReference Include="Microsoft.CodeAnalysis.CSharp" />
   </ItemGroup>
 </Project>

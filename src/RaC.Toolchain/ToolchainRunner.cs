@@ -7,6 +7,9 @@ public sealed record RunResult(int ExitCode, bool Prepared);
 /// <summary>Runs a workspace's commands in a new container, then removes it.</summary>
 public sealed class ToolchainRunner(ContainerEngine engine, TextWriter messages)
 {
+    /// <summary>The option of exec that passes this process's standard input to the command.</summary>
+    public const string Interactive = "--interactive";
+
     /// <param name="writable">Files or folders of the workspace that the steps may change. The rest is read-only.</param>
     /// <param name="install">Whether the target's install steps run first, so that the steps find the workspace's dependencies.</param>
     public async Task<RunResult> RunAsync(Toolchain toolchain, string version, IReadOnlyList<Step> steps, IReadOnlyList<string> writable, CancellationToken cancel,
@@ -39,7 +42,7 @@ public sealed class ToolchainRunner(ContainerEngine engine, TextWriter messages)
             foreach (var step in steps)
             {
                 messages.WriteLine($"> {string.Join(' ', step.Command)}");
-                var exitCode = await engine.ShowAsync(cancel, ["exec", "--workdir", WorkspaceMounts.Folder, container, .. step.Command]);
+                var exitCode = await engine.ShowAsync(cancel, ["exec", .. (step.Interactive ? new[] { Interactive } : []), "--workdir", WorkspaceMounts.Folder, container, .. step.Command]);
                 if (exitCode == 0) continue;
                 // 137 is 128 + SIGKILL. Nothing here sends that signal, so the system most likely ran out of memory.
                 if (exitCode == 137) messages.WriteLine($"The command was killed. The engine has {Machine.Size(engine.Memory)} of memory, which may be too little.");
