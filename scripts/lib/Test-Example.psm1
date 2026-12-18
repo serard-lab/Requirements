@@ -35,13 +35,17 @@ function Test-Example {
     Wildcard pattern on the example's folder name, such as Builder.*. Defaults to every example.
     .PARAMETER Path
     Workspaces to check instead of those of examples/.
+    .PARAMETER Publish
+    Publishes each example that passes with rac publish, so that the examples tested after it can use its products. Run
+    Result before Builder.
     #>
-    [CmdletBinding()]
+    [CmdletBinding(SupportsShouldProcess)]
     param(
         [Parameter(Mandatory)][string]$WorkspaceRoot,
         [string]$Name = '*',
         [string[]]$Path,
-        [string]$Rac
+        [string]$Rac,
+        [switch]$Publish
     )
     if (-not $Rac) {
         $windows = [Environment]::OSVersion.Platform -eq [PlatformID]::Win32NT
@@ -75,10 +79,20 @@ function Test-Example {
                 }
             }
         }
+        $published = $false
+        if ($Publish -and -not $problems.Count -and $PSCmdlet.ShouldProcess($label, 'rac publish')) {
+            $run = @(& $Rac publish --workspace $workspace 2>&1 | ForEach-Object { "$_" })
+            if ($LASTEXITCODE -ne 0) {
+                $problems += "rac publish exited with $LASTEXITCODE."
+                $output += $run
+            }
+            else { $published = $true }
+        }
         [pscustomobject]@{
-            Example  = $label
-            Versions = @($versions)
-            Problems = $problems
+            Example   = $label
+            Versions  = @($versions)
+            Published = $published
+            Problems  = $problems
         }
         if ($problems.Count) {
             $failures += "${label}:`n  $($problems -join "`n  ")`n  Output:`n    $(($output | Select-Object -Last 60) -join "`n    ")"

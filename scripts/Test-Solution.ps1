@@ -14,15 +14,20 @@ Frameworks to test. Defaults to both.
 Filter of dotnet test, such as FullyQualifiedName~FileWriterTests.
 .PARAMETER Configuration
 Build configuration.
+.PARAMETER Checks
+Also runs RaC.Checks on each framework, as rac test does, which writes the trace and the test results in .rac.
 .EXAMPLE
 ./scripts/Test-Solution.ps1 -Project RaC.Scaffold* -Framework net11.0
+.EXAMPLE
+./scripts/Test-Solution.ps1 -Checks
 #>
 [CmdletBinding()]
 param(
     [string[]]$Project,
     [ValidateSet('net10.0', 'net11.0')][string[]]$Framework,
     [string]$Filter,
-    [ValidateSet('Debug', 'Release')][string]$Configuration
+    [ValidateSet('Debug', 'Release')][string]$Configuration,
+    [switch]$Checks
 )
 Import-Module ([IO.Path]::Combine($PSScriptRoot, 'lib/Test-Solution.psm1')) -ErrorAction Stop
 $PSBoundParameters['WorkspaceRoot'] = Split-Path $PSScriptRoot -Parent

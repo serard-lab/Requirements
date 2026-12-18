@@ -1,0 +1,69 @@
+# Builds RaC and runs its tests, its checks and the tests of the VS Code extension. Each step runs a script of scripts/,
+# which does the same on a developer's computer. containers.yml runs what needs a container engine.
+name: Build and test
+
+on:
+  push:
+    branches: [main, develop]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  DOTNET_NOLOGO: true
+  DOTNET_CLI_TELEMETRY_OPTOUT: true
+
+jobs:
+  dotnet:
+    name: .NET solution
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v7
+      # The SDK is 11. The net10.0 tests and checks also need runtime 10. No NuGet cache: Result.CSharp is packed again
+      # under the same version on each build, and a cached copy would hide the change.
+      - uses: actions/setup-dotnet@v6
+        with:
+          dotnet-version: |
+            10.0.x
+            11.0.x
+      - name: Build, test and check
+        shell: pwsh
+        run: ./scripts/Test-Solution.ps1 -Checks | Format-Table -AutoSize | Out-String -Width 240
+      - name: Upload the trace and the test results
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: rac-trace
+          path: |
+            .rac/trace.*.json
+            .rac/test-results/
+          include-hidden-files: true
+          if-no-files-found: ignore
+
+  extension:
+    name: VS Code extension
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+      # The build compiles ShiftState for net10.0 with the SDK of the repository.
+      - uses: actions/setup-dotnet@v6
+        with:
+          dotnet-version: |
+            10.0.x
+            11.0.x
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 26
+          cache: npm
+          cache-dependency-path: tools/vscode-rac/package-lock.json
+      - name: Install, test, check and build
+        shell: pwsh
+        run: ./scripts/Test-Extension.ps1 | Format-Table -AutoSize | Out-String -Width 240

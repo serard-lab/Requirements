@@ -10,6 +10,8 @@ function Test-Solution {
     The test projects are the *.Tests folders of tests/, which test RaC, and of examples/*/*.CSharp/, which test the C#
     products of the examples. Returns one object per test project and framework, with the summary line of dotnet test. Throws
     with the output of every failure.
+    .PARAMETER Checks
+    Also runs RaC.Checks on each framework after the tests, as rac test does. It writes the trace and the test results in .rac.
     #>
     [CmdletBinding()]
     param(
@@ -17,7 +19,8 @@ function Test-Solution {
         [string[]]$Project = @('RaC.*', '*.CSharp.Tests'),
         [string[]]$Framework = @('net10.0', 'net11.0'),
         [string]$Filter,
-        [string]$Configuration = 'Release'
+        [string]$Configuration = 'Release',
+        [switch]$Checks
     )
     $build = @(& dotnet build ([IO.Path]::Combine($WorkspaceRoot, 'RaC.slnx')) -c $Configuration --nologo -v quiet 2>&1 | ForEach-Object { "$_" })
     if ($LASTEXITCODE -ne 0) { throw "The build failed:`n$(($build | Sort-Object -Unique) -join "`n")" }
@@ -33,6 +36,15 @@ function Test-Solution {
             $passed = $LASTEXITCODE -eq 0
             if (-not $passed) { $failures += "$($folder.Name) $($name):`n$($output -join "`n")" }
             [pscustomobject]@{ Project = $folder.Name; Framework = $name; Passed = $passed; Summary = ($output | Where-Object { $_.Trim() } | Select-Object -Last 1) }
+        }
+    }
+    if ($Checks) {
+        foreach ($name in $Framework) {
+            $arguments = @('run', '--project', ([IO.Path]::Combine($WorkspaceRoot, 'tests', 'RaC.Checks')), '-c', $Configuration, '--no-build', '-f', $name)
+            $output = @(& dotnet @arguments 2>&1 | ForEach-Object { "$_" })
+            $passed = $LASTEXITCODE -eq 0
+            if (-not $passed) { $failures += "RaC.Checks $($name):`n$($output -join "`n")" }
+            [pscustomobject]@{ Project = 'RaC.Checks'; Framework = $name; Passed = $passed; Summary = ($output | Where-Object { $_.Trim() } | Select-Object -Last 1) }
         }
     }
     if ($failures.Count) { throw "Tests failed:`n$($failures -join "`n")" }

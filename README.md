@@ -43,6 +43,10 @@ Each template pack, such as `src/RaC.Templates.PHP`, holds the files it must gen
 
 Exit codes of `rac test`: 0 when everything passed, 1 when a check failed, 2 for a mistake in the arguments or files, and 3 when the engine, image or build failed, so nothing was checked.
 
+### Continuous integration
+
+Two GitHub workflows run the same scripts on Ubuntu. [ci.yml](.github/workflows/ci.yml) runs on each push and pull request: `scripts/Test-Solution.ps1 -Checks` builds the solution, runs its tests and RaC.Checks on both frameworks, and `scripts/Test-Extension.ps1` installs, tests, type-checks and bundles the VS Code extension. [containers.yml](.github/workflows/containers.yml) runs on `main`, every night and on request, with Docker: it builds rac with `scripts/Initialize-Rac.ps1`, then runs `scripts/Test-Example.ps1` on the examples of each language, Result first with `-Publish` for Builder, `scripts/Test-Registry.ps1` and `scripts/Test-GoldenWorkspace.ps1`.
+
 ### Fuzz, property, coverage and mutation scores
 
 The two RaC.Checks commands above execute [generated cases](tests/Saga.Tests/GeneratedCases.cs) for the three passing Saga MSTest methods. Standalone `dotnet test` runs the fixed examples. Each method receives 256 reproducible fuzz cases (seed 1729) and 128 property cases (four order IDs and 0–31 repetitions). Fuzz inputs include boundary strings, unrelated events and extreme attempt numbers. The property checks exercise the invariants for duplicate reservations, unrelated payments and stale attempts. A generated failure fails the check and records the first failing case number.

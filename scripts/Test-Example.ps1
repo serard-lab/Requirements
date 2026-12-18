@@ -13,14 +13,21 @@ Wildcard pattern on the example's folder name, such as Builder.* or *.Python. De
 Workspaces to check instead of those of examples/.
 .PARAMETER Rac
 The rac executable. Defaults to the one that scripts/Initialize-Rac.ps1 builds in .rac/bin.
+.PARAMETER Publish
+Publishes each example that passes to the repository's Registries, for the examples that use it. -WhatIf tests without
+publishing.
 .EXAMPLE
 ./scripts/Test-Example.ps1 -Name *.Python
+.EXAMPLE
+./scripts/Test-Example.ps1 -Name Result.Rust -Publish
+./scripts/Test-Example.ps1 -Name Builder.Rust
 #>
-[CmdletBinding()]
+[CmdletBinding(SupportsShouldProcess)]
 param(
     [string]$Name,
     [string[]]$Path,
-    [string]$Rac
+    [string]$Rac,
+    [switch]$Publish
 )
 Import-Module ([IO.Path]::Combine($PSScriptRoot, 'lib/Test-Example.psm1')) -ErrorAction Stop
 $PSBoundParameters['WorkspaceRoot'] = Split-Path $PSScriptRoot -Parent
