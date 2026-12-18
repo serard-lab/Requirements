@@ -1,5 +1,7 @@
 bin/
 obj/
+# The bin folder of a PHP package holds its commands, which are sources, such as builder-gen.
+!examples/*/*.PHP/packages/*/bin/
 .rac/
 # What rac install writes into a workspace for editors.
 node_modules/

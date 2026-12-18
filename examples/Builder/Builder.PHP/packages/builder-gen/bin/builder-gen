@@ -1,0 +1,9 @@
+#!/usr/bin/env php
+<?php
+
+declare(strict_types=1);
+
+// Composer's proxy in vendor/bin gives its autoloader. Run from this package's own folder, the package has its own.
+require $GLOBALS['_composer_autoload_path'] ?? __DIR__ . '/../vendor/autoload.php';
+
+exit(BuilderGen\Cli::main(array_values(array_slice($argv, 1))));
