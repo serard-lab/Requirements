@@ -123,7 +123,7 @@ C# spec ──declares──→ concept ──lowers to──→ shape ──tra
                          └───────────────── reader (rac check, §9) ───────────────┘
 ```
 
-**Declaring a concept.** The declaration lives in the `.Rac` project, never in the product. It names real members, like `Operation.Bind`, so a rename breaks the build. This form compiled against [Result.cs](examples/Result/Result.CSharp/Result.cs) on 2026-12-16 and resolved all six members to their open generic definitions:
+**Declaring a concept.** The declaration lives in the `.Rac` project, never in the product. It names real members, like `Operation.Bind`, so a rename breaks the build. This form compiled against the earlier `Result.cs` on 2026-12-16 and resolved all six members to their open generic definitions:
 
 ```csharp
 Outcome.Of(
@@ -132,6 +132,31 @@ Outcome.Of(
     isSuccess: r => r.IsOk, value: r => r.Value, error: r => r.Error)
     .Map((Result<int, string> r, Func<int, int> f) => r.Map(f))
 ```
+
+**[added] Decided on 2026-12-16.**
+
+- **C# models the other languages.** A `.Rac` project always references its C# product. The links in the VS Code extension come from that reference.
+- **A project is a projection.** A language's transformer carries the structure both ways: RaC ↔ transformer ↔ project.
+- **A missing concept is simulated.** When a language lacks a concept, its transformer writes a class that simulates it. It does not block the plan. This replaces the last row of §4.1 for concepts.
+- **Types need no declared concept to be projected.** `ProductModel` describes enumerations, interfaces, records and classes as C# has them, and covers the three examples. `Outcome.Of` and the other declarations below remain an option for output that is more idiomatic than the simulated class.
+
+**[added] Built.** `CSharpTransformer`, in the C# pack, has both directions. `Read` takes compiled C# types and gives a `ProductModel`. It lists everything that the model cannot express, such as a struct or a `ref` parameter. `Project` writes the model as C#, whose bodies throw. For Result, Builder and Saga, the tests compile the projection without a warning, read it back as the same model, and compile the real `.Rac` sources against it.
+
+**[added] Built on 2026-12-17: products in Rust.** `RustTransformer` writes a product as the crate `crates/<name>`, which the Rust pack adds to the workspace. The developer owns its files. A memberless interface becomes an enum, since `ProductModel` lists every type that implements it, so no declared `Choice` is needed. The README lists the other conventions. `ScaffoldModel.Product` carries the product to a pack, and `Profile.WritesProduct` says whether the pack uses it. The fixtures `builder` and `shapes` join `result`: `shapes` holds what the examples do not use. Their golden workspaces compile and pass Clippy and rustfmt, as does a workspace scaffolded from Saga. [Result.Rust](examples/Result/Result.Rust) and [Builder.Rust](examples/Builder/Builder.Rust) are complete, with the specification's checks written again in Rust. The TypeScript, PHP and Python packs do not project products yet.
+
+**[added] Built on 2026-12-17: products in TypeScript.** `TypeScriptTransformer` writes a product as the npm package `packages/<name>`, with one module per type and `src/index.ts`. The developer owns its files. An enumeration becomes a constant object and a type, because `erasableSyntaxOnly` forbids `enum`; a memberless interface becomes the union of its members; a record becomes a class with `readonly` fields; extra constructors become static functions. In the workspace the package exports its sources. `prepack` compiles it to `dist` and exports that for `rac publish`, and `postpack` exports the sources again. A product that uses another one gets its tarball from `.rac/registry` in the root `package.json`, and `.npmrc` keeps `@rac-local` names off npmjs.org. The golden workspaces compile, and Prettier 3.10.3 accepts them, which found that the catalogue did not break long failure texts as Prettier does. [Result.TypeScript](examples/Result/Result.TypeScript) and [Builder.TypeScript](examples/Builder/Builder.TypeScript) are complete. The PHP and Python packs do not project products yet.
+
+**[added] Built on 2026-12-17: products in Python.** `PythonTransformer` writes a product as the uv package `packages/<name>`, with one module per type, `__init__.py` and `py.typed`. The developer owns its files. An enumeration becomes an `Enum`; a memberless interface becomes a `type` alias of the union of its members; an interface with members becomes a `Protocol`; a record becomes a frozen `dataclass`; extra constructors become class methods. Imports and signatures follow Ruff's isort and formatter, so a new scaffold needs no reformatting. A product that uses another one names it in `[tool.uv.sources]` with the flat index `.rac/registry`, which is `explicit`, so PyPI is never asked for it. The golden workspaces pass Ruff 0.17.7 and mypy 2.5.0 `--strict`, which found that the test template separated `pytest` from the requirements package, as isort does not. [Result.Python](examples/Result/Result.Python) and [Builder.Python](examples/Builder/Builder.Python) are complete, and `scripts/Test-Example.ps1` runs the tests and linters of every example. The PHP pack does not project products yet.
+
+**[added] Built on 2026-12-18: Result and Builder are the FrenchExDev libraries, in every language.** The earlier Result and Builder were too small to show what a transformer must carry. They are now copies of FrenchExDev's Result and Builder, whole, with async work and Builder's source generator. The plan of this work was a guide, not a contract.
+
+- **C#.** [Result.CSharp](examples/Result/Result.CSharp) and [Builder.CSharp](examples/Builder/Builder.CSharp) hold the C# projects. They copy the libraries at a pinned commit, with their own tests, which the copies pass. Builder's generator is `Builder.CSharp.Generator`, an analyzer that Builder.CSharp's package carries. Both products are version 0.2.0, and Builder takes Result from `Registries/.nuget`. Their READMEs say how to copy a later version.
+- **Specifications.** Result.Rac has 37 criteria and Builder.Rac 46, one per behaviour rather than one per test. `Operation.Named` gives an operation an ID where overloads would collide. `Specification.Names` gives neutral names to what the other languages cannot tell apart: C#'s three `Result` types become `Result`, `ValidatedResult` and `TypedResult`, and DataAnnotations' `ValidationResult` becomes `ValidationError`, a type that the product declares.
+- **Model.** The reader takes every exported type of the product. `ProductModel` gained async work and cancellation, errors and the classes that derive from them, tuples, the list and map protocols, abstract classes and their protected and virtual members, modules of extension methods, constraints on type parameters, and default values. The fixture `library` holds all of them, and every pack has its golden workspace. The [README](README.md#scaffold-a-workspace-in-another-language) shows each projection.
+- **PHP.** `PhpTransformer` writes a product as the Composer package `packages/<name>`, under the namespace of the component, with PSR-4 autoloading. The developer owns its files. A record becomes a `final readonly class`, a property a method, a type parameter a PHPStan `@template`, and async work an amphp `Future`. The golden workspaces pass PHPStan 2.4.0 at `--level max` and PHP-CS-Fixer 3.95.33 with `@PER-CS`.
+- **Examples.** Result and Builder are complete in Rust, TypeScript, Python and PHP, each written by hand from the C# product. Each passes its criteria, its linters and `scripts/Test-Example.ps1`, and is published at 0.2.0, Result before Builder. Builder's generator is written again in each language: a derive macro in Rust, and a `builder-gen` command in TypeScript, Python and PHP, which the tests run before they start. `scripts/Test-Breakage.ps1` breaks each product on purpose and checks that the expected criteria catch it; every breakage of the eight examples is caught. A rerun of `rac scaffold --diff` keeps every file of every example.
+- **Saga.** Saga is complete in the same four languages, also from the C# product, and published at 0.1.0. Its tests run each check in the scopes where it applies, and they skip the four pending criteria, with the missing capability as the reason. Eight breakages of each product are caught.
+- **Not done.** The packs do not yet write the code that a test needs to run a generator, such as Composer's `post-autoload-dump` script: each example adds it by hand.
 
 **Shapes keep the work small.** With six languages, one transformer per concept and language grows quickly. Each concept is instead lowered to a few shapes, and each language implements the shapes once. A language can still override a whole concept where it has a better idiom.
 
@@ -410,7 +435,7 @@ Product bodies throw a native not-implemented error or use `todo!()`. A skeleton
 
 | Situation | Required behavior |
 | --- | --- |
-| [Builder](examples/Builder/Builder.CSharp/Builder.cs) returns `Result<Document, BuildError>` | C# reuses its project references. Other targets resolve the sibling Result workspace and add a real product dependency. If that workspace is missing, give the Result scaffold command and the expected path. Test both cases. |
+| [Builder](examples/Builder/Builder.CSharp/Builder.CSharp/Code.cs) uses Result's types | **Built for every language:** Builder takes Result as a package from the local registry of its language (§6.1). If the package is missing, say how to publish it. Test both cases. |
 | [Saga](examples/Saga/Saga.CSharp/OrderSaga.cs) uses open message interfaces | Discover concrete records by assignability. Keep `IEvent`, `ICommand` and the nullable `IMessage`. Report the assumption when the known variants become a closed union. |
 | C# needs project references | `new` uses the RaC.Sdk package. A DLL-only input cannot produce a C# workspace, so explain how to supply the `.csproj`. |
 | A type has no concept or buildable mapping (§2), or two identifiers collide (e.g. Rust `Result` vs `std::result::Result`) | Name the source symbol, the target and the mapping needed, and block the plan. A lossy but buildable convention requires an explicit diagnostic. Keep the external RaC ID when escaping keywords. |
@@ -479,7 +504,7 @@ Extract `Compare-QuietSemVer` from [Update-Packages.psm1](scripts/lib/Update-Pac
 
 ### 6.1 Publishing RaC as NuGet packages
 
-[scripts/New-LocalNuGetFeed.ps1](scripts/New-LocalNuGetFeed.ps1) already creates a local feed in `.nuget/`, which Git ignores. It packs RaC.Sdk and RaC.Graph in a container, gives each run a new version, and writes a `nuget.config` that takes `RaC.*` only from the feed. A test project outside this repository restored and used RaC.Sdk from it.
+[scripts/New-LocalNuGetFeed.ps1](scripts/New-LocalNuGetFeed.ps1) already packs RaC.Sdk and RaC.Graph into the local registry, `Registries/.nuget/feed`, which Git ignores. It packs in a container and gives each run a new version. [nuget.config](Registries/.nuget/nuget.config) takes `RaC.*` only from that feed. A test project outside this repository restored and used RaC.Sdk from it.
 
 | Package | State | Work left |
 | --- | --- | --- |
@@ -488,7 +513,23 @@ Extract `Compare-QuietSemVer` from [Update-Packages.psm1](scripts/lib/Update-Pac
 | `rac` | Not packable yet | Pack it as a .NET tool, beside the standalone executable of §8.1 |
 | RaC.Concepts, RaC.Scaffold, RaC.Scaffold.Files | Do not exist yet | Make them packable from the start |
 
-[Directory.Build.props](Directory.Build.props) sets `IsPackable` to false by default, so examples and tests are never packed. Each published project sets it to true. `rac new --target csharp` writes a `nuget.config` that points to the local feed until the packages are public. Before the first public release, check that the package names are free on nuget.org. Publishing stays a manual step.
+[Directory.Build.props](Directory.Build.props) sets `IsPackable` to false by default. Each published project sets it to true. The example products do too, but only for the local registry (see the next part): they are never published to nuget.org. `rac new --target csharp` writes a `nuget.config` that points to the local feed until the packages are public. Before the first public release, check that the package names are free on nuget.org. Publishing stays a manual step.
+
+**[added] Products as packages: one registry per language.** Decided on 2026-12-16: a product that uses another one takes it as a package from a local registry under `Registries/`. A container then needs the registry, not the neighbouring workspaces, and Result is written once per language.
+
+C# is built, and the [README](README.md#package-registries) explains it. `rac test` gives the container an empty feed, which its build fills, so the one on the host does not change.
+
+**The other languages are built too**, on 2026-12-17: `rac publish` fills the registry, and `rac test` and `rac run` copy it to `.rac/registry`. The README describes each one. They are folders rather than a service such as Nexus: every package manager reads one, nothing has to run, and a new clone needs no account. A service becomes useful when several computers share packages.
+
+| Language | Choice | Why |
+| --- | --- | --- |
+| Rust | A `directory` source with unpacked crates, in place of a registry whose address never exists | A `local-registry` needs an index, and cargo keeps its unpacked crates by version, so a crate published again would stay old |
+| TypeScript | The root names the tarball, and the packages name only the version | npm has no folder registry: a scope such as `@rac-local` takes only an HTTP address. `.npmrc` gives it one that never exists, so npm cannot take a local name from npmjs.org |
+| Python | A flat index. `rac` adds `--refresh-package` to `uv sync` | uv keeps wheels by file name, so a wheel published again stayed old |
+| PHP | `path` repositories. Packagist excludes `rac-local/*` | No archive and no cache. The templates already use them |
+| PowerShell | Module folders in `PSModulePath` | A repository of `.nupkg` files must be registered in the user's settings, with one path for all workspaces |
+
+Work left, with the products of step 4 in §8: the packs write the manifest lines of [tests/Registries](tests/Registries) when a product uses another one, with `publish` in `rac.toolchain.json`, and publish in the order of the dependencies. For npm and uv, the root lists indirect local packages too: without that, npm asked npmjs.org for them.
 
 ### 6.2 Licenses
 
@@ -551,6 +592,14 @@ Registering this spec in [RaC.Checks](tests/RaC.Checks/Program.cs) needs these c
 
    **`csharp14`**, then: C# 14, the default of the .NET 10 SDK (10.0.405 in `mcr.microsoft.com/dotnet/sdk:10.0`), on `net10.0`, with the same packages. Its profile derives `CSharp15MSTestProfile` and overrides only `Version`, so its golden files differ in `global.json`, `Directory.Build.props` and `rac.toolchain.json` alone. `csharp15` stays the default.
 3. **Self-spec and writer.** Add `RaC.Scaffold.Rac` and the ownership and rerun tests linked to its criteria.
+
+   **State on 2026-12-16: the writer and `rac scaffold` are built**, without `RaC.Scaffold.Rac`. `FileWriter.Apply` follows the ownership rules of §5 and keeps its record in `.rac-scaffold.json`. `RaC.Modeling` loads a built specification in its own load context and gives each criterion its kind, feature, toggle guards and missing capability. `rac scaffold` takes `--spec`, `--target`, `--profile`, `--out`, `--diff` and `--json`, and `rac model` shows what was read. These differ from the sections above:
+   - Workspaces go beside the specification, such as `examples/Builder/Builder.Rust`, not to `targets/`.
+   - `--target all` leaves C# out, because the specification is written against the C# product.
+   - RaC does not build the specification. It stops with the `dotnet build` command when the output is missing or older than the sources.
+   - `--pack`, `--spec-type` and the report schema are not built. The report does not list licenses (§6.2).
+
+   `scripts/Test-GoldenWorkspace.ps1 -Path` checks workspaces that `rac scaffold` wrote. `tests/RaC.Scaffold.Tests` has 194 tests.
 4. **TypeScript, end to end.** Add `RaC.Concepts` with the concepts that Result, Builder and Saga need, and the TypeScript transformers. Write the expected output for the three examples by hand and review it before any generator code. Then implement `rac new Sample` and the three scaffolds with projects, IDs, bindings, the JSON report and `rac selftest` (§8.5). Exit tests:
    - Builder works with Result present, and explains what to do when it is missing.
    - Adding, rewording and retiring a criterion leaves an edited test's hash unchanged.
@@ -678,6 +727,7 @@ A file with the same name at the repository root is optional. It holds shared de
 | `versions.<key>.digest` | `sha256:…` | The exact image. Written by the update script. |
 | `versions.<key>.build` | a Containerfile path, relative to this file | Build this image instead. Cannot be combined with `image`. |
 | `versions.<key>.setup` | a list of commands | Added as root in a cached derived image, so they run once. |
+| `publish` | a list of package names | The products that `rac publish` puts in the local registry (§6.1). Only in a workspace's own file. |
 | `pull`, `arch`, `env` | | Pull policy (`missing` by default), architecture such as `arm64`, and names of host variables to forward. Their values never appear in a file or a report. |
 
 **Order.** Each field is resolved separately. Command-line options win, then the workspace file, then the root file, then the pack's defaults. If a workspace defines `versions`, it replaces the whole inherited set. The engine has its own order (§8.3). `rac new` writes the options it was given to the new file. `--json` reports each resolved value and where it came from.
@@ -744,6 +794,7 @@ machine:           # optional
 | --- | --- |
 | `rac test [--workspace <dir>] [--target <t>]` | Restore, build, check and test one workspace, then print one line per criterion ID |
 | `rac test --target rac [--framework net11.0]` | Build this repository, run RaC.Checks and write the trace to `.rac/` |
+| `rac publish [--workspace <dir>]` | Pack the products that the workspace names in `publish`, and put them in the local registry (§6.1) |
 | `rac test --all` | Every version on every platform the workspace lists |
 | `rac doctor` | Check the engine, the Podman machine, the images and the Windows tools |
 | `rac run [--workspace <dir>] [--write <path>] -- <command>` | Run any command in the workspace's container. `--write <path>` lets it change that file or folder, for example for `prettier --write` |

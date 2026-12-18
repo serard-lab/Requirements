@@ -1,0 +1,11 @@
+[package]
+name = "rac_sample_app"
+description = "A sample product for the local registry."
+license = "MIT"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish = ["rac-local"]
+
+[dependencies]
+rac_sample_base = { version = "0.1.0", registry = "rac-local" }

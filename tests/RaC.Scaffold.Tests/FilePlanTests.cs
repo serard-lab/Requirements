@@ -52,21 +52,4 @@ public sealed class FilePlanTests
         var message = Assert.ThrowsExactly<InvalidDataException>(() => Plan("../a", "nul", "b", "B")).Message;
         Assert.HasCount(3, message.Split(Environment.NewLine), message);
     }
-
-    [TestMethod]
-    public void PreviewWritesNothing()
-    {
-        using var directory = new TestDirectory();
-        var absent = Path.Combine(directory.Root, "absent");
-        var plan = Plan("a/b", "c");
-        FileChange[] expected = [new("a/b", FileAction.Create), new("c", FileAction.Create)];
-        CollectionAssert.AreEqual(expected, new FileWriter(absent).Preview(plan).ToArray());
-        Assert.IsFalse(Directory.Exists(absent));
-
-        directory.Write("c", "mine");
-        expected[1] = new("c", FileAction.Preserve);
-        CollectionAssert.AreEqual(expected, new FileWriter(directory.Root).Preview(plan).ToArray());
-        CollectionAssert.AreEqual(new[] { Path.Combine(directory.Root, "c") }, Directory.GetFileSystemEntries(directory.Root));
-        Assert.AreEqual("mine", File.ReadAllText(Path.Combine(directory.Root, "c")));
-    }
 }

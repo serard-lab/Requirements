@@ -11,6 +11,20 @@ public class GitAttributes : CSharpTemplate
     public override IEnumerable<PlannedFile> Plan(CSharpWorkspace workspace) => [File(".gitattributes", Code.Of($"* text=auto eol=lf"))];
 }
 
+/// <summary>
+/// .gitignore: what rac and the tools write into the workspace, such as the test results in .rac and the dependencies
+/// that rac install puts where editors find them.
+/// </summary>
+public class GitIgnore : CSharpTemplate
+{
+    public override IEnumerable<PlannedFile> Plan(CSharpWorkspace workspace) => [File(".gitignore", Code.Of($"""
+        .rac/
+        bin/
+        obj/
+        artifacts/
+        """))];
+}
+
 /// <summary>global.json: the lowest SDK. A later feature band of the same major version is used when it is the one installed.</summary>
 public class GlobalJson : CSharpTemplate
 {

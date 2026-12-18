@@ -19,6 +19,12 @@ public sealed class PythonWorkspace(ScaffoldModel model, PythonVersion version)
     /// <summary>The import name of the requirements package, such as result_requirements.</summary>
     public string RequirementsModule => RequirementsDistribution.Replace('-', '_');
 
+    /// <summary>The product's distribution, or null when the model has only criteria.</summary>
+    public PythonProduct? Product { get; } = model.Product == null ? null : Distinct(new(model.Product), Naming.Kebab(model.Id));
+
+    private static PythonProduct Distinct(PythonProduct product, string name) => product.Distribution != $"{name}-requirements" ? product
+        : throw new ArgumentException($"The distribution of {product.Model.Name} would be the one of the requirements.", nameof(product));
+
     /// <summary>The Containerfile of the image that rac test builds, such as toolchains/python-3.15.Containerfile.</summary>
     public string Containerfile => $"toolchains/python-{Version.Python}.Containerfile";
 
@@ -26,9 +32,27 @@ public sealed class PythonWorkspace(ScaffoldModel model, PythonVersion version)
     public static string TestName(AcceptanceCriterion criterion) => "test_" + Naming.Kebab(criterion.LocalId).Replace('-', '_');
 }
 
+/// <summary>The distribution of a product, such as result for Result, and the module that it installs.</summary>
+public sealed class PythonProduct(ProductModel model)
+{
+    /// <summary>The name of the local registry in the root pyproject.toml.</summary>
+    public const string Registry = "rac-local";
+
+    public ProductModel Model => model;
+    public string Distribution { get; } = PythonTransformer.Distribution(model.Name);
+    public string Module => PythonTransformer.Module(Distribution);
+    public string Folder => $"packages/{Distribution}";
+
+    /// <summary>The distributions of the other products that this one uses, in the order of their names.</summary>
+    public IReadOnlyList<(string Distribution, string Version)> Dependencies { get; } = [.. model.Dependencies.Select(component => (PythonTransformer.Distribution(component),
+        model.DependencyVersions.GetValueOrDefault(component) ?? throw new ArgumentException($"{model.Name} uses {component}, whose version is unknown.", nameof(model))))];
+}
+
 /// <summary>A Python profile: one Python version and one test framework.</summary>
 public abstract class PythonProfile : Profile<PythonWorkspace>
 {
+    public override bool WritesProduct => true;
+
     public abstract override PythonVersion Version { get; }
 
     protected override PythonWorkspace Workspace(ScaffoldModel model) => new(model, Version);

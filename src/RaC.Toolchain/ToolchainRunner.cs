@@ -8,9 +8,20 @@ public sealed record RunResult(int ExitCode, bool Prepared);
 public sealed class ToolchainRunner(ContainerEngine engine, TextWriter messages)
 {
     /// <param name="writable">Files or folders of the workspace that the steps may change. The rest is read-only.</param>
-    public async Task<RunResult> RunAsync(Toolchain toolchain, string version, IReadOnlyList<Step> steps, IReadOnlyList<string> writable, CancellationToken cancel)
+    /// <param name="install">Whether the target's install steps run first, so that the steps find the workspace's dependencies.</param>
+    public async Task<RunResult> RunAsync(Toolchain toolchain, string version, IReadOnlyList<Step> steps, IReadOnlyList<string> writable, CancellationToken cancel,
+        bool install = false)
     {
         var target = Target.Get(toolchain.Target);
+        if (install) steps = [.. target.Install, .. steps];
+        if (target.Registry is { } spec)
+        {
+            var registry = PackageRegistry.Find(toolchain.Workspace, spec);
+            PackageRegistry.CopyTo(toolchain.Workspace, registry);
+            if (spec.Refresh is { } refresh && registry?.Packages is { Count: > 0 } packages)
+                steps = [.. steps.Select(step => step.Command.AsSpan().StartsWith(refresh.Command)
+                    ? step with { Command = [.. step.Command, .. packages.Select(package => package.Name).Distinct().SelectMany(name => new[] { refresh.Option, name })] } : step)];
+        }
         var mounts = WorkspaceMounts.Create(toolchain.Workspace, target.Excluded, writable);
         var image = await engine.PrepareImageAsync(toolchain, version, cancel);
         var container = $"rac-{target.Name}-{Guid.NewGuid():N}";
@@ -47,6 +58,21 @@ public sealed class ToolchainRunner(ContainerEngine engine, TextWriter messages)
         }
     }
 
+    /// <summary>
+    /// Runs the target's install steps with the folders that they fill writable on the host, such as node_modules, so that
+    /// editors find the dependencies there. Other runs do not see these folders and make their own. The links in them are
+    /// listed for <see cref="HostLinks.RestoreAsync"/>.
+    /// </summary>
+    public Task<RunResult> InstallAsync(Toolchain toolchain, string version, CancellationToken cancel)
+    {
+        var target = Target.Get(toolchain.Target);
+        var folders = target.Installed ?? [];
+        if (folders.Length == 0) throw new ArgumentException($"Target '{target.Name}' installs nothing into the workspace.");
+        foreach (var folder in folders) Directory.CreateDirectory(Path.Combine(toolchain.Workspace, folder));
+        if (File.Exists(Path.Combine(toolchain.Workspace, HostLinks.List))) File.Delete(Path.Combine(toolchain.Workspace, HostLinks.List));
+        return RunAsync(toolchain, version, [HostLinks.ListStep(folders)], folders, cancel, install: true);
+    }
+
     private string[] CreateArguments(Toolchain toolchain, Target target, string container, string image, IEnumerable<Mount> mounts)
     {
         List<string> arguments = ["create", "--name", container, "--label", ContainerEngine.Label, "--pull", "never", "--stop-timeout", "0",
@@ -55,6 +81,9 @@ public sealed class ToolchainRunner(ContainerEngine engine, TextWriter messages)
         if (toolchain.Arch.Value is { } arch) arguments.AddRange(["--platform", "linux/" + arch]);
         foreach (var mount in mounts) arguments.AddRange(["--mount", mount.Argument]);
         foreach (var cache in target.Caches) arguments.AddRange(["--volume", $"{cache.Volume}:{cache.Path}", "--env", $"{cache.Variable}={cache.Path}"]);
+        // A volume without a name is empty, and goes away with the container. It needs the folder to exist in the sources.
+        foreach (var folder in target.Scratch ?? [])
+            if (Directory.Exists(Path.Combine(toolchain.Workspace, folder))) arguments.AddRange(["--volume", $"{WorkspaceMounts.Folder}/{folder}"]);
         foreach (var variable in target.Variables ?? []) arguments.AddRange(["--env", variable]);
         foreach (var name in toolchain.Env.Value)
             if (Environment.GetEnvironmentVariable(name) == null) messages.WriteLine($"Warning: {name} is not set on this computer ({toolchain.Env.Source}).");

@@ -7,7 +7,7 @@ namespace RaC.Templates.Rust.Rust1100.Nextest.Templates;
 
 /// <summary>
 /// The acceptance crate's Cargo.toml: one test binary, tests/acceptance/main.rs, so that the criteria do not each link
-/// their own. The requirements crate is a dev-dependency: only the tests use it.
+/// their own. The product and the requirements crate are dev-dependencies: only the tests use them.
 /// </summary>
 public class AcceptanceManifest : RustTemplate
 {
@@ -19,12 +19,16 @@ public class AcceptanceManifest : RustTemplate
         autotests = false
 
         [dev-dependencies]
-        {{Toml.Key(workspace.RequirementsCrate)}} = { path = {{Toml.String("../" + workspace.RequirementsCrate)}} }
+        {{Code.Join(Code.Of($"\n"), Crates(workspace).Select(crate => Code.Of($$"""{{Toml.Key(crate)}} = { path = {{Toml.String("../" + crate)}} }""")))}}
 
         [[test]]
         name = "acceptance"
         path = "tests/acceptance/main.rs"
         """);
+
+    /// <summary>The crates of this workspace that the tests use.</summary>
+    protected static IEnumerable<string> Crates(RustWorkspace workspace) =>
+        workspace.Product == null ? [workspace.RequirementsCrate] : [workspace.Product.Crate, workspace.RequirementsCrate];
 }
 
 /// <summary>The acceptance crate's lib.rs. Cargo needs a library or a binary in each crate.</summary>

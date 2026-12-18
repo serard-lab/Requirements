@@ -21,6 +21,50 @@ public sealed class RunnerTests
         return (await new ToolchainRunner(engine, messages).RunAsync(toolchain, toolchain.Default.Value, steps ?? OneCheck, [], cancel), messages.ToString());
     }
 
+    [TestMethod]
+    public async Task TheDependenciesAreInstalledFirstWhenAsked()
+    {
+        using var workspace = new TestWorkspace();
+        var toolchain = Php(workspace);
+        string[] Commands(FakeEngine fake) => [.. fake.Calls.Where(call => call.Contains(" exec --workdir /work ")).Select(call => call[(call.IndexOf(" rac-php-", StringComparison.Ordinal) + 1)..].Split(' ', 2)[1])];
+
+        var installing = new FakeEngine();
+        await new ToolchainRunner(await ContainerEngine.ConnectAsync(installing, Podman, default), TextWriter.Null)
+            .RunAsync(toolchain, toolchain.Default.Value, OneCheck, [], default, install: true);
+        CollectionAssert.AreEqual(new[] { "composer install --no-interaction --no-progress", "phpunit" }, Commands(installing));
+
+        var plain = new FakeEngine();
+        await new ToolchainRunner(await ContainerEngine.ConnectAsync(plain, Podman, default), TextWriter.Null)
+            .RunAsync(toolchain, toolchain.Default.Value, OneCheck, [], default);
+        CollectionAssert.AreEqual(new[] { "phpunit" }, Commands(plain));
+    }
+
+    [TestMethod]
+    public async Task InstallingWritesTheDependencyFolderToTheHost()
+    {
+        using var workspace = new TestWorkspace();
+        var toolchain = Php(workspace);
+        var fake = new FakeEngine();
+        var run = await new ToolchainRunner(await ContainerEngine.ConnectAsync(fake, Podman, default), TextWriter.Null).InstallAsync(toolchain, toolchain.Default.Value, default);
+        Assert.AreEqual(new(0, true), run);
+        Assert.IsTrue(Directory.Exists(Path.Combine(workspace.Root, "vendor")), "An engine cannot mount a folder that does not exist.");
+        StringAssert.Contains(fake.Calls.Single(call => call.StartsWith("podman create ")), $"--mount type=bind,source={Path.Combine(workspace.Root, "vendor")},target=/work/vendor ");
+        Assert.AreEqual(1, fake.Calls.Count(call => call.EndsWith(" composer install --no-interaction --no-progress", StringComparison.Ordinal)));
+        Assert.IsTrue(fake.Calls.Any(call => call.Contains("find 'vendor' -type l", StringComparison.Ordinal)), "The links are listed for the host.");
+    }
+
+    [TestMethod]
+    public async Task AFailedInstallStopsTheRunBeforeTheChecks()
+    {
+        using var workspace = new TestWorkspace();
+        var toolchain = Php(workspace);
+        var fake = new FakeEngine((_, arguments) => arguments.Contains("install") ? new(2, "", "") : null);
+        var run = await new ToolchainRunner(await ContainerEngine.ConnectAsync(fake, Podman, default), TextWriter.Null)
+            .RunAsync(toolchain, toolchain.Default.Value, OneCheck, [], default, install: true);
+        Assert.AreEqual(new(2, false), run);
+        Assert.IsFalse(fake.Calls.Any(call => call.EndsWith(" phpunit", StringComparison.Ordinal)));
+    }
+
     private static void AssertRemoved(FakeEngine fake) =>
         StringAssert.StartsWith(fake.Calls[^1], "podman rm --force --volumes rac-php-", "The container must be removed last.");
 
@@ -38,6 +82,25 @@ public sealed class RunnerTests
         StringAssert.Contains(create, Bind(".rac") + " ");
         Assert.AreEqual(5, create.Split("--mount ").Length - 1, "Neither .git nor the host's dependencies are visible.");
         AssertRemoved(fake);
+    }
+
+    [TestMethod]
+    public async Task AFolderThatTheBuildWritesToIsReplacedByAnEmptyOne()
+    {
+        using var workspace = new TestWorkspace();
+        workspace.Write("rac.toolchain.json", """{ "target": "rac", "versions": { "custom": { "image": "example.org/sdk:1" } } }""");
+        var toolchain = Toolchain.Resolve(workspace.Root, null, null, new());
+        const string volume = "--volume /work/Registries/.nuget/feed ";
+
+        FakeEngine Sdk() => new((_, arguments) => arguments.Contains("--list-runtimes") ? new(0, "Microsoft.NETCore.App 10.0.1", "") : null);
+        var fake = Sdk();
+        await Run(fake, toolchain);
+        Assert.IsFalse(fake.Calls.Any(call => call.Contains(volume)), "An engine cannot create the folder in read-only sources.");
+
+        workspace.Write("Registries/.nuget/feed/Result.CSharp.0.1.0.nupkg", "");
+        fake = Sdk();
+        await Run(fake, toolchain);
+        StringAssert.Contains(fake.Calls.Single(call => call.StartsWith("podman create ")), volume);
     }
 
     [TestMethod]

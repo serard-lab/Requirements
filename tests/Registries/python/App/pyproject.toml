@@ -1,0 +1,20 @@
+[tool.uv.workspace]
+members = ["packages/*"]
+
+[tool.uv.sources]
+rac-sample-app = { workspace = true }
+rac-sample-base = { index = "rac-local" }
+
+# rac copies the local registry here before each run. explicit keeps it for the packages that name it above.
+[[tool.uv.index]]
+name = "rac-local"
+url = ".rac/registry"
+format = "flat"
+explicit = true
+
+[dependency-groups]
+dev = ["pytest==9.2.0", "rac-sample-app"]
+
+[tool.pytest]
+testpaths = ["tests"]
+addopts = ["--import-mode=importlib", "--junitxml=.rac/test-results/python/junit.xml"]

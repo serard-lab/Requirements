@@ -1,0 +1,21 @@
+{
+  "private": true,
+  "type": "module",
+  "workspaces": [
+    "packages/*"
+  ],
+  "engines": {
+    "node": ">=26"
+  },
+  "scripts": {
+    "check": "tsc",
+    "test": "vitest run"
+  },
+  "dependencies": {
+    "@rac-local/result": "file:.rac/registry/rac-local-result-0.2.0.tgz"
+  },
+  "devDependencies": {
+    "typescript": "7.0.2",
+    "vitest": "5.1.2"
+  }
+}

@@ -1,0 +1,15 @@
+{
+  "target": "powershell",
+  "default": "7.7",
+  "versions": {
+    "7.6": {
+      "build": "../Base/toolchains/powershell-7.6.Containerfile"
+    },
+    "7.7": {
+      "build": "../Base/toolchains/powershell-7.7.Containerfile"
+    }
+  },
+  "publish": [
+    "RacSampleApp"
+  ]
+}

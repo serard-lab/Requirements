@@ -1,0 +1,21 @@
+{
+  "component": "SAGA",
+  "profile": "typescript/ts7/vitest",
+  "generator": "1.3.0",
+  "generated": {
+    "packages/saga-requirements/src/ids.g.ts": "sha256:161e4625b1b3fd427b34440969ae33dc617dc09e2e32f4818f4e56999efbbdf9"
+  },
+  "sources": {
+    "packages/saga-tests/tests/ac-comp-001.test.ts": "SAGA:AC-COMP-001",
+    "packages/saga-tests/tests/ac-comp-002.test.ts": "SAGA:AC-COMP-002",
+    "packages/saga-tests/tests/ac-comp-003.test.ts": "SAGA:AC-COMP-003",
+    "packages/saga-tests/tests/ac-comp-004.test.ts": "SAGA:AC-COMP-004",
+    "packages/saga-tests/tests/ac-comp-005.test.ts": "SAGA:AC-COMP-005",
+    "packages/saga-tests/tests/ac-comp-006.test.ts": "SAGA:AC-COMP-006",
+    "packages/saga-tests/tests/ac-res-001.test.ts": "SAGA:AC-RES-001",
+    "packages/saga-tests/tests/ac-res-002.test.ts": "SAGA:AC-RES-002",
+    "packages/saga-tests/tests/ac-res-003.test.ts": "SAGA:AC-RES-003",
+    "packages/saga-tests/tests/ac-retry-001.test.ts": "SAGA:AC-RETRY-001",
+    "packages/saga-tests/tests/ac-retry-002.test.ts": "SAGA:AC-RETRY-002"
+  }
+}

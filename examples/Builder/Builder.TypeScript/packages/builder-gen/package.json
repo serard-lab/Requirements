@@ -1,0 +1,23 @@
+{
+  "name": "@rac-local/builder-gen",
+  "version": "0.2.0",
+  "description": "Writes the builders of the classes that a @builder JSDoc tag marks, for @rac-local/builder.",
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "files": [
+    "dist"
+  ],
+  "scripts": {
+    "prepack": "tsc --project tsconfig.build.json && npm pkg set \"exports[.]=./dist/index.js\" \"bin[builder-gen]=./dist/cli.js\"",
+    "postpack": "npm pkg set \"exports[.]=./src/index.ts\" && npm pkg delete bin"
+  },
+  "dependencies": {
+    "prettier": "3.10.3",
+    "typescript-api": "npm:typescript@5.9.3"
+  },
+  "devDependencies": {
+    "@types/node": "26.6.12"
+  }
+}

@@ -1,0 +1,159 @@
+[
+  {
+    "Name": "build-twice-under-the-lock",
+    "File": "packages/builder/src/builder/abstract_builder.py",
+    "Old": "        try:\n            if self.__reference.is_resolved:\n                return ValidatedResult.success(self.__reference)\n",
+    "New": "        try:\n",
+    "Expect": [
+      "BUILDER:AC-BUILD-002"
+    ]
+  },
+  {
+    "Name": "accept-any-reference",
+    "File": "packages/builder/src/builder/abstract_builder.py",
+    "Old": "        if built is self.__reference:\n            return instantiated\n        if not built.is_resolved:",
+    "New": "        return instantiated\n        if not built.is_resolved:",
+    "Expect": [
+      "BUILDER:AC-BUILD-004",
+      "BUILDER:AC-BUILD-005"
+    ]
+  },
+  {
+    "Name": "ignore-cancellation",
+    "File": "packages/builder/src/builder/abstract_builder.py",
+    "Old": "        if cancellation_token.is_set():\n            raise asyncio.CancelledError(\"The build was cancelled.\")\n",
+    "New": "",
+    "Expect": [
+      "BUILDER:AC-BUILD-007"
+    ]
+  },
+  {
+    "Name": "skip-validation",
+    "File": "packages/builder/src/builder/abstract_builder.py",
+    "Old": "            if AbstractBuilder._has_validation_errors(validation_result):\n                return ValidatedResult.failure(",
+    "New": "            if validation_result is None:\n                return ValidatedResult.failure(",
+    "Expect": [
+      "BUILDER:AC-VALID-001",
+      "BUILDER:AC-VALID-002",
+      "BUILDER:AC-GEN-004"
+    ]
+  },
+  {
+    "Name": "skip-typed-validation",
+    "File": "packages/builder/src/builder/abstract_result_builder.py",
+    "Old": "        if AbstractBuilder._has_validation_errors(validation_result):\n            return TypedResult.failure(",
+    "New": "        if validation_result is None:\n            return TypedResult.failure(",
+    "Expect": [
+      "BUILDER:AC-TYPED-001",
+      "BUILDER:AC-GEN-009"
+    ]
+  },
+  {
+    "Name": "forget-visited-builders",
+    "File": "packages/builder/src/builder/visited_objects.py",
+    "Old": "        if id(obj) in self._visited:\n            return True\n",
+    "New": "",
+    "Expect": [
+      "BUILDER:AC-GRAPH-001",
+      "BUILDER:AC-DICT-003",
+      "BUILDER:AC-LISTBUILDER-002"
+    ]
+  },
+  {
+    "Name": "resolve-again",
+    "File": "packages/builder/src/builder/reference.py",
+    "Old": "            if self._is_resolved:\n                raise RuntimeError(\"Reference already resolved.\")\n",
+    "New": "",
+    "Expect": [
+      "BUILDER:AC-REF-002",
+      "BUILDER:AC-REF-003",
+      "BUILDER:AC-REF-004"
+    ]
+  },
+  {
+    "Name": "name-members-without-their-type",
+    "File": "packages/builder/src/builder/member_name.py",
+    "Old": "        return f\"{self.declaring_type.__name__}.{self.name}\"",
+    "New": "        return self.name",
+    "Expect": [
+      "BUILDER:AC-VALID-001",
+      "BUILDER:AC-ERRORS-002",
+      "BUILDER:AC-GEN-004"
+    ]
+  },
+  {
+    "Name": "join-messages-with-commas",
+    "File": "packages/builder/src/builder/validation_result.py",
+    "Old": "\"; \".join(messages)",
+    "New": "\", \".join(messages)",
+    "Expect": [
+      "BUILDER:AC-VALID-001",
+      "BUILDER:AC-ERRORS-002",
+      "BUILDER:AC-TYPED-001"
+    ]
+  },
+  {
+    "Name": "all-skips-unresolved",
+    "File": "packages/builder/src/builder/reference_list.py",
+    "Old": "reference.is_resolved and value(reference.resolved())",
+    "New": "not reference.is_resolved or value(reference.resolved())",
+    "Expect": [
+      "BUILDER:AC-REFLIST-002"
+    ]
+  },
+  {
+    "Name": "keep-the-builder-of-a-replaced-entry",
+    "File": "packages/builder/src/builder/nested_dictionary_builder.py",
+    "Old": "        \"\"\"BUILDER:OP-NESTED-DICTIONARY-WITH\"\"\"\n        self._entries.pop(key, None)",
+    "New": "        \"\"\"BUILDER:OP-NESTED-DICTIONARY-WITH\"\"\"\n        if key in self._entries:\n            return self\n        self._entries.pop(key, None)",
+    "Expect": [
+      "BUILDER:AC-DICT-002"
+    ]
+  },
+  {
+    "Name": "drop-given-items",
+    "File": "packages/builder/src/builder/list_builder.py",
+    "Old": "        items = list(self._values)",
+    "New": "        items: list[T] = []",
+    "Expect": [
+      "BUILDER:AC-LISTBUILDER-001",
+      "BUILDER:AC-GEN-003"
+    ]
+  },
+  {
+    "Name": "generator-skips-item-validation",
+    "File": "packages/builder-gen/src/builder_gen/write.py",
+    "Old": "        if field.shape.kind == \"list\":\n            lines += [\n                f\"for index, item in enumerate",
+    "New": "        if field.shape.kind == \"list\" and False:\n            lines += [\n                f\"for index, item in enumerate",
+    "Expect": [
+      "BUILDER:AC-GEN-005"
+    ],
+    "Prepare": [
+      "--write",
+      "tests",
+      "--",
+      "uv",
+      "run",
+      "builder-gen",
+      "tests/targets.py"
+    ]
+  },
+  {
+    "Name": "generator-skips-nested-builds",
+    "File": "packages/builder-gen/src/builder_gen/write.py",
+    "Old": "f\"if self._{field.name}_builder is not None:\",",
+    "New": "f\"if self._{field.name}_builder is not None and visited_objects is None:\",",
+    "Expect": [
+      "BUILDER:AC-GEN-003"
+    ],
+    "Prepare": [
+      "--write",
+      "tests",
+      "--",
+      "uv",
+      "run",
+      "builder-gen",
+      "tests/targets.py"
+    ]
+  }
+]

@@ -1,0 +1,13 @@
+{
+  "target": "typescript",
+  "default": "26",
+  "versions": {
+    "26": {
+      "build": "toolchains/typescript-26.Containerfile"
+    }
+  },
+  "publish": [
+    "@rac-local/builder",
+    "@rac-local/builder-gen"
+  ]
+}

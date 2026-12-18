@@ -1,0 +1,9 @@
+[project]
+name = "result"
+version = "0.1.0"
+description = "A value or an error, with a map that transforms the value."
+requires-python = ">=3.15"
+
+[build-system]
+requires = ["uv_build>=0.13.16,<0.14"]
+build-backend = "uv_build"

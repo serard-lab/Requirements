@@ -1,0 +1,10 @@
+{
+  "name": "@rac-local/library-tests",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "dependencies": {
+    "@rac-local/library": "0.1.0",
+    "@rac-local/library-requirements": "0.0.0"
+  }
+}

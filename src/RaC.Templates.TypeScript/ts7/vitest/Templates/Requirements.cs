@@ -46,7 +46,11 @@ public class Catalogue : TypeScriptTemplate
         export const {{Identifier(criterion.LocalId)}}: Criterion<{{Literal(model.QualifiedId(criterion))}}> = {
           id: {{Literal(model.QualifiedId(criterion))}},
           localId: {{Literal(criterion.LocalId)}},
-          failure: {{Literal(model.Failure(criterion))}},
+          {{Property("failure", Literal(model.Failure(criterion)))}}
         };
         """);
+
+    /// <summary>A property of an entry. Prettier puts a text that does not fit on the line of its name on the next line.</summary>
+    protected static Code Property(string name, Code value) =>
+        $"  {name}: {value.Text},".Length <= TypeScriptLanguage.Width ? Code.Of($"{Identifier(name)}: {value},") : Code.Of($"{Identifier(name)}:\n    {value},");
 }

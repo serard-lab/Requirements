@@ -1,0 +1,83 @@
+[
+  {
+    "Name": "never-recover",
+    "File": "packages/result/src/result/validated_result.py",
+    "Old": "        return not self.is_success and len(self.validation_results) > 0",
+    "New": "        return False",
+    "Expect": [
+      "RESULT:AC-RECOVER-001"
+    ]
+  },
+  {
+    "Name": "never-tap",
+    "File": "packages/result/src/result/validated_result.py",
+    "Old": "        \"\"\"RESULT:OP-TAP\"\"\"\n        if self.is_success:",
+    "New": "        \"\"\"RESULT:OP-TAP\"\"\"\n        if False:",
+    "Expect": [
+      "RESULT:AC-TAP-001"
+    ]
+  },
+  {
+    "Name": "ensure-the-opposite",
+    "File": "packages/result/src/result/validated_result.py",
+    "Old": "        if predicate(value):\n            return self",
+    "New": "        if not predicate(value):\n            return self",
+    "Expect": [
+      "RESULT:AC-ENSURE-001"
+    ]
+  },
+  {
+    "Name": "always-fall-back",
+    "File": "packages/result/src/result/validated_result.py",
+    "Old": "        \"\"\"RESULT:OP-VALUE-OR-DEFAULT\"\"\"\n        return cast(TResult, self.value) if self.is_success else fallback",
+    "New": "        \"\"\"RESULT:OP-VALUE-OR-DEFAULT\"\"\"\n        return fallback",
+    "Expect": [
+      "RESULT:AC-VALUE-002"
+    ]
+  },
+  {
+    "Name": "combine-keeps-the-first-error",
+    "File": "packages/result/src/result/result.py",
+    "Old": "    errors = tuple(error for r in results for error in r.validation_results)",
+    "New": "    errors = next(r.validation_results for r in results if r.is_failure)",
+    "Expect": [
+      "RESULT:AC-COMBINE-002"
+    ]
+  },
+  {
+    "Name": "catch-every-error",
+    "File": "packages/result/src/result/result.py",
+    "Old": "        try:\n            return TypedResult.success(factory())\n        except error_class as error:",
+    "New": "        try:\n            return TypedResult.success(factory())\n        except Exception as error:",
+    "Expect": [
+      "RESULT:AC-TRY-003"
+    ]
+  },
+  {
+    "Name": "catch-every-error-async",
+    "File": "packages/result/src/result/result.py",
+    "Old": "        try:\n            return TypedResult.success(await factory())\n        except error_class as error:",
+    "New": "        try:\n            return TypedResult.success(await factory())\n        except Exception as error:",
+    "Expect": [
+      "RESULT:AC-TRY-004"
+    ]
+  },
+  {
+    "Name": "catch-no-error",
+    "File": "packages/result/src/result/result.py",
+    "Old": "        try:\n            return TypedResult.success(factory())\n        except error_class as error:",
+    "New": "        try:\n            return TypedResult.success(factory())\n        except () as error:",
+    "Expect": [
+      "RESULT:AC-TRY-002"
+    ]
+  },
+  {
+    "Name": "catch-no-error-async",
+    "File": "packages/result/src/result/result.py",
+    "Old": "        try:\n            return TypedResult.success(await factory())\n        except error_class as error:",
+    "New": "        try:\n            return TypedResult.success(await factory())\n        except () as error:",
+    "Expect": [
+      "RESULT:AC-TRY-004"
+    ]
+  }
+]

@@ -21,12 +21,12 @@ public sealed record CSharpVersion(string Name, string Generator, string Output,
 /// </summary>
 public sealed class CSharpPack : TemplatePack
 {
-    public static CSharpVersion CSharp14 { get; } = new("csharp14", "1.1.0", "sha256:068b93ac2dfb1393351c094d7626bda3b17e6c440fc26eb645849b5d1f6850c9",
+    public static CSharpVersion CSharp14 { get; } = new("csharp14", "1.2.0", "sha256:6824755d32ce8bf5a8ee2b97be5a2e0d25f23346675da9641d93a35cfdd88edf",
         LangVersion: "14", Framework: "net10.0", Sdk: "10.0.100",
         new("mcr.microsoft.com/dotnet/sdk:10.0", "sha256:8e275ae10c1e25bad09a33afd15ae38a96fb8c7b7183b3a158a35d58e4dd46da"),
         MSTest: "4.5.3", TestSdk: "18.13.0");
 
-    public static CSharpVersion CSharp15 { get; } = new("csharp15", "1.1.0", "sha256:2d995dc0e544078eee071d489dff3110c7ec754dda484739a08a367f529de5fa",
+    public static CSharpVersion CSharp15 { get; } = new("csharp15", "1.2.0", "sha256:e96bba03a04541978c551eb3c734e8bf0b14973ff8f584fcaf5c79b83d11ba08",
         LangVersion: "15", Framework: "net11.0", Sdk: "11.0.100",
         new("mcr.microsoft.com/dotnet/sdk:11.0", "sha256:2a660309f71c98a08ed4f643fa97af262918c1ceb692121c05b08ad9b5e36e01"),
         MSTest: "4.5.3", TestSdk: "18.13.0");
@@ -51,6 +51,7 @@ public sealed class CSharpPack : TemplatePack
     }
 
     public override string Name => "csharp";
+    public override string Folder => "CSharp";
     public override IReadOnlyList<Profile> Profiles => profiles;
     public override string DefaultVersion => CSharp15.Name;
 }

@@ -1,0 +1,14 @@
+{
+  "name": "rac-local/sample-base",
+  "version": "0.1.0",
+  "type": "library",
+  "license": "MIT",
+  "require": {
+    "php": ">=8.5"
+  },
+  "autoload": {
+    "psr-4": {
+      "Rac\\Sample\\Base\\": "src/"
+    }
+  }
+}

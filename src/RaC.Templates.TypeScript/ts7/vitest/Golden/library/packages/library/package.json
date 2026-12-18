@@ -1,0 +1,15 @@
+{
+  "name": "@rac-local/library",
+  "version": "0.1.0",
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "files": [
+    "dist"
+  ],
+  "scripts": {
+    "prepack": "tsc --project tsconfig.build.json && npm pkg set \"exports[.]=./dist/index.js\"",
+    "postpack": "npm pkg set \"exports[.]=./src/index.ts\""
+  }
+}

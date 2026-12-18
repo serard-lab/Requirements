@@ -1,0 +1,8 @@
+[package]
+name = "rac_sample_base"
+description = "A sample product for the local registry."
+license = "MIT"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish = ["rac-local"]

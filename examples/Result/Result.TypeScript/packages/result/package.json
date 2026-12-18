@@ -1,0 +1,16 @@
+{
+  "name": "@rac-local/result",
+  "version": "0.2.0",
+  "description": "Immutable results that replace exceptions and null with explicit, composable success and failure values.",
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "files": [
+    "dist"
+  ],
+  "scripts": {
+    "prepack": "tsc --project tsconfig.build.json && npm pkg set \"exports[.]=./dist/index.js\"",
+    "postpack": "npm pkg set \"exports[.]=./src/index.ts\""
+  }
+}

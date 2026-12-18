@@ -5,5 +5,8 @@
     "8.5": {
       "build": "toolchains/php-8.5.Containerfile"
     }
-  }
+  },
+  "publish": [
+    "rac-local/result"
+  ]
 }

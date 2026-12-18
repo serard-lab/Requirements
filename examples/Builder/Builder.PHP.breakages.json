@@ -1,0 +1,155 @@
+[
+  {
+    "Name": "build-twice-under-the-lock",
+    "File": "packages/builder/src/AbstractBuilder.php",
+    "Old": "            try {\n                // @phpstan-ignore if.alwaysFalse (the build before this one may have resolved it while this one waited)\n                if ($this->reference->isResolved()) {\n                    return ValidatedResult::success($this->reference);\n                }\n",
+    "New": "            try {\n",
+    "Expect": [
+      "BUILDER:AC-BUILD-002"
+    ]
+  },
+  {
+    "Name": "accept-any-reference",
+    "File": "packages/builder/src/AbstractBuilder.php",
+    "Old": "        if ($built === $this->reference) {\n            return $instantiated;\n        }\n        if (!$built->isResolved()) {",
+    "New": "        return $instantiated;\n        if (!$built->isResolved()) {",
+    "Expect": [
+      "BUILDER:AC-BUILD-004",
+      "BUILDER:AC-BUILD-005"
+    ]
+  },
+  {
+    "Name": "ignore-cancellation",
+    "File": "packages/builder/src/AbstractBuilder.php",
+    "Old": "        $cancellationToken?->throwIfRequested();\n",
+    "New": "",
+    "Expect": [
+      "BUILDER:AC-BUILD-007"
+    ]
+  },
+  {
+    "Name": "skip-validation",
+    "File": "packages/builder/src/AbstractBuilder.php",
+    "Old": "                if (self::hasValidationErrors($validationResult)) {\n                    return ValidatedResult::failure(",
+    "New": "                if (false) {\n                    return ValidatedResult::failure(",
+    "Expect": [
+      "BUILDER:AC-VALID-001",
+      "BUILDER:AC-VALID-002",
+      "BUILDER:AC-GEN-004"
+    ]
+  },
+  {
+    "Name": "skip-typed-validation",
+    "File": "packages/builder/src/AbstractResultBuilder.php",
+    "Old": "            if (self::hasValidationErrors($validationResult)) {\n                return TypedResult::failure(",
+    "New": "            if (false) {\n                return TypedResult::failure(",
+    "Expect": [
+      "BUILDER:AC-TYPED-001",
+      "BUILDER:AC-GEN-009"
+    ]
+  },
+  {
+    "Name": "forget-visited-builders",
+    "File": "packages/builder/src/VisitedObjects.php",
+    "Old": "            if ($this->objects->offsetExists($obj)) {\n                return true;\n            }\n",
+    "New": "",
+    "Expect": [
+      "BUILDER:AC-GRAPH-001",
+      "BUILDER:AC-DICT-003",
+      "BUILDER:AC-LISTBUILDER-002"
+    ]
+  },
+  {
+    "Name": "resolve-again",
+    "File": "packages/builder/src/Reference.php",
+    "Old": "        if ($this->isResolved) {\n            throw new \\LogicException('Reference already resolved.');\n        }\n",
+    "New": "",
+    "Expect": [
+      "BUILDER:AC-REF-002",
+      "BUILDER:AC-REF-003",
+      "BUILDER:AC-REF-004"
+    ]
+  },
+  {
+    "Name": "name-members-without-their-type",
+    "File": "packages/builder/src/MemberName.php",
+    "Old": "        return \"{$class}.{$this->name}\";",
+    "New": "        return $this->name;",
+    "Expect": [
+      "BUILDER:AC-VALID-001",
+      "BUILDER:AC-ERRORS-002",
+      "BUILDER:AC-GEN-004"
+    ]
+  },
+  {
+    "Name": "join-messages-with-commas",
+    "File": "packages/builder/src/ValidationResult.php",
+    "Old": "implode('; ', $messages)",
+    "New": "implode(', ', $messages)",
+    "Expect": [
+      "BUILDER:AC-VALID-001",
+      "BUILDER:AC-ERRORS-002",
+      "BUILDER:AC-TYPED-001"
+    ]
+  },
+  {
+    "Name": "all-skips-unresolved",
+    "File": "packages/builder/src/ReferenceList.php",
+    "Old": "$reference->isResolved() && $value($reference->resolved())",
+    "New": "!$reference->isResolved() || $value($reference->resolved())",
+    "Expect": [
+      "BUILDER:AC-REFLIST-002"
+    ]
+  },
+  {
+    "Name": "keep-the-builder-of-a-replaced-entry",
+    "File": "packages/builder/src/NestedDictionaryBuilder.php",
+    "Old": "    public function with(mixed $key, mixed $value): static\n    {\n        unset($this->entries[$key]);",
+    "New": "    public function with(mixed $key, mixed $value): static\n    {\n        if (isset($this->entries[$key])) {\n            return $this;\n        }\n        unset($this->entries[$key]);",
+    "Expect": [
+      "BUILDER:AC-DICT-002"
+    ]
+  },
+  {
+    "Name": "drop-given-items",
+    "File": "packages/builder/src/ListBuilder.php",
+    "Old": "            $items = $this->values;",
+    "New": "            $items = [];",
+    "Expect": [
+      "BUILDER:AC-LISTBUILDER-001",
+      "BUILDER:AC-GEN-003"
+    ]
+  },
+  {
+    "Name": "generator-skips-item-validation",
+    "File": "packages/builder-gen/src/Writer.php",
+    "Old": "            if ($field->shape->kind === 'list') {\n                $body = [\n                    ...$body,\n                    \"foreach (\\$this->{$field->name} ?? [] as",
+    "New": "            if ($field->shape->kind === 'list' && false) {\n                $body = [\n                    ...$body,\n                    \"foreach (\\$this->{$field->name} ?? [] as",
+    "Expect": [
+      "BUILDER:AC-GEN-005"
+    ],
+    "Prepare": [
+      "--write",
+      "tests",
+      "--",
+      "vendor/bin/builder-gen",
+      "tests/Targets"
+    ]
+  },
+  {
+    "Name": "generator-skips-nested-builds",
+    "File": "packages/builder-gen/src/Writer.php",
+    "Old": "\"    if (\\$this->{$field->name}Builder !== null) {\",",
+    "New": "\"    if (\\$this->{$field->name}Builder !== null && \\$visitedObjects === null) {\",",
+    "Expect": [
+      "BUILDER:AC-GEN-003"
+    ],
+    "Prepare": [
+      "--write",
+      "tests",
+      "--",
+      "vendor/bin/builder-gen",
+      "tests/Targets"
+    ]
+  }
+]

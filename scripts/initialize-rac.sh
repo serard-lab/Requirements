@@ -35,7 +35,8 @@ esac
 
 # The container sees the sources read-only. It can write only to the folder that receives rac.
 mkdir -p "$root/.rac/bin"
-set -- --mount "type=bind,source=$root/.rac/bin,target=/out" --mount "type=bind,source=$root/src,target=/work/src,readonly"
+set -- --mount "type=bind,source=$root/.rac/bin,target=/out" --mount "type=bind,source=$root/src,target=/work/src,readonly" \
+    --mount "type=bind,source=$root/Registries,target=/work/Registries,readonly"
 for file in "$root"/Directory.*; do
     set -- "$@" --mount "type=bind,source=$file,target=/work/${file##*/},readonly"
 done

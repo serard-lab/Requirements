@@ -1,0 +1,23 @@
+{
+  "component": "SAGA",
+  "profile": "rust/rust1100/nextest",
+  "generator": "1.2.0",
+  "generated": {
+    "crates/saga_acceptance/tests/acceptance/main.rs": "sha256:ff385873a11c3f16e732502df43625e31d553a1f3f1f367b08d1af2ffed883fd",
+    "crates/saga_requirements/src/ids.rs": "sha256:b7ae427b0237e8ab703ebd603a603bf84ffafd42d25c7d4a799d588405d192d0",
+    "rac.test-index.g.json": "sha256:e51937f29d30c4cf9b141d0b15c4dc0b8b6dd7a5c5875d272a5919287723eb9f"
+  },
+  "sources": {
+    "crates/saga_acceptance/tests/acceptance/ac_comp_001.rs": "SAGA:AC-COMP-001",
+    "crates/saga_acceptance/tests/acceptance/ac_comp_002.rs": "SAGA:AC-COMP-002",
+    "crates/saga_acceptance/tests/acceptance/ac_comp_003.rs": "SAGA:AC-COMP-003",
+    "crates/saga_acceptance/tests/acceptance/ac_comp_004.rs": "SAGA:AC-COMP-004",
+    "crates/saga_acceptance/tests/acceptance/ac_comp_005.rs": "SAGA:AC-COMP-005",
+    "crates/saga_acceptance/tests/acceptance/ac_comp_006.rs": "SAGA:AC-COMP-006",
+    "crates/saga_acceptance/tests/acceptance/ac_res_001.rs": "SAGA:AC-RES-001",
+    "crates/saga_acceptance/tests/acceptance/ac_res_002.rs": "SAGA:AC-RES-002",
+    "crates/saga_acceptance/tests/acceptance/ac_res_003.rs": "SAGA:AC-RES-003",
+    "crates/saga_acceptance/tests/acceptance/ac_retry_001.rs": "SAGA:AC-RETRY-001",
+    "crates/saga_acceptance/tests/acceptance/ac_retry_002.rs": "SAGA:AC-RETRY-002"
+  }
+}

@@ -29,17 +29,33 @@ public sealed record PackageCache(string Volume, string Variable)
 public sealed record Step(bool IsCheck, params string[] Command);
 
 /// <summary>What the runner must know about a language.</summary>
+/// <param name="Install">
+/// What installs the workspace's dependencies, such as npm install. The container makes its own dependency folders, so
+/// the runner runs these before the steps of rac test and of rac run.
+/// </param>
+/// <param name="Test">The steps of rac test, after <paramref name="Install"/>.</param>
 /// <param name="Excluded">Host folders at the top of a workspace that the container must not see, because it makes its own.</param>
 /// <param name="Variables">Variables set in the container, as NAME=value.</param>
-public sealed record Target(string Name, string[] Excluded, PackageCache[] Caches, ToolProbe[] Tools,
-    Func<string?, Step[]>? Test = null, string[]? Variables = null)
+/// <param name="Scratch">Folders of the workspace that the steps write to. The container gets an empty one of its own in place of each.</param>
+/// <param name="Registry">The local registry that products of this language are published to. C# has none here: its build does that.</param>
+/// <param name="Installed">
+/// The folders that <paramref name="Install"/> fills, such as node_modules. rac install writes them to the workspace on
+/// the host, where editors read them. The other commands do not see them, as they are also <paramref name="Excluded"/>.
+/// </param>
+public sealed record Target(string Name, string[] Excluded, PackageCache[] Caches, ToolProbe[] Tools, Step[] Install,
+    Func<string?, Step[]>? Test = null, string[]? Variables = null, string[]? Scratch = null, RegistrySpec? Registry = null,
+    string[]? Installed = null)
 {
     private static readonly string[] DotNet = ["bin", "obj", "artifacts"];
     // Sources are read-only, so .NET puts bin and obj of every project in one folder of the container.
     private static readonly string[] DotNetOutput = ["UseArtifactsOutput=true", $"ArtifactsPath={WorkspaceMounts.Folder}/artifacts"];
     private static readonly string[] NodeFolders = ["node_modules", "dist", "coverage"];
+    // Sources are read-only, so a package is built in folders of the container. The script gets the product's name as $1.
+    private static Step Pack(string product, string script) => new(true, "sh", "-ec", script, "pack", product);
+    private static string Pwsh(string script) => "$ErrorActionPreference = 'Stop'; " + script;
     private static readonly PackageCache NuGet = new("rac-cache-nuget", "NUGET_PACKAGES");
     private static readonly PackageCache Npm = new("rac-cache-npm", "NPM_CONFIG_CACHE");
+    private static readonly Step NpmInstall = new(false, "npm", "install", "--no-audit", "--no-fund", "--loglevel=error");
 
     public static IReadOnlyList<Target> All { get; } =
     [
@@ -47,9 +63,10 @@ public sealed record Target(string Name, string[] Excluded, PackageCache[] Cache
             [new("dotnet", ["dotnet", "--version"], VersionOfTarget: true),
              new("dotnet", ["dotnet", "--list-runtimes"], Expected: "Microsoft.NETCore.App 10.0."),
              new("node", ["node", "--version"])],
+            [new(false, "dotnet", "restore", "RaC.slnx", "--nologo", "-v", "quiet")],
             framework =>
             [
-                new(false, "dotnet", "build", "RaC.slnx", "-c", "Release", "--nologo", "-v", "quiet"),
+                new(false, "dotnet", "build", "RaC.slnx", "-c", "Release", "--no-restore", "--nologo", "-v", "quiet"),
                 .. (framework == null ? ["net10.0", "net11.0"] : new[] { framework }).SelectMany(name => new Step[]
                 {
                     new(true, "dotnet", "test", "tests/RaC.Toolchain.Tests", "-c", "Release", "--no-build", "--nologo", "-f", name),
@@ -57,53 +74,82 @@ public sealed record Target(string Name, string[] Excluded, PackageCache[] Cache
                     new(true, "dotnet", "run", "--project", "tests/RaC.Checks", "-c", "Release", "--no-build", "-f", name)
                 })
             ],
-            DotNetOutput),
+            DotNetOutput,
+            // The build publishes products there, such as Result.CSharp, for the products that use them.
+            ["Registries/.nuget/feed"]),
         // The workspace's Directory.Build.props says where dotnet test writes its TRX report.
         new("csharp", DotNet, [NuGet], [new("dotnet", ["dotnet", "--version"], VersionOfTarget: true)],
+            [new(false, "dotnet", "restore", "--nologo", "-v", "quiet")],
             _ =>
             [
-                new(false, "dotnet", "restore", "--nologo", "-v", "quiet"),
                 new(true, "dotnet", "build", "--no-restore", "--nologo", "-v", "quiet"),
                 new(true, "dotnet", "test", "--no-build", "--nologo")
             ],
             DotNetOutput),
         new("typescript", NodeFolders, [Npm], [new("node", ["node", "--version"], VersionOfTarget: true), new("npm", ["npm", "--version"])],
+            [NpmInstall],
             _ =>
             [
-                new(false, "npm", "install", "--no-audit", "--no-fund", "--loglevel=error"),
                 new(true, "npx", "--no-install", "tsc"),
                 new(true, "npx", "--no-install", "vitest", "run")
+            ],
+            // npm links each package of the workspace in node_modules. Its prepack script compiles it, because Node loads no
+            // TypeScript from node_modules.
+            Registry: new(".npm", product =>
+            [
+                NpmInstall,
+                Pack(product, $"mkdir stage && cp -R \"node_modules/$1/.\" stage && npm pack ./stage --loglevel=error --pack-destination {PackageRegistry.Packed}")
             ]),
+            Installed: ["node_modules"]),
         // The workspace's phpunit.xml says where PHPUnit writes its JUnit report. Containers run as root, which Composer
         // otherwise warns about.
         new("php", ["vendor"], [new("rac-cache-composer", "COMPOSER_CACHE_DIR")],
             [new("php", ["php", "--version"], VersionOfTarget: true), new("composer", ["composer", "--version"])],
-            _ =>
-            [
-                new(false, "composer", "install", "--no-interaction", "--no-progress"),
-                new(true, "vendor/bin/phpunit")
-            ],
-            ["COMPOSER_ALLOW_SUPERUSER=1"]),
+            [new(false, "composer", "install", "--no-interaction", "--no-progress")],
+            _ => [new(true, "vendor/bin/phpunit")],
+            ["COMPOSER_ALLOW_SUPERUSER=1"],
+            // Composer reads packages from folders. vendor/name is in packages/name.
+            Registry: new(".composer", product => [Pack(product, $"cp -R \"packages/${{1##*/}}\" {PackageRegistry.Packed}/")]),
+            Installed: ["vendor"]),
         // The workspace's pyproject.toml says where pytest writes its JUnit report. uv uses the image's Python, copies
         // packages from its cache volume, which is another file system, and the sources are read-only, so Python writes
         // no bytecode beside them.
         new("python", [".venv"], [new("rac-cache-uv", "UV_CACHE_DIR")],
             [new("python", ["python", "--version"], VersionOfTarget: true), new("uv", ["uv", "--version"])],
-            _ =>
-            [
-                new(false, "uv", "sync"),
-                new(true, "uv", "run", "--no-sync", "pytest")
-            ],
-            ["UV_PYTHON_DOWNLOADS=never", "UV_LINK_MODE=copy", "PYTHONDONTWRITEBYTECODE=1"]),
+            [new(false, "uv", "sync")],
+            _ => [new(true, "uv", "run", "--no-sync", "pytest")],
+            ["UV_PYTHON_DOWNLOADS=never", "UV_LINK_MODE=copy", "PYTHONDONTWRITEBYTECODE=1"],
+            // uv takes a wheel for the one in its cache when the file name is the same, even after it was published again.
+            Registry: new(".pypi", product => [new(true, "uv", "build", "--package", product, "--wheel", "--out-dir", PackageRegistry.Packed)],
+                Refresh: (["uv", "sync"], "--refresh-package")),
+            Installed: [".venv"]),
         // The workspace's .config/nextest.toml says where cargo-nextest writes its JUnit report. The image holds
         // cargo-nextest; the cache volume holds the downloaded crates.
         new("rust", ["target"], [new("rac-cache-cargo", "CARGO_HOME")],
             [new("cargo", ["cargo", "--version"], VersionOfTarget: true), new("cargo-nextest", ["cargo", "nextest", "--version"])],
+            [new(false, "cargo", "fetch")],
+            _ => [new(true, "cargo", "nextest", "run", "--no-fail-fast")],
+            Registry: new(".cargo", product => [Pack(product,
+                $"cargo package --package \"$1\" --no-verify --allow-dirty --target-dir /tmp/pack && cp /tmp/pack/package/*.crate {PackageRegistry.Packed}/")])),
+        // The workspace's build.ps1 says where Pester writes its JUnit report. The image holds both modules.
+        new("powershell", [], [],
+            [new("pwsh", ["pwsh", "--version"], VersionOfTarget: true),
+             new("Pester", ["pwsh", "-NoProfile", "-Command", "(Get-Module -ListAvailable Pester).Name"], Expected: "Pester"),
+             new("PSScriptAnalyzer", ["pwsh", "-NoProfile", "-Command", "(Get-Module -ListAvailable PSScriptAnalyzer).Name"], Expected: "PSScriptAnalyzer")],
+            // PowerShell needs no install: build.ps1 finds the modules of other products in the copy of the registry.
+            [],
             _ =>
             [
-                new(false, "cargo", "fetch"),
-                new(true, "cargo", "nextest", "run", "--no-fail-fast")
-            ])
+                new(true, "pwsh", "-NoProfile", "-NonInteractive", "-File", "build.ps1", "-Task", "Analyze"),
+                new(true, "pwsh", "-NoProfile", "-NonInteractive", "-File", "build.ps1", "-Task", "Test")
+            ],
+            ["POWERSHELL_TELEMETRY_OPTOUT=1"],
+            // PowerShell finds a module in <name>/<version>. The manifest check needs the modules that this one requires.
+            Registry: new(".powershell", product => [new(true, "pwsh", "-NoProfile", "-NonInteractive", "-Command", Pwsh(
+                $"$env:PSModulePath = '{WorkspaceMounts.Folder}/{PackageRegistry.Local}:' + $env:PSModulePath; " +
+                $"$module = Test-ModuleManifest 'modules/{product}/{product}.psd1'; " +
+                $"$null = New-Item -ItemType Directory '{PackageRegistry.Packed}/{product}'; " +
+                $"Copy-Item -Recurse 'modules/{product}' \"{PackageRegistry.Packed}/{product}/$($module.Version)\""))]))
     ];
 
     public static Target Get(string name) => All.SingleOrDefault(t => t.Name == name)

@@ -1,0 +1,9 @@
+[package]
+name = "library"
+version = "0.1.0"
+edition.workspace = true
+rust-version.workspace = true
+publish = ["rac-local"]
+
+[dependencies]
+tokio-util = "0.7"

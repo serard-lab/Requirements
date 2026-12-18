@@ -1,0 +1,21 @@
+[tool.uv.workspace]
+members = ["packages/*"]
+
+[tool.uv.sources]
+saga = { workspace = true }
+saga-requirements = { workspace = true }
+
+[dependency-groups]
+dev = ["pytest==9.2.0", "saga", "saga-requirements"]
+
+[tool.pytest]
+testpaths = ["tests"]
+# The tests can import the modules of tests/, such as helpers that several of them share.
+pythonpath = ["tests"]
+addopts = ["--strict-markers", "--import-mode=importlib", "--junitxml=.rac/test-results/python/junit.xml"]
+markers = ["rac(id): the qualified ID of the acceptance criterion that the test checks"]
+# The rac_id property of each test, which tests/conftest.py records, belongs to this format.
+junit_family = "xunit1"
+
+[tool.ruff]
+target-version = "py315"

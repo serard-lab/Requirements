@@ -2,12 +2,17 @@ using System.Runtime.InteropServices;
 using System.Text.Json;
 using RaC.Toolchain;
 
-/// <summary>rac test, run, doctor and machine. None of them reads the trace.</summary>
+/// <summary>rac test, run, install, publish, doctor and machine. None of them reads the trace.</summary>
 internal static class ToolchainCommands
 {
     public const string Help = """
-        rac test [--framework <tfm>] [--all]          build and check a workspace in its container
-        rac run [--write <path>]... -- <command>      run a command there. It can change .rac and the paths given, nothing else
+        rac test [--framework <tfm>] [--all]          install the dependencies, then build and check a workspace in its container
+        rac run [--write <path>]... [--no-install] -- <command>
+                                                      install the dependencies, then run a command there. It can change .rac
+                                                      and the paths given, nothing else
+        rac install                                   install the dependencies in the container, into the workspace's
+                                                      node_modules, vendor or .venv, where editors find them
+        rac publish                                   pack the products of a workspace into the local registry, for other workspaces
         rac doctor [--json]                           show the engine, the machine, the images and where each setting comes from
         rac machine status|create|apply               compare the Podman machine with .container.yaml, create it, or change it
           options: --workspace <dir>  --target <name>  --engine podman|docker  --machine <name>
@@ -15,7 +20,7 @@ internal static class ToolchainCommands
         """;
     private const int Failed = 1, NotRun = 3;
 
-    public static bool Handles(string command) => command is "test" or "run" or "doctor" or "machine";
+    public static bool Handles(string command) => command is "test" or "run" or "install" or "publish" or "doctor" or "machine";
 
     public static async Task<int> RunAsync(string[] args)
     {
@@ -42,6 +47,8 @@ internal static class ToolchainCommands
             {
                 "test" => await TestAsync(options, Resolve, Engine, stop.Token),
                 "run" => await RunCommandAsync(options, command, Resolve, Engine, stop.Token),
+                "install" => await InstallAsync(options, Resolve, Engine, stop.Token),
+                "publish" => await PublishAsync(options, Resolve, Engine, stop.Token),
                 "doctor" => await DoctorAsync(options, Resolve, Engine, stop.Token),
                 _ => await MachineAsync(options, Engine(workspace ?? Environment.CurrentDirectory), stop.Token)
             };
@@ -71,7 +78,7 @@ internal static class ToolchainCommands
         var exitCode = 0;
         foreach (var version in all ? toolchain.Versions.Value.Keys.ToArray() : [toolchain.Default.Value])
         {
-            var run = await new ToolchainRunner(engine, Console.Out).RunAsync(toolchain, version, target.Test(framework), [], cancel);
+            var run = await new ToolchainRunner(engine, Console.Out).RunAsync(toolchain, version, target.Test(framework), [], cancel, install: true);
             var outcome = run.ExitCode == 0 ? 0 : run.Prepared ? Failed : NotRun;
             Console.WriteLine($"{target.Name} {version}: {outcome switch { 0 => "passed", Failed => "failed", _ => "could not be built" }}");
             exitCode = Math.Max(exitCode, outcome);
@@ -82,12 +89,56 @@ internal static class ToolchainCommands
     private static async Task<int> RunCommandAsync(Options options, string[] command, Func<Toolchain> resolve, Func<string, EngineSettings> engineFor, CancellationToken cancel)
     {
         var write = options.Values("--write");
+        var install = !options.Flag("--no-install");
         options.End();
         if (command.Length == 0) throw new ArgumentException("Give the command after --, for example: rac run -- dotnet --info");
         var toolchain = resolve();
         RequireLinux(toolchain);
         var engine = await ContainerEngine.ConnectAsync(new HostCommands(), engineFor(toolchain.Workspace), cancel);
-        return (await new ToolchainRunner(engine, Console.Error).RunAsync(toolchain, toolchain.Default.Value, [new(true, command)], write, cancel)).ExitCode;
+        return (await new ToolchainRunner(engine, Console.Error).RunAsync(toolchain, toolchain.Default.Value, [new(true, command)], write, cancel, install)).ExitCode;
+    }
+
+    private static async Task<int> InstallAsync(Options options, Func<Toolchain> resolve, Func<string, EngineSettings> engineFor, CancellationToken cancel)
+    {
+        options.End();
+        var toolchain = resolve();
+        var target = Target.Get(toolchain.Target);
+        if (target.Installed is not { Length: > 0 } folders)
+            throw new ArgumentException($"rac install does not support target '{target.Name}': its dependencies stay in the container's caches, and its editor tools fetch their own.");
+        RequireLinux(toolchain);
+        var engine = await ContainerEngine.ConnectAsync(new HostCommands(), engineFor(toolchain.Workspace), cancel);
+        var run = await new ToolchainRunner(engine, Console.Out).InstallAsync(toolchain, toolchain.Default.Value, cancel);
+        if (run.ExitCode != 0) return NotRun;
+        foreach (var link in await HostLinks.RestoreAsync(toolchain.Workspace, new HostCommands(), cancel))
+            Console.Error.WriteLine($"Warning: {link} is a link that this computer cannot follow, and its target is not in the workspace.");
+        Console.WriteLine($"Installed the dependencies in {string.Join(", ", folders.Select(folder => Path.Combine(toolchain.Workspace, folder)))}");
+        return 0;
+    }
+
+    private static async Task<int> PublishAsync(Options options, Func<Toolchain> resolve, Func<string, EngineSettings> engineFor, CancellationToken cancel)
+    {
+        options.End();
+        var toolchain = resolve();
+        if (Target.Get(toolchain.Target).Registry is not { } spec)
+            throw new ArgumentException($"rac publish does not support target '{toolchain.Target}'.{(toolchain.Target is "csharp" or "rac" ? " A build publishes C# products." : "")}");
+        if (toolchain.Publish.Length == 0)
+            throw new ArgumentException($"Name the products to publish in {Path.Combine(toolchain.Workspace, ToolchainFile.FileName)}, such as \"publish\": [\"result\"].");
+        var registry = PackageRegistry.Find(toolchain.Workspace, spec)
+            ?? throw new ArgumentException($"There is no {PackageRegistry.Root} folder between {toolchain.Workspace} and the root of its repository. Create one.");
+        RequireLinux(toolchain);
+        var engine = await ContainerEngine.ConnectAsync(new HostCommands(), engineFor(toolchain.Workspace), cancel);
+        foreach (var product in toolchain.Publish)
+        {
+            PackageRegistry.Recreate(toolchain.Workspace, PackageRegistry.Packed);
+            var run = await new ToolchainRunner(engine, Console.Out).RunAsync(toolchain, toolchain.Default.Value, spec.Pack(product), [], cancel);
+            if (run.ExitCode != 0)
+            {
+                Console.Error.WriteLine($"{product} was not published.");
+                return run.Prepared ? Failed : NotRun;
+            }
+            foreach (var package in registry.Add(toolchain.Workspace)) Console.WriteLine($"Published {package.Name} {package.Version} to {registry.Feed}");
+        }
+        return 0;
     }
 
     private static void RequireLinux(Toolchain toolchain)
@@ -102,6 +153,7 @@ internal static class ToolchainCommands
         options.End();
         var toolchain = resolve();
         var settings = engineFor(toolchain.Workspace);
+        var registry = Target.Get(toolchain.Target).Registry is { } kind ? PackageRegistry.Find(toolchain.Workspace, kind) : null;
         var problems = new List<string>();
         ContainerEngine? engine = null;
         try { engine = await ContainerEngine.ConnectAsync(new HostCommands(), settings, cancel); }
@@ -126,7 +178,8 @@ internal static class ToolchainCommands
             {
                 toolchain.Workspace, toolchain.Target, engine = new { settings.Engine.Value, settings.Engine.Source, engine?.Name, engine?.Version, engine?.Cpus, engine?.Memory },
                 settings.Machine, toolchain.Platforms, toolchain.Default, toolchain.Versions, toolchain.Pull, toolchain.Arch, toolchain.Env,
-                images = images.Select(i => new { i.Version, i.Image, i.State }), leftovers, problems
+                images = images.Select(i => new { i.Version, i.Image, i.State }),
+                registry = registry == null ? null : new { registry.Feed, registry.Packages }, leftovers, problems
             }, RaC.Graph.Snapshot.Json));
         else
         {
@@ -138,6 +191,7 @@ internal static class ToolchainCommands
             Line("Platforms", string.Join(", ", toolchain.Platforms.Value), toolchain.Platforms.Source);
             Line("Default", toolchain.Default.Value, toolchain.Default.Source);
             foreach (var (version, image, state) in images) Line("Version", $"{version}: {image}, {state}", toolchain.Versions.Source);
+            if (registry != null) Line("Registry", $"{registry.Feed}: {(registry.Packages.Count == 0 ? "no package" : string.Join(", ", registry.Packages.Select(package => $"{package.Name} {package.Version}")))}");
             foreach (var container in leftovers) Line("Leftover", $"container {container}. It may belong to a run in progress.");
             foreach (var problem in problems) Line("Problem", problem);
         }
@@ -206,40 +260,5 @@ internal static class ToolchainCommands
         foreach (var step in steps)
             if (await commands.ShowAsync("podman", step, cancel) != 0) throw new ToolchainException($"podman {string.Join(' ', step)} failed.");
         return 0;
-    }
-
-    /// <summary>Takes options out of the arguments. Whatever is left at the end is a mistake.</summary>
-    private sealed class Options(string[] arguments)
-    {
-        private readonly List<string> rest = [.. arguments];
-
-        public bool Flag(string name) => rest.Remove(name);
-
-        public string? Value(string name)
-        {
-            var values = Values(name);
-            return values.Count <= 1 ? values.FirstOrDefault() : throw new ArgumentException($"{name} is given more than once.");
-        }
-
-        public List<string> Values(string name)
-        {
-            var values = new List<string>();
-            for (int at; (at = rest.IndexOf(name)) >= 0; rest.RemoveRange(at, 2))
-                values.Add(at + 1 < rest.Count && !rest[at + 1].StartsWith("--", StringComparison.Ordinal) ? rest[at + 1] : throw new ArgumentException($"{name} needs a value."));
-            return values;
-        }
-
-        public string? Word()
-        {
-            if (rest.Count == 0) return null;
-            var word = rest[0];
-            rest.RemoveAt(0);
-            return word;
-        }
-
-        public void End()
-        {
-            if (rest.Count > 0) throw new ArgumentException($"Unexpected argument '{rest[0]}'. See rac --help.");
-        }
     }
 }

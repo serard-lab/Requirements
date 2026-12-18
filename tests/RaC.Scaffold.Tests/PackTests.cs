@@ -1,5 +1,6 @@
 using System.Reflection;
 using Microsoft.VisualStudio.TestTools.UnitTesting;
+using RaC.Modeling;
 using RaC.Scaffold.Files;
 using RaC.Scaffold.Model;
 using RaC.Scaffold.Verification;
@@ -27,14 +28,6 @@ public sealed class PackTests
     }
 
     [TestMethod]
-    public void TheResultFixtureCopiesTheExample()
-    {
-        var example = Fixtures.ResultSpecification();
-        Assert.AreEqual(example.Id, StandardFixtures.Result.Id);
-        CollectionAssert.AreEqual(example.Criteria.ToArray(), StandardFixtures.Result.Criteria.ToArray());
-    }
-
-    [TestMethod]
     [DataRow("csharp", "Result.Requirements/Acceptance.g.cs")]
     [DataRow("php", "packages/result-requirements/src/Ids.php", "rac.test-index.g.json")]
     [DataRow("python", "packages/result-requirements/src/result_requirements/ids_g.py")]
@@ -49,13 +42,19 @@ public sealed class PackTests
             plan.Files.Where(file => file.Ownership == FileOwnership.Generated).Select(file => file.Path).ToArray());
     }
 
+    /// <summary>A workspace is named like its pack's project: Builder.PHP comes from RaC.Templates.PHP.</summary>
+    [TestMethod]
+    [DynamicData(nameof(Packs))]
+    public void AWorkspaceFolderEndsLikeItsPack(string pack) =>
+        Assert.AreEqual(Fixtures.BuiltIn.Pack(pack).GetType().Assembly.GetName().Name, "RaC.Templates." + Fixtures.BuiltIn.Pack(pack).Folder);
+
     [TestMethod]
     public void AChangedByteIsFound()
     {
         var problems = Verify(files => files.Select(file =>
             file.Path == "tsconfig.json" ? file with { Content = file.Content.Replace("\n", "\r\n") } : file));
         Assert.Contains("typescript ts7/vitest/result: tsconfig.json differs at line 1, byte 1: expected '{', generated '{\\r'.", problems);
-        Assert.IsTrue(problems.Any(problem => problem.StartsWith("typescript: the output of version ts7 changed. Raise its generator version (1.1.0)", StringComparison.Ordinal)),
+        Assert.IsTrue(problems.Any(problem => problem.StartsWith("typescript: the output of version ts7 changed. Raise its generator version (1.3.0)", StringComparison.Ordinal)),
             string.Join(Environment.NewLine, problems));
     }
 

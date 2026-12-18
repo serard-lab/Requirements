@@ -18,7 +18,14 @@ public sealed partial class TypeScriptLanguage : ILanguage
         "true", "try", "typeof", "var", "void", "while", "with", "yield"
     ];
 
+    /// <summary>The longest line that Prettier leaves as it is.</summary>
+    public const int Width = 80;
+
     private TypeScriptLanguage() { }
+
+    /// <summary>The text of a comment, on one line. Line feeds and invisible characters become spaces, and nothing can end the comment.</summary>
+    public Code Comment(string text) =>
+        Code.Escaped(string.Concat(text.Select(c => char.IsControl(c) || Invisible().IsMatch(c.ToString()) ? ' ' : c)).Replace("*/", "* /").Trim());
 
     /// <summary>Writes - as _, so AC-MAP-001 gives AC_MAP_001. A reserved word gets a final _.</summary>
     /// <exception cref="ArgumentException">The text is not a plain identifier once converted.</exception>

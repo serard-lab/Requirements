@@ -1,0 +1,48 @@
+product Saga
+
+interface ICommand : IMessage
+
+interface IEvent : IMessage
+
+interface IMessage
+
+record OrderCancelled : IEvent
+  field OrderId: text
+
+record OrderConfirmed : IEvent
+  field OrderId: text
+
+record OrderContext
+  field OrderId: text
+  field PaymentRetry: bool
+
+record OrderPlaced : IEvent
+  field OrderId: text
+  field EventId: text
+
+class OrderSaga
+  new(context: OrderContext)
+  new(orderId: text, retryEnabled: bool)
+  Handle(message: IEvent): IMessage?  [SAGA:OP-HANDLE]
+
+record PaymentRejected : IEvent
+  field OrderId: text
+  field EventId: text
+  field Attempt: int32
+
+record ReleaseStock : ICommand
+  field OrderId: text
+
+record RequestPayment : ICommand
+  field OrderId: text
+  field Attempt: int32
+
+record ReserveStock : ICommand
+  field OrderId: text
+
+record StockReleased : IEvent
+  field OrderId: text
+
+record StockReserved : IEvent
+  field OrderId: text
+  field EventId: text

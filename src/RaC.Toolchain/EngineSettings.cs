@@ -177,6 +177,18 @@ public sealed record EngineSettings(Setting<string?> Engine, Setting<MachineSett
 
 internal static class Repository
 {
+    /// <summary>Finds the nearest folder with this name, without leaving the Git repository.</summary>
+    public static string? FindFolderUp(string directory, string name)
+    {
+        for (var dir = new DirectoryInfo(Path.GetFullPath(directory)); dir != null; dir = dir.Parent)
+        {
+            var path = Path.Combine(dir.FullName, name);
+            if (Directory.Exists(path)) return path;
+            if (Path.Exists(Path.Combine(dir.FullName, ".git"))) return null;
+        }
+        return null;
+    }
+
     /// <summary>Finds the nearest folder that holds one of these files, without leaving the Git repository.</summary>
     public static string? FindUp(string directory, string name, string other)
     {

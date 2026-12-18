@@ -6,11 +6,15 @@ using RaC.Scaffold.Rendering;
 
 namespace RaC.Templates.TypeScript.Ts7.Vitest.Templates;
 
-/// <summary>The tests package, which depends on the requirements package.</summary>
+/// <summary>The tests package, which depends on the product and on the requirements package, in the order of their names.</summary>
 public class TestsPackage : PackageManifest
 {
-    public override IEnumerable<PlannedFile> Plan(TypeScriptWorkspace workspace) =>
-        [Package(workspace.TestsFolder, workspace.TestsPackage, ("dependencies", new JsonObject { [workspace.RequirementsPackage] = "0.0.0" }))];
+    public override IEnumerable<PlannedFile> Plan(TypeScriptWorkspace workspace)
+    {
+        var dependencies = new SortedDictionary<string, string>(StringComparer.Ordinal) { [workspace.RequirementsPackage] = "0.0.0" };
+        if (workspace.Product != null) dependencies[workspace.Product.Package] = workspace.Product.Model.Version;
+        return [Package(workspace.TestsFolder, workspace.TestsPackage, ("dependencies", new JsonObject(dependencies.Select(pair => KeyValuePair.Create(pair.Key, (JsonNode?)pair.Value)))))];
+    }
 }
 
 /// <summary>

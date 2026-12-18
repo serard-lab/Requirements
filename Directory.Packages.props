@@ -8,4 +8,25 @@
     <PackageVersion Include="MSTest.TestFramework" Version="4.5.3" />
     <PackageVersion Include="YamlDotNet" Version="18.1.1" />
   </ItemGroup>
+  <!-- What the copies of FrenchExDev's Result and Builder use, in the versions of FrenchExDev/FrenchExDev. -->
+  <ItemGroup>
+    <PackageVersion Include="coverlet.collector" Version="10.1.1" />
+    <PackageVersion Include="CsCheck" Version="5.0.2" />
+    <PackageVersion Include="System.ComponentModel.Annotations" Version="5.0.0" />
+    <PackageVersion Include="xunit" Version="2.9.3" />
+    <PackageVersion Include="xunit.runner.visualstudio" Version="4.0.2" />
+  </ItemGroup>
+  <!-- Roslyn, at its latest version. Builder.CSharp.Generator is an analyzer, and a compiler refuses an analyzer that
+       references a newer Roslyn than its own (CS9057), so the projects that load it compile with
+       Microsoft.Net.Compilers.Toolset instead of the SDK's compiler. Keep the three at the same version: Roslyn
+       publishes them together. -->
+  <ItemGroup>
+    <PackageVersion Include="Microsoft.CodeAnalysis.Analyzers" Version="5.13.0" />
+    <PackageVersion Include="Microsoft.CodeAnalysis.CSharp" Version="5.13.0" />
+    <PackageVersion Include="Microsoft.Net.Compilers.Toolset" Version="5.13.0" />
+  </ItemGroup>
+  <!-- Products of this repository, from the local registry. A version here is the Version of the product's project. -->
+  <ItemGroup>
+    <PackageVersion Include="Result.CSharp" Version="0.2.0" />
+  </ItemGroup>
 </Project>

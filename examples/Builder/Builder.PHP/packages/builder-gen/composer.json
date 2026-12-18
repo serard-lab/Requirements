@@ -1,0 +1,18 @@
+{
+  "name": "rac-local/builder-gen",
+  "version": "0.2.0",
+  "description": "Writes the builders of the classes that Builder\\BuilderAttribute marks.",
+  "type": "library",
+  "require": {
+    "php": ">=8.5",
+    "nikic/php-parser": "^5.4"
+  },
+  "autoload": {
+    "psr-4": {
+      "BuilderGen\\": "src/"
+    }
+  },
+  "bin": [
+    "bin/builder-gen"
+  ]
+}

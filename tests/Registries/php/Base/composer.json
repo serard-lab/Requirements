@@ -1,0 +1,14 @@
+{
+  "name": "rac-local/sample-base-workspace",
+  "type": "project",
+  "require": {
+    "php": ">=8.5",
+    "rac-local/sample-base": "0.1.0"
+  },
+  "repositories": [
+    {
+      "type": "path",
+      "url": "packages/*"
+    }
+  ]
+}

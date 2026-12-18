@@ -1,10 +1,16 @@
 bin/
 obj/
 .rac/
+# What rac install writes into a workspace for editors.
+node_modules/
+vendor/
+.venv/
 tools/vscode-rac/node_modules/
 tools/vscode-rac/dist/
 tools/vscode-rac/vsix_builds/
-.nuget/feed/
+# Local registries hold what this computer built. The empty folders are kept.
+Registries/*/feed/*
+!Registries/*/feed/.gitkeep
 .claude_tmp/
 # This computer's changes to .container.yaml.
 .container.local.yaml

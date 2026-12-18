@@ -12,12 +12,12 @@ public sealed record RustVersion(string Name, string Generator, string Output, s
     string Nextest) : PackVersion(Name, Generator, Output);
 
 /// <summary>
-/// A Cargo workspace with a requirements crate, which holds the catalogue of criterion IDs, and an acceptance crate with
+/// A Cargo workspace with the product's crate, a requirements crate, which holds the catalogue of criterion IDs, and an acceptance crate with
 /// one test per criterion, in a single test binary.
 /// </summary>
 public sealed class RustPack : TemplatePack
 {
-    public static RustVersion Rust1100 { get; } = new("rust1100", "1.0.0", "sha256:0db6c0cf7bca1fb42cba8fbdf348c87cf35afe40f203aa34782ae781ff06e985",
+    public static RustVersion Rust1100 { get; } = new("rust1100", "1.2.0", "sha256:136d8d26567a76053865c004665106dcdbc23dc389701048c018771fa46173d1",
         Rust: "1.100", Edition: "2024",
         new("docker.io/library/rust:1.100-slim", "sha256:391b75c3f92c9be38199a8c5b93a4e05394f1b33e288aac99f327706f918a578"),
         Nextest: "0.9.154");

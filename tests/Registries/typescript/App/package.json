@@ -1,0 +1,14 @@
+{
+  "private": true,
+  "type": "module",
+  "workspaces": [
+    "packages/*"
+  ],
+  "dependencies": {
+    "@rac-local/sample-base": "file:.rac/registry/rac-local-sample-base-0.1.0.tgz"
+  },
+  "devDependencies": {
+    "typescript": "7.0.2",
+    "vitest": "5.1.2"
+  }
+}

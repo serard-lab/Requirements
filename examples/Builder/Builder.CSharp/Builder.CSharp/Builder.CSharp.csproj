@@ -1,0 +1,21 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- FrenchExDev.Net.Builder and its attribute, copied from FrenchExDev/FrenchExDev at 1cac1bd8 with their namespaces
+       renamed. See README.md. -->
+  <PropertyGroup>
+    <TargetFrameworks>netstandard2.0;net10.0;net11.0</TargetFrameworks>
+    <LangVersion>latest</LangVersion>
+    <IsPackable>true</IsPackable>
+    <Version>0.2.0</Version>
+    <Description>Asynchronous object construction, with validation before construction and safe handling of circular object graphs.</Description>
+  </PropertyGroup>
+  <ItemGroup>
+    <PackageReference Include="Result.CSharp" />
+  </ItemGroup>
+  <!-- The generator writes the builders of [Builder] classes. The package carries it as an analyzer, so that a project
+       that takes Builder.CSharp gets it too. That project's compiler must be at least the Roslyn version of
+       Directory.Packages.props: a newer SDK, or the package Microsoft.Net.Compilers.Toolset, as Builder.Rac does. -->
+  <ItemGroup>
+    <ProjectReference Include="../Builder.CSharp.Generator/Builder.CSharp.Generator.csproj" ReferenceOutputAssembly="false" PrivateAssets="all" />
+    <None Include="../Builder.CSharp.Generator/bin/$(Configuration)/netstandard2.0/Builder.CSharp.Generator.dll" Pack="true" PackagePath="analyzers/dotnet/cs" Visible="false" />
+  </ItemGroup>
+</Project>

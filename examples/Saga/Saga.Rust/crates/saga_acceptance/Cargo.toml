@@ -1,0 +1,17 @@
+[package]
+name = "saga_acceptance"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+autotests = false
+
+[dependencies]
+saga = { path = "../saga" }
+
+[dev-dependencies]
+saga_requirements = { path = "../saga_requirements" }
+
+[[test]]
+name = "acceptance"
+path = "tests/acceptance/main.rs"

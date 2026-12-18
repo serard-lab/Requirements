@@ -10,6 +10,9 @@ public sealed partial class RustLanguage : ILanguage
 {
     public static RustLanguage Instance { get; } = new();
 
+    /// <summary>The longest line that rustfmt leaves as it is.</summary>
+    public const int Width = 100;
+
     // The strict and reserved keywords of edition 2024. A raw identifier, r#name, keeps the name.
     private static readonly HashSet<string> Keywords =
     [
@@ -54,6 +57,9 @@ public sealed partial class RustLanguage : ILanguage
         }
         return Code.Escaped(result.Append('"').ToString());
     }
+
+    /// <summary>The text of a comment that ends with its line. Line feeds and invisible characters become spaces.</summary>
+    public Code Comment(string text) => Code.Escaped(string.Concat(text.Select(c => char.IsControl(c) || Invisible().IsMatch(c.ToString()) ? ' ' : c)).Trim());
 
     [GeneratedRegex(@"\A[A-Za-z_][A-Za-z0-9_]*\z")]
     private static partial Regex IdentifierPattern();

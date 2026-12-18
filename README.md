@@ -5,15 +5,15 @@ Open [RaC.slnx](RaC.slnx) with the .NET 11 SDK and both .NET 10 and 11 runtimes 
 ## Build and run
 
 ```powershell
-dotnet build examples/Builder/Builder.CSharp/Builder.CSharp.csproj -c Release
+dotnet build examples/Builder/Builder.CSharp/Builder.CSharp/Builder.CSharp.csproj -c Release
 dotnet build RaC.slnx -c Release
 dotnet run --project tests/RaC.Checks -c Release --no-build -f net10.0
 dotnet run --project tests/RaC.Checks -c Release --no-build -f net11.0
 ```
 
-The first command builds the Builder library independently. The other commands build the entire solution and run the acceptance checks. Only run trusted specification and test assemblies. The runner invokes constructors, reads metadata and executes native C# checks.
+The first command builds the Builder library independently, after publishing the Result package that it uses (see [Package registries](#package-registries)). The other commands build the entire solution and run the acceptance checks. Only run trusted specification and test assemblies. The runner invokes constructors, reads metadata and executes native C# checks.
 
-Run `dotnet test tests/Saga.Tests -c Release` to run the [Saga tests](tests/Saga.Tests/OrderSagaRetryTests.cs) independently. Each RaC.Checks run also runs the matching built test assembly with VSTest and imports its fresh TRX file from `.rac/test-results`. Rerun RaC.Checks to refresh the diagram after changes.
+`./scripts/Test-Solution.ps1` builds the solution and runs the test projects of RaC itself and of the examples' C# products, such as [Result.CSharp.Tests](examples/Result/Result.CSharp/Result.CSharp.Tests). Run `dotnet test tests/Saga.Tests -c Release` to run the [Saga tests](tests/Saga.Tests/OrderSagaRetryTests.cs) independently. Each RaC.Checks run also runs the matching built test assembly with VSTest and imports its fresh TRX file from `.rac/test-results`. Rerun RaC.Checks to refresh the diagram after changes.
 
 The retry fixture uses the retry-enabled context. Add a parameterless MSTest method with `[TestMethod, Id(typeof(AC_RETRY_001_Retry_Only_Once))]` to link it to that criterion. The runner matches the class and method names to the TRX result. Roslyn records the method declaration and direct operation calls. In the diagram, click a test box or the file and line beside its result to open the method. Click the result itself to inspect the trace.
 
@@ -29,7 +29,7 @@ With Podman or Docker running, RaC needs no .NET or Node on this computer:
 .rac/bin/rac run --write src -- dotnet format src/RaC.Sdk
 ```
 
-Each run uses a new container, which is removed at the end. The container sees the repository read-only, without `.git`, and can write only to `.rac`, where the trace and the test results go. `--write <path>` makes one more file or folder writable. `bin`, `obj` and `node_modules` stay inside the container, so they never mix with those of the host. Package downloads are kept in `rac-cache-*` volumes.
+Each run uses a new container, which is removed at the end. The container sees the repository read-only, without `.git`, and can write only to `.rac`, where the trace and the test results go. `--write <path>` makes one more file or folder writable. During a run, `bin`, `obj` and `node_modules` stay inside the container, so they never mix with those of the host. Each language knows how to install a workspace's dependencies, such as `npm install` or `composer install`, and `rac test` and `rac run` do that first. `rac run --no-install` skips it. Editors run on the host, so `rac install --workspace <dir>` installs a workspace's dependencies in its container into the workspace's own `node_modules`, `vendor` or `.venv`, where the editor finds them; on Windows, rac turns the links that the install makes, such as npm's links to the workspace's packages, into junctions. The containers of the other commands still make their own. Package downloads are kept in `rac-cache-*` volumes.
 
 | File | Content |
 | --- | --- |
@@ -39,7 +39,7 @@ Each run uses a new container, which is removed at the end. The container sees t
 
 `rac machine status` compares the Podman machine with `.container.yaml`. `create` and `apply` show their commands and ask first. `scripts/Update-ToolchainImages.ps1` writes the current digest of every image.
 
-Each template pack, such as `src/RaC.Templates.PHP`, holds the files it must generate in `<version>/<profile>/Golden/`. A workspace it generates carries its own `rac.toolchain.json` and Containerfiles, so it runs with nothing else. After changing a template and its golden files, raise the version's generator, then run `scripts/Update-PackDigest.ps1`: it checks the golden files byte for byte and writes the new output digest. `scripts/Test-GoldenWorkspace.ps1` builds and runs the golden workspaces in their containers.
+Each template pack, such as `src/RaC.Templates.PHP`, holds the files it must generate in `<version>/<profile>/Golden/`. A workspace it generates carries its own `rac.toolchain.json` and Containerfiles, so it runs with nothing else. After changing a template and its golden files, raise the version's generator, then run `scripts/Update-PackDigest.ps1`: it checks the golden files byte for byte and writes the new output digest. `scripts/Test-GoldenWorkspace.ps1` builds and runs the golden workspaces in their containers, and runs the linters of their language: rustfmt and Clippy, Prettier, or Ruff and mypy. `scripts/Test-Example.ps1` runs the tests and the same linters on the [examples](examples), whose tests must pass.
 
 Exit codes of `rac test`: 0 when everything passed, 1 when a check failed, 2 for a mistake in the arguments or files, and 3 when the engine, image or build failed, so nothing was checked.
 
@@ -53,9 +53,116 @@ The two RaC.Checks commands above execute [generated cases](tests/Saga.Tests/Gen
 
 Open the diagram on `FEAT_PAYMENT_RETRY` or `FEAT_RESERVATION`. Each test box holds its run results. Scored test boxes also show the seed, case pass rates, statement coverage with missed lines, mutant detection rates and surviving variants. Use **RaC: Show Related Symbols and Evidence** to open the recorded result for failures and killed variants.
 
+## Scaffold a workspace in another language
+
+`rac scaffold` creates the workspace of a specification in another language: the catalogue of its criteria, one test per criterion, and the files that run them in a container. In Rust, TypeScript, Python and PHP, it also creates the product: its types and functions, without their bodies. Build the specification first. `rac` loads it, so only use one that you trust.
+
+```powershell
+dotnet build examples/Builder/Builder.Rac/Builder.Rac.csproj -c Release
+.rac/bin/rac scaffold --spec examples/Builder/Builder.Rac/Builder.Rac.csproj --target rust --diff   # preview: nothing is written
+.rac/bin/rac scaffold --spec examples/Builder/Builder.Rac/Builder.Rac.csproj --target rust          # writes examples/Builder/Builder.Rust
+.rac/bin/rac test --workspace examples/Builder/Builder.Rust
+```
+
+`--target all` means every language except C#, which the specification is written against. `--spec` also takes the folder of the project. `--out` chooses another folder. The tests fail until you write them, and so do the functions of the product.
+
+Eight examples were written this way, then completed by hand from the C# products, the FrenchExDev libraries Result and Builder: Result and Builder in [Rust](examples/Result/Result.Rust), [TypeScript](examples/Result/Result.TypeScript), [Python](examples/Result/Result.Python) and [PHP](examples/Result/Result.PHP), next to each other in [examples/Result](examples/Result) and [examples/Builder](examples/Builder). Their READMEs say how each language stands in for what C# has and it lacks. Builder takes Result from the [local registry](#package-registries), so publish Result first in a new clone:
+
+```powershell
+.rac/bin/rac publish --workspace examples/Result/Result.Rust
+.rac/bin/rac test --workspace examples/Builder/Builder.Rust
+.rac/bin/rac publish --workspace examples/Result/Result.TypeScript
+.rac/bin/rac test --workspace examples/Builder/Builder.TypeScript
+.rac/bin/rac publish --workspace examples/Result/Result.Python
+.rac/bin/rac test --workspace examples/Builder/Builder.Python
+.rac/bin/rac publish --workspace examples/Result/Result.PHP
+.rac/bin/rac test --workspace examples/Builder/Builder.PHP
+```
+
+Saga, this repository's own example, was projected in the same way into [Rust](examples/Saga/Saga.Rust), [TypeScript](examples/Saga/Saga.TypeScript), [Python](examples/Saga/Saga.Python) and [PHP](examples/Saga/Saga.PHP). It takes no package, so `rac test --workspace examples/Saga/Saga.Rust` runs in a new clone. Its four pending criteria are skipped tests in those languages, with the missing capability as the reason; the [Saga README](examples/Saga/README.md) explains the scopes.
+
+`scripts/Test-Example.ps1` runs an example's tests and linters in every version of its language. `scripts/Test-Breakage.ps1 -Example examples/Builder/Builder.PHP` checks that the criteria catch mistakes: it breaks a copy of the product once per entry of `Builder.PHP.breakages.json`, next to the example, and each entry names the criteria that must fail. An entry's optional `Prepare` holds the arguments of a `rac run` on the copy, made after the change and again once it is undone, for what the tests cannot make from read-only sources, such as the code that a builder generator writes.
+
+Run `rac scaffold` again when the specification changes. It adds the tests of new criteria and updates the generated files. It never changes a file of yours. When it cannot continue without you, such as after an edit of a generated file or when a criterion with a test is gone, it lists the conflicts, writes nothing and exits with 1. `.rac-scaffold.json` records what RaC wrote: commit it.
+
+`rac model --spec <project>` shows what RaC reads from a specification: its criteria, and the structure of its C# product in terms that belong to no language. A [transformer](src/RaC.Scaffold/ITransformer.cs) projects that structure into a language. The [C# transformer](src/RaC.Templates.CSharp/CSharpTransformer.cs) works in both directions. The [Rust](src/RaC.Templates.Rust/RustTransformer.cs), [TypeScript](src/RaC.Templates.TypeScript/TypeScriptTransformer.cs), [Python](src/RaC.Templates.Python/PythonTransformer.cs) and [PHP](src/RaC.Templates.PHP/PhpTransformer.cs) transformers write only. None of these languages has a counterpart for all of what C# has:
+
+| In C# | In Rust | In TypeScript | In Python | In PHP |
+| --- | --- | --- | --- | --- |
+| An enum | An enum | A constant object and a type of the same name, because `erasableSyntaxOnly` forbids `enum` | An `Enum`, with cases in capitals | A pure `enum` |
+| An interface without members, such as `IEvent` | An enum with one variant per type that implements it, and a `From` for each | The union of the types that implement it | The same, as a `type` alias | An empty interface, which the types that implement it name |
+| An interface with members | A trait, used as `dyn` | An interface | A `Protocol`, which the classes that implement it name as a base | An interface. A property is a method, such as `name()`, and a settable one adds `setName()` |
+| A record | A struct | A class with `readonly` fields, which its constructor sets | A frozen `dataclass` | A `final readonly class` with promoted properties |
+| Overloads, such as two constructors | `new`, then `with_order_id_and_retry_enabled` | One `constructor`, then `static withOrderIdAndRetryEnabled`. A method: `find`, then `findWithKeyAndDone` | `__init__`, then the class method `with_order_id_and_retry_enabled`. A method: `find`, then `find_with_key_and_done` | `__construct`, then `static withOrderIdAndRetryEnabled`. A method: `find`, then `findWithKeyAndDone` |
+| A method of a class | `&mut self`, because the model does not say what a method changes. Use `&self` where you can, as `ValidatedResult::map` does | A method. One that returns its object returns `this`, for chaining | A method. One that returns its object returns `Self` | A method. One that returns its object returns `static` |
+| A callback | `impl FnMut`. Use `FnOnce` where the specification allows one call at most | A function type | `Callable` | `callable`, with its signature in PHPDoc: `callable(T): bool` |
+| A type parameter | `T: Clone`, because C# shares references | Itself. A static function declares those of its class that it uses | Itself, in the new syntax: `class Result[T, E]` | A PHPStan `@template`. A static method renames those of its class, such as `T2` |
+| `long` | `i64` | `bigint`, because a `number` holds 53 bits exactly | `int`, which has no limit | `int`, which holds 64 bits |
+| `Task<T>`, `CancellationToken` | `async fn`, and `Option<&tokio_util::sync::CancellationToken>` | `Promise<T>`, and an `AbortSignal` | `async def`, and an `asyncio.Event` | An amphp `Future`, run in a fiber, and an `Amp\Cancellation` |
+| `Exception`, and a class that derives from it | `Box<dyn std::error::Error>`, and a struct that implements `Error` | `Error`, and a class that extends it | `Exception`, and a class that derives from it | `\Throwable`, and a class that extends `\Exception` |
+| An abstract class | A trait with provided methods, and a state struct that the implementer holds | An `abstract class` | An `ABC`, whose protected members begin with `_` | An `abstract class` |
+| A static class of extension methods | A module of functions | The functions of a module | The functions of a module | A `final class` of static methods |
+| A value tuple | `(String, Option<i32>)` | `[string, number \| undefined]` | `tuple[str, int \| None]` | `array{string, int\|null}` in PHPDoc |
+| A class that is a `List<T>` or a `Dictionary<K, V>` | `Deref` and `DerefMut` to a `Vec` or a `HashMap` | A class that extends `Array` or `Map` | A class that derives from `list` or `dict` | `IteratorAggregate`, `Countable` and `ArrayAccess` |
+
+Each refuses a product that it cannot write, such as a Rust trait with a generic method, a TypeScript type parameter that nothing uses, or a Python package that a module of the standard library would hide, and says why.
+
+TypeScript has no value equality. Vitest's `toEqual` compares the enumerable properties of two objects, and `#private` fields are not among them, so two different objects whose state is private compare equal. Give such a type an `equals` method and compare with it, as [Result](examples/Result/Result.TypeScript/packages/result/src/validated-result.ts) does.
+
+## Package registries
+
+A product takes another product of this repository as a package, as it would outside the repository. [Registries](Registries) holds one local registry per language. Each is a folder that the language's package manager reads by itself, so there is no server to run. Git ignores the packages.
+
+### C#
+
+The build publishes and restores by itself. `Registries/.nuget` holds:
+
+| File | Content |
+| --- | --- |
+| [nuget.config](Registries/.nuget/nuget.config) | The packages that come from the local feed. Everything else comes from nuget.org. Every project restores with this file. |
+| [Publish.targets](Registries/.nuget/Publish.targets) | The products that others use. Each restore packs them first, so a new clone builds with one command. |
+| `feed/` | The packages. Git ignores them. |
+
+Builder uses Result this way: [Builder.CSharp.csproj](examples/Builder/Builder.CSharp/Builder.CSharp/Builder.CSharp.csproj) has `<PackageReference Include="Result.CSharp" />`, and [Directory.Packages.props](Directory.Packages.props) holds its version. After a change in Result, build as usual: Builder is compiled against the new package, even under the same version number. A `.Rac` project still references its own C# product as a project, because the links from a specification to the code need it.
+
+To let a product use another one:
+
+1. Add the product that is used to `PublishedProduct` in `Publish.targets`, after the products that it uses itself.
+2. Map its name to `rac-local` in `nuget.config`. Without that, a package of the same name on nuget.org could be taken instead.
+3. Add its version to `Directory.Packages.props`. It must be the `Version` of the product's project.
+
+The build stops with an explanation when the second step is missing or the versions differ. `scripts/New-LocalNuGetFeed.ps1` adds RaC.Sdk and RaC.Graph to the same feed, for projects outside this repository.
+
+### Rust, TypeScript, Python, PHP and PowerShell
+
+Name the products of a workspace in its `rac.toolchain.json`, such as `"publish": ["result"]`, then publish them:
+
+```powershell
+.rac/bin/rac publish --workspace tests/Registries/rust/Base   # packs in the container, then fills Registries/.cargo/feed
+.rac/bin/rac test --workspace tests/Registries/rust/App       # uses it
+```
+
+Publishing a version again replaces it. Publish a product before the ones that use it: `rac test` does not do it for you. `rac doctor` lists the packages.
+
+Before each run, `rac test` and `rac run` copy the registry of the language to `.rac/registry` in the workspace. The manifests name that path, so a workspace works wherever it is:
+
+| Language | Registry | What the workspace that uses a package says |
+| --- | --- | --- |
+| Rust | `.cargo`: unpacked crates | `registry = "rac-local"` on the dependency, and [.cargo/config.toml](tests/Registries/rust/App/.cargo/config.toml) |
+| TypeScript | `.npm`: tarballs | The version in the package, the `file:` tarball in the [root package.json](tests/Registries/typescript/App/package.json), and [.npmrc](tests/Registries/typescript/App/.npmrc), which keeps `@rac-local` names away from npmjs.org |
+| Python | `.pypi`: wheels | The version in the package, and the index and the source in the [root pyproject.toml](tests/Registries/python/App/pyproject.toml) |
+| PHP | `.composer`: package folders | The version in the package, and the repositories in the [root composer.json](tests/Registries/php/App/composer.json) |
+| PowerShell | `.powershell`: module folders | `RequiredModules` in the manifest. [build.ps1](tests/Registries/powershell/App/build.ps1) adds the folder to `PSModulePath` |
+
+In TypeScript and Python, the root manifest also lists the local packages that its packages use indirectly: npm and uv do not look for those in the folder. In Python, that means an entry in `[tool.uv.sources]` and one in the `dev` group.
+
+An npm package must hold compiled JavaScript, because Node loads no TypeScript from `node_modules`. In its workspace, a product's package exports its sources, as the other packages do. Its `prepack` script compiles it to `dist` and exports that, and `postpack` exports the sources again.
+
+[tests/Registries](tests/Registries) holds a pair of sample workspaces per language, App and Base. `scripts/Test-Registry.ps1` runs them in containers: App must fail without Base, use it once it is published, and see a change published under the same version.
+
 ## Project references
 
-Every arrow means “references”. The graph is acyclic.
+Every solid arrow means “references”. The dotted one is a package reference. The graph is acyclic.
 
 ```mermaid
 flowchart LR
@@ -65,6 +172,14 @@ flowchart LR
     Compiler --> SDK[RaC.Sdk]
     CLI[RaC.Cli] --> Graph
     CLI --> Toolchain[RaC.Toolchain]
+    CLI --> Modeling[RaC.Modeling]
+    CLI --> TCS & TPH & TPY & TRS & TTS
+    Modeling --> Compiler
+    Modeling --> Scaffold
+    Modeling --> TCS
+    SCT --> Modeling
+    SCT --> BR
+    SCT --> SR
     TT[RaC.Toolchain.Tests] --> Toolchain
     Scaffold[RaC.Scaffold] --> Files[RaC.Scaffold.Files]
     TTS[RaC.Templates.TypeScript] --> Scaffold
@@ -84,7 +199,7 @@ flowchart LR
     ST --> SR
     ST --> S
     BR --> B[Builder.CSharp]
-    B --> R[Result.CSharp]
+    B -. package .-> R[Result.CSharp]
     RR --> R
     SR --> S[Saga.CSharp]
     BR --> SDK[RaC.Sdk]
@@ -94,17 +209,19 @@ flowchart LR
 
 | Product | Native specification | Requirements and criterion descriptions |
 | --- | --- | --- |
-| [Builder](examples/Builder/Builder.CSharp/Builder.cs) | [BuilderSpecification](examples/Builder/Builder.Rac/Builder.Specification.cs) | [2 requirements, 3 criteria](examples/Builder/Builder.Rac/Builder.Requirements.cs) |
-| [Result](examples/Result/Result.CSharp/Result.cs) | [ResultSpecification](examples/Result/Result.Rac/Result.Specification.cs) | [3 requirements, 6 criteria](examples/Result/Result.Rac/Result.Requirements.cs) |
+| [Builder](examples/Builder/Builder.CSharp/Builder.CSharp/Code.cs) | [BuilderSpecification](examples/Builder/Builder.Rac/Builder.Specification.cs) | [9 requirements, 46 criteria](examples/Builder/Builder.Rac/Builder.Requirements.cs) |
+| [Result](examples/Result/Result.CSharp/Result.CSharp/Code.cs) | [ResultSpecification](examples/Result/Result.Rac/Result.Specification.cs) | [8 requirements, 37 criteria](examples/Result/Result.Rac/Result.Requirements.cs) |
 | [Saga](examples/Saga/Saga.CSharp/OrderSaga.cs) | [SagaSpecification](examples/Saga/Saga.Rac/Saga.Specification.cs) | [12 requirements, 11 criteria](examples/Saga/Saga.Rac/Saga.Requirements.cs) |
 
-A consumer of Builder ships Builder.CSharp and Result.CSharp. [Directory.Build.targets](Directory.Build.targets) rejects direct RaC project and package references by naming convention in product projects. [RaC.Checks](tests/RaC.Checks/Program.cs) also inspects compiled assembly references.
+Result and Builder are the FrenchExDev libraries: their READMEs, [Result](examples/Result/README.md) and [Builder](examples/Builder/README.md), say where the copies come from. A consumer of Builder ships Builder.CSharp and Result.CSharp. [Directory.Build.targets](Directory.Build.targets) rejects direct RaC project and package references by naming convention in product projects. [RaC.Checks](tests/RaC.Checks/Program.cs) also inspects compiled assembly references.
 
 ## Identity and bindings
 
 The specification class identifies its subject. `BuilderSpecification` formats as `BUILDER`. The feature class `FEAT_BUILD` declares the requirements it satisfies and formats as `FEAT-BUILD`. Neither needs an empty ID record.
 
-`Operation.Bind((DocumentBuilder b, string title) => b.SetTitle(title))` captures the actual method without executing it. Removing or changing the signature breaks compilation. The method name produces `OP-SET-TITLE`. Renaming a method can change the external ID. Overloads with identical derived IDs are rejected by the checks until an explicit disambiguation mechanism is added.
+`Operation.Bind((Reference<string> r, string value) => r.Resolve(value))` captures the actual method without executing it. Removing or changing the signature breaks compilation. The method name produces `OP-RESOLVE`. Renaming a method can change the external ID. Overloads would derive the same ID, which the checks reject, so each one gets its own name: `.Named("MAP-TYPED")` gives `OP-MAP-TYPED`. An operation belongs to the product's assembly, on any of its types, such as an extension method.
+
+A specification's `Names` gives a type or a method the name that the other languages use, where the C# name cannot serve, such as three types named `Result` or overloads in a language without them. Roslyn indexes the code that source generators add to a specification, such as the builders of Builder.Rac's `[Builder]` classes.
 
 Requirement classes and acceptance description records keep stable numeric prefixes across descriptive suffix changes. The compiler resolves typed relationships. A criterion's description holds the review context and its Verify method exercises the product. The SDK separates [requirement metadata](src/RaC.Sdk/Requirements.cs), [verification policy](src/RaC.Sdk/Verification.cs) and [latency obligations](src/RaC.Sdk/Measurements.cs).
 
@@ -131,9 +248,9 @@ The [runner](tests/RaC.Checks/Program.cs) writes local, unsigned schema 2 snapsh
 
 ## What the checks establish
 
-- Builder checks title handling, section order and independent document snapshots. The invariant explores 341 histories of zero to four steps over two titles and two section values.
-- Result runs 56 closed generic checks over integer and string domains. The examples use deterministic sample values. They do not exhaust the input space.
-- Saga runs seven synchronous checks across two contexts for ten executions. The context is fixed for the order. The reservation checks run in both configurations. They include a reservation for another order. Retry checks include a stale rejection and run only when enabled. Each compensation flow has an explicit guard.
+- Builder runs 49 native checks for its 46 criteria against Builder.CSharp: single and concurrent builds, validation before instantiation, cycles through the visited objects, references, the list and dictionary builders, and the builders that the source generator writes for the `[Builder]` classes of [Builder.Targets.cs](examples/Builder/Builder.Rac/Builder.Targets.cs).
+- Result runs 98 native checks for its 37 criteria. A generic check runs once per combination of integers and strings. The invariants check the functor and monad laws, concurrent reads and the error merging of `Combine`. The examples use deterministic sample values. They do not exhaust the input space.
+- Saga runs seven synchronous checks across two contexts for ten executions. The context is fixed for the order. The reservation checks run in both configurations. They include a reservation for another order. Retry checks include a stale rejection and run only when enabled. Each compensation flow has an explicit guard. In Rust, TypeScript, Python and PHP, the same seven criteria pass in their tests, and eight breakages of each product are caught by the criteria that must catch them.
 - Six obligations remain pending in each framework run. Both configurations require reference-environment latency measurements, a durable crash/restart test and independent replay. The native checks observe emitted messages and cannot establish committed effects, actual delivery deadlines, inspection results or compliance.
 
 See [PLAN-CSharp.md](PLAN-CSharp.md) for the separation between these native checks and the planned portable compiler, oracle and evidence gate.

@@ -1,0 +1,11 @@
+# rac copies the local registry to .rac/registry before each run. The address below is never contacted: cargo needs
+# one to tell the local registry from crates.io, and .invalid names never exist.
+[registries.rac-local]
+index = "sparse+https://rac-local.invalid/"
+
+[source.rac-local]
+registry = "sparse+https://rac-local.invalid/"
+replace-with = "rac-folder"
+
+[source.rac-folder]
+directory = ".rac/registry"

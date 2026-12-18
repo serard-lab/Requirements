@@ -14,6 +14,9 @@ public sealed class RustWorkspace(ScaffoldModel model, RustVersion version)
     /// <summary>The specification ID in snake case, such as result. It begins each crate's name.</summary>
     public string Name { get; } = Snake(model.Id);
 
+    /// <summary>The product's crate, or null when the model has only criteria.</summary>
+    public RustProduct? Product { get; } = model.Product == null ? null : new(model.Product);
+
     public string RequirementsCrate => $"{Name}_requirements";
     public string AcceptanceCrate => $"{Name}_acceptance";
     public static string CrateFolder(string crate) => $"crates/{crate}";
@@ -30,9 +33,28 @@ public sealed class RustWorkspace(ScaffoldModel model, RustVersion version)
     private static string Snake(string text) => Naming.Kebab(text).Replace('-', '_');
 }
 
+/// <summary>The crate of a product, such as result for Result.</summary>
+public sealed class RustProduct(ProductModel model)
+{
+    /// <summary>The name of the local registry in Cargo's files.</summary>
+    public const string Registry = "rac-local";
+
+    public ProductModel Model => model;
+    public string Crate { get; } = RustTransformer.Crate(model.Name);
+
+    /// <summary>The crates of the other products that this one uses, in the order of their names.</summary>
+    public IReadOnlyList<(string Crate, string Version)> Dependencies { get; } = [.. model.Dependencies.Select(component => (RustTransformer.Crate(component),
+        model.DependencyVersions.GetValueOrDefault(component) ?? throw new ArgumentException($"{model.Name} uses {component}, whose version is unknown.", nameof(model))))];
+
+    /// <summary>The crates of crates.io that the product's sources use, such as tokio-util for cancellation.</summary>
+    public IReadOnlyList<(string Crate, string Version)> ExternalCrates { get; } = RustTransformer.ExternalCrates(model);
+}
+
 /// <summary>A Rust profile: one Rust version and one test runner.</summary>
 public abstract class RustProfile : Profile<RustWorkspace>
 {
+    public override bool WritesProduct => true;
+
     public abstract override RustVersion Version { get; }
 
     protected override RustWorkspace Workspace(ScaffoldModel model) => new(model, Version);

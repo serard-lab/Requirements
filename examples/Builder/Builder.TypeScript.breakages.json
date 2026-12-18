@@ -1,0 +1,154 @@
+[
+  {
+    "Name": "build-twice-under-the-lock",
+    "File": "packages/builder/src/abstract-builder.ts",
+    "Old": "      if (this.#reference.isResolved)\n        return ValidatedResult.success(this.#reference);\n",
+    "New": "",
+    "Expect": [
+      "BUILDER:AC-BUILD-002"
+    ]
+  },
+  {
+    "Name": "accept-any-reference",
+    "File": "packages/builder/src/abstract-builder.ts",
+    "Old": "    if (built === this.#reference) return instantiated;\n    if (!built.isResolved) {",
+    "New": "    return instantiated;\n    if (!built.isResolved) {",
+    "Expect": [
+      "BUILDER:AC-BUILD-004",
+      "BUILDER:AC-BUILD-005"
+    ]
+  },
+  {
+    "Name": "ignore-cancellation",
+    "File": "packages/builder/src/abstract-builder.ts",
+    "Old": "    signal?.throwIfAborted();\n",
+    "New": "",
+    "Expect": [
+      "BUILDER:AC-BUILD-007"
+    ]
+  },
+  {
+    "Name": "skip-validation",
+    "File": "packages/builder/src/abstract-builder.ts",
+    "Old": "      if (AbstractBuilder.hasValidationErrors(validationResult)) {\n        return ValidatedResult.failure(",
+    "New": "      if (validationResult === undefined) {\n        return ValidatedResult.failure(",
+    "Expect": [
+      "BUILDER:AC-VALID-001",
+      "BUILDER:AC-VALID-002",
+      "BUILDER:AC-GEN-004"
+    ]
+  },
+  {
+    "Name": "skip-typed-validation",
+    "File": "packages/builder/src/abstract-result-builder.ts",
+    "Old": "    if (AbstractBuilder.hasValidationErrors(validationResult)) {\n      return TypedResult.failure(",
+    "New": "    if (validationResult === undefined) {\n      return TypedResult.failure(",
+    "Expect": [
+      "BUILDER:AC-TYPED-001",
+      "BUILDER:AC-GEN-009"
+    ]
+  },
+  {
+    "Name": "forget-visited-builders",
+    "File": "packages/builder/src/visited-objects.ts",
+    "Old": "    if (this.#visited.has(obj)) return true;\n",
+    "New": "",
+    "Expect": [
+      "BUILDER:AC-DICT-003",
+      "BUILDER:AC-LISTBUILDER-002"
+    ]
+  },
+  {
+    "Name": "resolve-again",
+    "File": "packages/builder/src/reference.ts",
+    "Old": "    if (this.#isResolved) throw new Error(\"Reference already resolved.\");\n",
+    "New": "",
+    "Expect": [
+      "BUILDER:AC-REF-002",
+      "BUILDER:AC-REF-003",
+      "BUILDER:AC-REF-004"
+    ]
+  },
+  {
+    "Name": "name-members-without-their-type",
+    "File": "packages/builder/src/member-name.ts",
+    "Old": "    return `${this.declaringType.name}.${this.name}`;",
+    "New": "    return this.name;",
+    "Expect": [
+      "BUILDER:AC-VALID-001",
+      "BUILDER:AC-ERRORS-002",
+      "BUILDER:AC-GEN-004"
+    ]
+  },
+  {
+    "Name": "join-messages-with-commas",
+    "File": "packages/builder/src/validation-result.ts",
+    "Old": "messages.join(\"; \")",
+    "New": "messages.join(\", \")",
+    "Expect": [
+      "BUILDER:AC-VALID-001",
+      "BUILDER:AC-ERRORS-002",
+      "BUILDER:AC-TYPED-001"
+    ]
+  },
+  {
+    "Name": "all-skips-unresolved",
+    "File": "packages/builder/src/reference-list.ts",
+    "Old": "(reference) => reference.isResolved && value(reference.resolved()),",
+    "New": "(reference) => !reference.isResolved || value(reference.resolved()),",
+    "Expect": [
+      "BUILDER:AC-REFLIST-002"
+    ]
+  },
+  {
+    "Name": "keep-the-builder-of-a-replaced-entry",
+    "File": "packages/builder/src/nested-dictionary-builder.ts",
+    "Old": "  with_(key: TKey, value: TValue): this {\n    this.#entries.delete(key);",
+    "New": "  with_(key: TKey, value: TValue): this {\n    if (this.#entries.has(key)) return this;\n    this.#entries.delete(key);",
+    "Expect": [
+      "BUILDER:AC-DICT-002"
+    ]
+  },
+  {
+    "Name": "drop-given-items",
+    "File": "packages/builder/src/list-builder.ts",
+    "Old": "    const items = [...this.#values];",
+    "New": "    const items: T[] = [];",
+    "Expect": [
+      "BUILDER:AC-LISTBUILDER-001",
+      "BUILDER:AC-GEN-003"
+    ]
+  },
+  {
+    "Name": "generator-skips-item-validation",
+    "File": "packages/builder-gen/src/write.ts",
+    "Old": "        if (property.shape.kind === \"list\") {\n          lines.push(",
+    "New": "        if (property.shape.kind === \"list\" && false) {\n          lines.push(",
+    "Expect": [
+      "BUILDER:AC-GEN-005"
+    ],
+    "Prepare": [
+      "--write",
+      "packages",
+      "--",
+      "npm",
+      "--version"
+    ]
+  },
+  {
+    "Name": "generator-skips-nested-builds",
+    "File": "packages/builder-gen/src/write.ts",
+    "Old": "        `if (this.#${property.name}Builder !== undefined) {`,",
+    "New": "        `if (this.#${property.name}Builder !== undefined && visitedObjects === undefined) {`,",
+    "Expect": [
+      "BUILDER:AC-GEN-003"
+    ],
+    "Prepare": [
+      "--write",
+      "packages",
+      "--",
+      "npm",
+      "--version"
+    ]
+  }
+]

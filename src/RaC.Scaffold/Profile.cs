@@ -20,6 +20,9 @@ public abstract class Profile
     /// <summary>Such as vitest or jest.</summary>
     public abstract string Name { get; }
 
+    /// <summary>Whether the plan holds the product of <see cref="ScaffoldModel.Product"/>, and not only its tests.</summary>
+    public virtual bool WritesProduct => false;
+
     /// <exception cref="InvalidDataException">The model cannot be written in this language. Nothing has been written.</exception>
     /// <exception cref="ArgumentException">A name of the model cannot be written in this language.</exception>
     public abstract FilePlan Plan(ScaffoldModel model);

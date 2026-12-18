@@ -10,21 +10,41 @@ public class GitAttributes : TypeScriptTemplate
     public override IEnumerable<PlannedFile> Plan(TypeScriptWorkspace workspace) => [File(".gitattributes", Code.Of($"* text=auto eol=lf"))];
 }
 
-/// <summary>The root package.json: the npm workspaces and the tools.</summary>
+/// <summary>
+/// .gitignore: what rac and the tools write into the workspace, such as the test results in .rac and the dependencies
+/// that rac install puts where editors find them.
+/// </summary>
+public class GitIgnore : TypeScriptTemplate
+{
+    public override IEnumerable<PlannedFile> Plan(TypeScriptWorkspace workspace) => [File(".gitignore", Code.Of($"""
+        .rac/
+        node_modules/
+        dist/
+        coverage/
+        """))];
+}
+
+/// <summary>
+/// The root package.json: the npm workspaces and the tools. A product that uses others gets their tarballs from the local
+/// registry here, and its own package.json asks for their versions.
+/// </summary>
 public class RootPackage : TypeScriptTemplate
 {
-    public override IEnumerable<PlannedFile> Plan(TypeScriptWorkspace workspace) =>
-    [
-        Json("package.json", new JsonObject
+    public override IEnumerable<PlannedFile> Plan(TypeScriptWorkspace workspace)
+    {
+        var package = new JsonObject
         {
             ["private"] = true,
             ["type"] = "module",
             ["workspaces"] = new JsonArray("packages/*"),
             ["engines"] = new JsonObject { ["node"] = $">={workspace.Version.Node}" },
-            ["scripts"] = new JsonObject { ["check"] = "tsc", ["test"] = "vitest run" },
-            ["devDependencies"] = new JsonObject { ["typescript"] = workspace.Version.TypeScript, ["vitest"] = workspace.Version.Vitest }
-        })
-    ];
+            ["scripts"] = new JsonObject { ["check"] = "tsc", ["test"] = "vitest run" }
+        };
+        if (workspace.Product is { Dependencies.Count: > 0 } product)
+            package["dependencies"] = new JsonObject(product.Dependencies.Select(dependency => KeyValuePair.Create(dependency.Package, (JsonNode?)$"file:{dependency.Tarball}")));
+        package["devDependencies"] = new JsonObject { ["typescript"] = workspace.Version.TypeScript, ["vitest"] = workspace.Version.Vitest };
+        return [Json("package.json", package)];
+    }
 }
 
 /// <summary>tsconfig.json: strict, type checks only.</summary>
@@ -72,21 +92,20 @@ public class VitestConfig : TypeScriptTemplate
     ];
 }
 
-/// <summary>rac.toolchain.json: the Containerfile that rac test builds the workspace's image from.</summary>
+/// <summary>rac.toolchain.json: the Containerfile that rac test builds the workspace's image from, and the package that rac publish packs.</summary>
 public class Toolchain : TypeScriptTemplate
 {
     public override IEnumerable<PlannedFile> Plan(TypeScriptWorkspace workspace)
     {
         var version = workspace.Version;
-        return
-        [
-            Json("rac.toolchain.json", new JsonObject
-            {
-                ["target"] = "typescript",
-                ["default"] = version.Node,
-                ["versions"] = new JsonObject { [version.Node] = new JsonObject { ["build"] = workspace.Containerfile } }
-            })
-        ];
+        var settings = new JsonObject
+        {
+            ["target"] = "typescript",
+            ["default"] = version.Node,
+            ["versions"] = new JsonObject { [version.Node] = new JsonObject { ["build"] = workspace.Containerfile } }
+        };
+        if (workspace.Product != null) settings["publish"] = new JsonArray(workspace.Product.Package);
+        return [Json("rac.toolchain.json", settings)];
     }
 }
 

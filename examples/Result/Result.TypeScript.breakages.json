@@ -1,0 +1,67 @@
+[
+  {
+    "Name": "never-recover",
+    "File": "packages/result/src/validated-result.ts",
+    "Old": "return !this.#isSuccess && this.#validationResults.length > 0;",
+    "New": "return false;",
+    "Expect": [
+      "RESULT:AC-RECOVER-001"
+    ]
+  },
+  {
+    "Name": "never-tap",
+    "File": "packages/result/src/validated-result.ts",
+    "Old": "if (this.#isSuccess) action(this.#value as TResult);",
+    "New": "void action;",
+    "Expect": [
+      "RESULT:AC-TAP-001"
+    ]
+  },
+  {
+    "Name": "ensure-the-opposite",
+    "File": "packages/result/src/validated-result.ts",
+    "Old": "return predicate(value)\n      ? this",
+    "New": "return !predicate(value)\n      ? this",
+    "Expect": [
+      "RESULT:AC-ENSURE-001"
+    ]
+  },
+  {
+    "Name": "always-fall-back",
+    "File": "packages/result/src/validated-result.ts",
+    "Old": "valueOrDefault(fallback: TResult): TResult {\n    return this.#isSuccess ? (this.#value as TResult) : fallback;",
+    "New": "valueOrDefault(fallback: TResult): TResult {\n    return fallback;",
+    "Expect": [
+      "RESULT:AC-VALUE-002"
+    ]
+  },
+  {
+    "Name": "combine-keeps-the-first-error",
+    "File": "packages/result/src/result.ts",
+    "Old": "return ValidatedResult.failures(errors);",
+    "New": "return ValidatedResult.failures(errors.slice(0, 1));",
+    "Expect": [
+      "RESULT:AC-COMBINE-002"
+    ]
+  },
+  {
+    "Name": "catch-every-error",
+    "File": "packages/result/src/result.ts",
+    "Old": "if (error instanceof errorClass) return error;\n  throw error;",
+    "New": "void errorClass;\n  return error as TError;",
+    "Expect": [
+      "RESULT:AC-TRY-003",
+      "RESULT:AC-TRY-004"
+    ]
+  },
+  {
+    "Name": "catch-no-error",
+    "File": "packages/result/src/result.ts",
+    "Old": "if (error instanceof errorClass) return error;",
+    "New": "if (error instanceof errorClass && error.name === \"none\") return error;",
+    "Expect": [
+      "RESULT:AC-TRY-002",
+      "RESULT:AC-TRY-004"
+    ]
+  }
+]

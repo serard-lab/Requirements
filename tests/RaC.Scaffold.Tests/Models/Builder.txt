@@ -1,0 +1,148 @@
+product Builder uses Result
+
+abstract class AbstractBuilder<TClass> : IReferenceBuilder<TClass>
+  where TClass: notnull
+  Reference(): Reference<TClass>  [BUILDER:OP-REFERENCE]
+  virtual BuildAsync(visitedObjects: VisitedObjects? = default, cancellationToken: cancellation = default): async<ValidatedResult<Reference<TClass>>>  [BUILDER:OP-BUILD]
+  protected static HasValidationErrors(validationResult: ValidatedResult<ValidationResult>): bool
+  protected static ToFailureValidationResult(validationResult: ValidatedResult<ValidationResult>): ValidationError
+  protected abstract BuildException(validationResult: ValidatedResult<ValidationResult>): error
+  protected abstract Instantiate(reference: Reference<TClass>, visitedObjects: VisitedObjects, cancellationToken: cancellation = default): async<ValidatedResult<Reference<TClass>>>
+  protected abstract ValidateAsync(cancellationToken: cancellation = default): async<ValidatedResult<ValidationResult>>
+
+abstract class AbstractResultBuilder<TClass, TException> (C# AbstractBuilder) extends AbstractBuilder<TClass> : IResultBuilder<TClass, TException>
+  where TClass: notnull
+  where TException: error
+  virtual BuildResultAsync(cancellationToken: cancellation = default): async<TypedResult<TClass, TException>> (C# BuildAsync)  [BUILDER:OP-BUILD-TYPED]
+  protected sealed BuildException(validationResult: ValidatedResult<ValidationResult>): error
+  protected abstract TypedBuildException(validationResult: ValidatedResult<ValidationResult>): TException
+  protected abstract InstantiateAsync(cancellationToken: cancellation = default): async<TypedResult<TClass, TException>>
+  IResultBuilder<TClass, TException>.ResultReference(): Reference<TypedResult<TClass, TException>> (C# Reference)
+
+annotation BuilderAttribute
+  new()
+  write Exception: type?
+  write Instantiation: text
+
+open class BuilderList<TClass, TBuilder> extends mutable list<TBuilder>
+  where TClass: object
+  where TBuilder: IReferenceBuilder<TClass>, new
+  new()
+  AsReferenceList(): ReferenceList<TClass>  [BUILDER:OP-BUILDER-LIST-AS-REFERENCE-LIST]
+  New(body: (TBuilder) -> nothing): BuilderList<TClass, TBuilder>  [BUILDER:OP-BUILDER-LIST-NEW]
+
+open class DictionaryBuilder<TKey, TValue>
+  where TKey: notnull
+  new()
+  With(key: TKey, value: TValue): DictionaryBuilder<TKey, TValue>  [BUILDER:OP-DICTIONARY-WITH]
+  Build(): map<TKey, TValue>  [BUILDER:OP-DICTIONARY-BUILD]
+
+open class FailuresDictionary extends map<MemberName, mutable list<error>>
+  new()
+  new(dictionary: map<MemberName, mutable list<error>>)
+  new(comparer: equality<MemberName>)
+  new(capacity: int32)
+  new(dictionary: map<MemberName, mutable list<error>>, comparer: equality<MemberName>)
+  new(capacity: int32, comparer: equality<MemberName>)
+
+interface IBuilder
+
+interface IReferenceBuilder<TClass> (C# IBuilder) : IBuilder
+  where TClass: notnull
+  BuildAsync(visitedObjects: VisitedObjects? = default, cancellationToken: cancellation = default): async<ValidatedResult<Reference<TClass>>>
+  Reference(): Reference<TClass>
+
+interface IReferenceList<TClass> : mutable list<TClass>
+  where TClass: object
+  read Queryable: sequence<TClass>
+  AsEnumerable(): sequence<TClass>
+  ElementAt(index: int32): TClass
+  AnyMatching(value: (TClass) -> bool): bool (C# Any)
+  Any(): bool
+  AddReference(reference: Reference<TClass>) (C# Add)
+  ContainsReference(reference: Reference<TClass>): bool (C# Contains)
+
+interface IResultBuilder<TResult, TError> (C# IBuilder) : IBuilder
+  where TResult: notnull
+  where TError: error
+  BuildResultAsync(cancellationToken: cancellation = default): async<TypedResult<TResult, TError>> (C# BuildAsync)
+  ResultReference(): Reference<TypedResult<TResult, TError>> (C# Reference)
+
+open class ListBuilder<T, TBuilder>
+  where T: notnull
+  where TBuilder: AbstractBuilder<T>, new
+  new()
+  Add(value: T): ListBuilder<T, TBuilder>  [BUILDER:OP-LIST-BUILDER-ADD]
+  AddConfigured(configure: (TBuilder) -> nothing): ListBuilder<T, TBuilder> (C# Add)  [BUILDER:OP-LIST-BUILDER-ADD-CONFIGURED]
+  AddBuilder(builder: TBuilder): ListBuilder<T, TBuilder> (C# Add)  [BUILDER:OP-LIST-BUILDER-ADD-BUILDER]
+  BuildAsync(visitedObjects: VisitedObjects, cancellationToken: cancellation = default): async<mutable list<T>>  [BUILDER:OP-LIST-BUILDER-BUILD]
+
+open record MemberName
+  field Name: text
+  field DeclaringType: type
+
+open class NestedDictionaryBuilder<TKey, TValue, TValueBuilder> (C# DictionaryBuilder)
+  where TKey: notnull
+  where TValue: notnull
+  where TValueBuilder: AbstractBuilder<TValue>, new
+  new()
+  With(key: TKey, value: TValue): NestedDictionaryBuilder<TKey, TValue, TValueBuilder>  [BUILDER:OP-NESTED-DICTIONARY-WITH]
+  WithConfigured(key: TKey, configure: (TValueBuilder) -> TValueBuilder): NestedDictionaryBuilder<TKey, TValue, TValueBuilder> (C# With)  [BUILDER:OP-NESTED-DICTIONARY-WITH-CONFIGURED]
+  WithBuilder(key: TKey, builder: TValueBuilder): NestedDictionaryBuilder<TKey, TValue, TValueBuilder> (C# With)  [BUILDER:OP-NESTED-DICTIONARY-WITH-BUILDER]
+  BuildAsync(visitedObjects: VisitedObjects, cancellationToken: cancellation = default): async<map<TKey, TValue>>  [BUILDER:OP-NESTED-DICTIONARY-BUILD]
+
+open class NotResolvedException extends error
+  new(message: text)
+
+record Reference<TClass>
+  where TClass: notnull
+  new()
+  new(reference: TClass)
+  read IsResolved: bool
+  static Unresolved(): Reference<TClass>  [BUILDER:OP-REFERENCE-UNRESOLVED]
+  static ResolvedTo(reference: TClass): Reference<TClass> (C# Resolved)  [BUILDER:OP-REFERENCE-RESOLVED-TO]
+  Resolve(referenced: TClass): Reference<TClass>  [BUILDER:OP-RESOLVE]
+  TryResolved(out referenced: TClass): bool
+  Resolved(): TClass  [BUILDER:OP-RESOLVED]
+
+open class ReferenceList<TClass> : IReferenceList<TClass>
+  where TClass: object
+  new(references: sequence<Reference<TClass>>)
+  new()
+  read Queryable: sequence<TClass>
+  read Count: int32
+  read IsReadOnly: bool
+  write [index: int32]: TClass
+  AsEnumerable(): sequence<TClass>  [BUILDER:OP-REFERENCE-LIST-AS-ENUMERABLE]
+  AddReference(reference: Reference<TClass>) (C# Add)  [BUILDER:OP-REFERENCE-LIST-ADD-REFERENCE]
+  Add(instance: TClass)  [BUILDER:OP-REFERENCE-LIST-ADD]
+  ContainsReference(reference: Reference<TClass>): bool (C# Contains)  [BUILDER:OP-REFERENCE-LIST-CONTAINS-REFERENCE]
+  Contains(instance: TClass): bool  [BUILDER:OP-REFERENCE-LIST-CONTAINS]
+  ElementAt(index: int32): TClass  [BUILDER:OP-REFERENCE-LIST-ELEMENT-AT]
+  AnyMatching(value: (TClass) -> bool): bool (C# Any)  [BUILDER:OP-REFERENCE-LIST-ANY-MATCHING]
+  Any(): bool  [BUILDER:OP-REFERENCE-LIST-ANY]
+  All(value: (TClass) -> bool): bool  [BUILDER:OP-REFERENCE-LIST-ALL]
+  Where(predicate: (TClass) -> bool): sequence<TClass>  [BUILDER:OP-REFERENCE-LIST-WHERE]
+  Select<TOtherClass>(mapper: (TClass) -> TOtherClass): sequence<TOtherClass>  [BUILDER:OP-REFERENCE-LIST-SELECT]
+  IndexOf(item: TClass): int32  [BUILDER:OP-REFERENCE-LIST-INDEX-OF]
+  Insert(index: int32, item: TClass)  [BUILDER:OP-REFERENCE-LIST-INSERT]
+  RemoveAt(index: int32)  [BUILDER:OP-REFERENCE-LIST-REMOVE-AT]
+  Clear()  [BUILDER:OP-REFERENCE-LIST-CLEAR]
+  CopyTo(array: array<TClass>, arrayIndex: int32)  [BUILDER:OP-REFERENCE-LIST-COPY-TO]
+  Remove(item: TClass): bool  [BUILDER:OP-REFERENCE-LIST-REMOVE]
+  GetEnumerator(): iterator<TClass>  [BUILDER:OP-REFERENCE-LIST-GET-ENUMERATOR]
+
+open class ReferenceNotResolvedException extends error
+  new(message: text)
+
+class ValidationResult
+  new()
+  read IsSuccess: bool
+  AddError(memberName: MemberName, exception: error)  [BUILDER:OP-ADD-ERROR]
+  AddErrors(memberName: MemberName, exceptions: sequence<error>)  [BUILDER:OP-ADD-ERRORS]
+  AddErrorPairs(errors: sequence<(MemberName, error)>) (C# AddErrors)  [BUILDER:OP-ADD-ERROR-PAIRS]
+  ToValidationError(): ValidationError (C# ToDataAnnotationsValidationResult)  [BUILDER:OP-TO-VALIDATION-ERROR]
+
+class VisitedObjects
+  new()
+  IsVisited(obj: any?, builder: IBuilder): bool  [BUILDER:OP-IS-VISITED]

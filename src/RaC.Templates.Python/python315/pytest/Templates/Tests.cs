@@ -31,7 +31,8 @@ public class Conftest : PythonTemplate
 
 /// <summary>
 /// One test per criterion, marked with its qualified ID, which fails with the reason from the catalogue. The developer
-/// writes the test, so RaC creates the file once and leaves it alone.
+/// writes the test, so RaC creates the file once and leaves it alone. pytest and the requirements package are both
+/// installed packages, so isort puts them in one block.
 /// </summary>
 public class ContractTest : PythonTemplate
 {
@@ -46,7 +47,6 @@ public class ContractTest : PythonTemplate
         var id = Identifier(criterion.LocalId);
         return Code.Of($$"""
             import pytest
-
             from {{Identifier(workspace.RequirementsModule)}}.ids_g import {{id}}
 
 

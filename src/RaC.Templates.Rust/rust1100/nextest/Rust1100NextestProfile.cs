@@ -16,10 +16,14 @@ public class Rust1100NextestProfile : RustProfile
     public override IReadOnlyList<FileTemplate<RustWorkspace>> Templates { get; } =
     [
         new GitAttributes(),
+        new GitIgnore(),
         new WorkspaceManifest(),
         new NextestConfig(),
         new Toolchain(),
         new ToolchainImage(),
+        new CargoConfig(),
+        new ProductManifest(),
+        new ProductSources(),
         new RequirementsManifest(),
         new RequirementsLib(),
         new Catalogue(),

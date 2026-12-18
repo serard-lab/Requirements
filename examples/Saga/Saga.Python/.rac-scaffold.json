@@ -1,0 +1,21 @@
+{
+  "component": "SAGA",
+  "profile": "python/python315/pytest",
+  "generator": "1.3.0",
+  "generated": {
+    "packages/saga-requirements/src/saga_requirements/ids_g.py": "sha256:2f7e85174bc83cf331c18d03b7027e7b3d842d992baf426220fa9f3bc24c7a47"
+  },
+  "sources": {
+    "tests/acceptance/test_ac_comp_001.py": "SAGA:AC-COMP-001",
+    "tests/acceptance/test_ac_comp_002.py": "SAGA:AC-COMP-002",
+    "tests/acceptance/test_ac_comp_003.py": "SAGA:AC-COMP-003",
+    "tests/acceptance/test_ac_comp_004.py": "SAGA:AC-COMP-004",
+    "tests/acceptance/test_ac_comp_005.py": "SAGA:AC-COMP-005",
+    "tests/acceptance/test_ac_comp_006.py": "SAGA:AC-COMP-006",
+    "tests/acceptance/test_ac_res_001.py": "SAGA:AC-RES-001",
+    "tests/acceptance/test_ac_res_002.py": "SAGA:AC-RES-002",
+    "tests/acceptance/test_ac_res_003.py": "SAGA:AC-RES-003",
+    "tests/acceptance/test_ac_retry_001.py": "SAGA:AC-RETRY-001",
+    "tests/acceptance/test_ac_retry_002.py": "SAGA:AC-RETRY-002"
+  }
+}

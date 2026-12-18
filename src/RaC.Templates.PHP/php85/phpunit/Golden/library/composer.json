@@ -1,0 +1,26 @@
+{
+  "name": "rac-local/library-workspace",
+  "type": "project",
+  "require": {
+    "php": ">=8.5",
+    "rac-local/library": "0.1.0",
+    "rac-local/library-requirements": "0.0.0"
+  },
+  "require-dev": {
+    "phpunit/phpunit": "13.5.3"
+  },
+  "repositories": [
+    {
+      "type": "path",
+      "url": "packages/*"
+    }
+  ],
+  "autoload-dev": {
+    "psr-4": {
+      "Library\\Tests\\": "tests/"
+    }
+  },
+  "scripts": {
+    "test": "phpunit"
+  }
+}

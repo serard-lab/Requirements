@@ -1,0 +1,79 @@
+[
+  {
+    "Name": "reserve-twice",
+    "File": "crates/saga/src/order_saga.rs",
+    "Old": "placed.order_id == *order_id && !self.reserved =>",
+    "New": "placed.order_id == *order_id =>",
+    "Expect": [
+      "SAGA:AC-RES-001"
+    ]
+  },
+  {
+    "Name": "pay-for-any-order",
+    "File": "crates/saga/src/order_saga.rs",
+    "Old": "if stock.order_id == *order_id && self.reserved && self.attempt == 0 =>",
+    "New": "if self.reserved && self.attempt == 0 =>",
+    "Expect": [
+      "SAGA:AC-RES-003"
+    ]
+  },
+  {
+    "Name": "pay-again",
+    "File": "crates/saga/src/order_saga.rs",
+    "Old": "if stock.order_id == *order_id && self.reserved && self.attempt == 0 =>",
+    "New": "if stock.order_id == *order_id && self.reserved =>",
+    "Expect": [
+      "SAGA:AC-RES-002",
+      "SAGA:AC-RES-003"
+    ]
+  },
+  {
+    "Name": "accept-stale-rejections",
+    "File": "crates/saga/src/order_saga.rs",
+    "Old": "                    && rejected.attempt == self.attempt\n",
+    "New": "",
+    "Expect": [
+      "SAGA:AC-RETRY-002"
+    ]
+  },
+  {
+    "Name": "retry-without-the-switch",
+    "File": "crates/saga/src/order_saga.rs",
+    "Old": "if self.context.payment_retry && self.attempt == 1 {",
+    "New": "if self.attempt == 1 {",
+    "Expect": [
+      "SAGA:AC-COMP-001"
+    ]
+  },
+  {
+    "Name": "retry-forever",
+    "File": "crates/saga/src/order_saga.rs",
+    "Old": "if self.context.payment_retry && self.attempt == 1 {",
+    "New": "if self.context.payment_retry {",
+    "Expect": [
+      "SAGA:AC-RETRY-002",
+      "SAGA:AC-COMP-002"
+    ]
+  },
+  {
+    "Name": "release-twice",
+    "File": "crates/saga/src/order_saga.rs",
+    "Old": "                    && !self.releasing =>",
+    "New": "                    =>",
+    "Expect": [
+      "SAGA:AC-COMP-001",
+      "SAGA:AC-COMP-002",
+      "SAGA:AC-RETRY-002"
+    ]
+  },
+  {
+    "Name": "cancel-twice",
+    "File": "crates/saga/src/order_saga.rs",
+    "Old": "if release.order_id == *order_id && self.releasing && !self.cancelled =>",
+    "New": "if release.order_id == *order_id && self.releasing =>",
+    "Expect": [
+      "SAGA:AC-COMP-001",
+      "SAGA:AC-COMP-002"
+    ]
+  }
+]

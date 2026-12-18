@@ -1,0 +1,14 @@
+{
+  "name": "rac-local/saga",
+  "version": "0.1.0",
+  "description": "An order saga with payment retry and compensation.",
+  "type": "library",
+  "require": {
+    "php": ">=8.5"
+  },
+  "autoload": {
+    "psr-4": {
+      "Saga\\": "src/"
+    }
+  }
+}

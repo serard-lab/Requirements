@@ -1,0 +1,12 @@
+{
+  "target": "php",
+  "default": "8.5",
+  "versions": {
+    "8.5": {
+      "build": "toolchains/php-8.5.Containerfile"
+    }
+  },
+  "publish": [
+    "rac-local/result"
+  ]
+}

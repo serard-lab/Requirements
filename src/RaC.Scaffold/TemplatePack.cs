@@ -1,4 +1,5 @@
 using System.Text.RegularExpressions;
+using RaC.Scaffold.Languages;
 using RaC.Scaffold.Rendering;
 
 namespace RaC.Scaffold;
@@ -37,6 +38,9 @@ public abstract class TemplatePack
 {
     /// <summary>The target, in lower case, such as typescript.</summary>
     public abstract string Name { get; }
+
+    /// <summary>The target as the end of a workspace's folder, such as TypeScript in Builder.TypeScript.</summary>
+    public virtual string Folder => Naming.Pascal(Name);
 
     /// <summary>Every version and variant, such as ts7/vitest and ts8/vitest.</summary>
     public abstract IReadOnlyList<Profile> Profiles { get; }

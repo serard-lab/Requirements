@@ -31,10 +31,10 @@ public sealed class PhpPack : TemplatePack
         new("docker.io/library/composer:2", "sha256:25dd5de7533c436451493efa4f12e49773629edd1e695d3f5d57d01933ff4ce4");
 
     /// <summary>Source for PHP 8.4, tested on 8.4 and on 8.5.</summary>
-    public static PhpVersion Php84 { get; } = new("php84", "1.0.0", "sha256:5bb300db135e80dcd0eafbca2a486590ce443284183fe36dbeec1c743ac2819e",
+    public static PhpVersion Php84 { get; } = new("php84", "1.1.0", "sha256:2fd9018be0fcff9be88be9e8b39d83327ec333fc027d2a4d625c38c0e19a08c4",
         Php: "8.4", [Php84Runtime, Php85Runtime], ComposerImage, PhpUnit: "13.5.3");
 
-    public static PhpVersion Php85 { get; } = new("php85", "1.0.0", "sha256:92643cb5aa7b1ac5d183ea151765d9dd9abfedbde6cfe579520d767fa3028ece",
+    public static PhpVersion Php85 { get; } = new("php85", "1.1.0", "sha256:bd7c1f97dbd491373b42c9683c19ca311becd1202f60ade28a874096ac4f55b9",
         Php: "8.5", [Php85Runtime], ComposerImage, PhpUnit: "13.5.3");
 
     private readonly IReadOnlyList<Profile> profiles;
@@ -57,6 +57,7 @@ public sealed class PhpPack : TemplatePack
     }
 
     public override string Name => "php";
+    public override string Folder => "PHP";
     public override IReadOnlyList<Profile> Profiles => profiles;
     public override string DefaultVersion => Php85.Name;
 }

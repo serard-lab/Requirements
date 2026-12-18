@@ -1,9 +1,12 @@
 <Project>
   <!-- Build metadata stays in obj. Products take no compiler or SDK reference. -->
   <PropertyGroup>
-    <!-- A product is a .CSharp project, such as examples/Result/Result.CSharp. RaC's own projects, such as RaC.Templates.CSharp, are not. -->
+    <!-- A product is a .CSharp project, such as examples/Result/Result.CSharp/Result.CSharp. RaC's own projects, such as RaC.Templates.CSharp, are not. -->
     <IsRacProduct Condition="'$(IsRacProduct)' == '' and $(MSBuildProjectName.EndsWith('.CSharp')) and !$(MSBuildProjectName.StartsWith('RaC.'))">true</IsRacProduct>
+    <!-- dotnet pack publishes a product: its package goes straight to the local registry. -->
+    <PackageOutputPath Condition="'$(IsRacProduct)' == 'true'">$(RacNuGetRegistry)feed</PackageOutputPath>
   </PropertyGroup>
+  <Import Project="$(RacNuGetRegistry)Publish.targets" />
   <Target Name="RecordSemanticInputs" BeforeTargets="CoreCompile"
           Condition="'$(DesignTimeBuild)' != 'true' and ('$(IsRacProduct)' == 'true' or $(MSBuildProjectName.EndsWith('.Rac')) or '$(IsTestProject)' == 'true')">
     <GetFileHash Files="@(Compile)" Algorithm="SHA256">
@@ -12,6 +15,8 @@
     <ItemGroup>
       <_SemanticInput Include="@(ReferencePathWithRefAssemblies->'R|%(FullPath)')" />
       <_SemanticInput Include="@(_SemanticSource->'S|%(FileHash)|%(FullPath)')" />
+      <!-- Source generators write code that the sources use, such as the builders of Builder.Rac's [Builder] classes. -->
+      <_SemanticInput Include="@(Analyzer->'A|%(FullPath)')" />
       <_SemanticInput Include="$(DefineConstants)" />
     </ItemGroup>
     <WriteLinesToFile File="$(IntermediateOutputPath)rac.inputs" Lines="@(_SemanticInput)" Overwrite="true" WriteOnlyWhenDifferent="true" />
@@ -26,5 +31,42 @@
     </ItemGroup>
     <Error Condition="'@(InvalidProductReference)' != ''"
            Text="Product projects must not reference RaC. Found @(InvalidProductReference)." />
+  </Target>
+  <!-- MSBuild takes the files in NuGet's cache for immutable, so it does not see that a product was published again under
+       the same version. The package in the registry tells it. -->
+  <Target Name="WatchPublishedProducts" BeforeTargets="CoreCompile">
+    <ItemGroup>
+      <_RegistryPackage Include="@(ReferencePathWithRefAssemblies->HasMetadata('NuGetPackageId')->'$(RacNuGetRegistry)feed/%(NuGetPackageId).%(NuGetPackageVersion).nupkg')" />
+      <CustomAdditionalCompileInputs Include="@(_RegistryPackage)" Condition="Exists('%(FullPath)')" />
+    </ItemGroup>
+  </Target>
+  <!-- NuGet keeps one copy of each version, and would not notice that a package was rebuilt. Remove the copy when it
+       differs, so that the next restore takes the new package. -->
+  <Target Name="RefreshPublishedProduct" AfterTargets="Pack"
+          Condition="'$(IsRacProduct)' == 'true' and '$(IsPackable)' == 'true' and '$(IsInnerBuild)' != 'true'">
+    <XmlPeek XmlInputPath="$(RestoreConfigFile)" Query="//packageSource[@key='rac-local']/package[@pattern='$(PackageId)']/@pattern">
+      <Output TaskParameter="Result" PropertyName="_RegisteredPattern" />
+    </XmlPeek>
+    <Error Condition="'$(_RegisteredPattern)' == ''"
+           Text="Add &lt;package pattern=&quot;$(PackageId)&quot; /&gt; to rac-local in $(RestoreConfigFile). Without it, $(PackageId) would be taken from nuget.org." />
+    <!-- Otherwise the repository builds only where a package of the older version is left in the registry. -->
+    <ItemGroup>
+      <_CentralVersion Include="@(PackageVersion->'%(Version)')" Condition="'%(Identity)' == '$(PackageId)'" />
+    </ItemGroup>
+    <Error Condition="'@(_CentralVersion)' != '' and '@(_CentralVersion)' != '$(PackageVersion)'"
+           Text="$(PackageId) is version $(PackageVersion), but Directory.Packages.props asks for @(_CentralVersion). Change both together." />
+    <PropertyGroup>
+      <_PublishedPackage>$(PackageOutputPath)/$(PackageId).$(PackageVersion).nupkg</_PublishedPackage>
+      <_CachedPackage>$([MSBuild]::EnsureTrailingSlash('$(NuGetPackageRoot)'))$(PackageId.ToLowerInvariant())/$(PackageVersion.ToLowerInvariant())</_CachedPackage>
+      <_CachedHashFile>$(_CachedPackage)/$(PackageId.ToLowerInvariant()).$(PackageVersion.ToLowerInvariant()).nupkg.sha512</_CachedHashFile>
+    </PropertyGroup>
+    <Error Condition="'$(NuGetPackageRoot)' == ''" Text="Restore $(MSBuildProjectName) before it is packed." />
+    <GetFileHash Files="$(_PublishedPackage)" Algorithm="SHA512" HashEncoding="base64">
+      <Output TaskParameter="Hash" PropertyName="_PublishedHash" />
+    </GetFileHash>
+    <ReadLinesFromFile File="$(_CachedHashFile)" Condition="Exists('$(_CachedHashFile)')">
+      <Output TaskParameter="Lines" PropertyName="_CachedHash" />
+    </ReadLinesFromFile>
+    <RemoveDir Directories="$(_CachedPackage)" Condition="Exists('$(_CachedPackage)') and '$(_CachedHash)' != '$(_PublishedHash)'" />
   </Target>
 </Project>

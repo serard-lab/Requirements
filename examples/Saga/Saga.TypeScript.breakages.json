@@ -1,0 +1,79 @@
+[
+  {
+    "Name": "reserve-twice",
+    "File": "packages/saga/src/order-saga.ts",
+    "Old": "      message.orderId === orderId &&\n      !this.#reserved\n",
+    "New": "      message.orderId === orderId\n",
+    "Expect": [
+      "SAGA:AC-RES-001"
+    ]
+  },
+  {
+    "Name": "pay-for-any-order",
+    "File": "packages/saga/src/order-saga.ts",
+    "Old": "      message instanceof StockReserved &&\n      message.orderId === orderId &&\n",
+    "New": "      message instanceof StockReserved &&\n",
+    "Expect": [
+      "SAGA:AC-RES-003"
+    ]
+  },
+  {
+    "Name": "pay-again",
+    "File": "packages/saga/src/order-saga.ts",
+    "Old": "      this.#reserved &&\n      this.#attempt === 0\n",
+    "New": "      this.#reserved\n",
+    "Expect": [
+      "SAGA:AC-RES-002",
+      "SAGA:AC-RES-003"
+    ]
+  },
+  {
+    "Name": "accept-stale-rejections",
+    "File": "packages/saga/src/order-saga.ts",
+    "Old": "      message.attempt === this.#attempt &&\n",
+    "New": "",
+    "Expect": [
+      "SAGA:AC-RETRY-002"
+    ]
+  },
+  {
+    "Name": "retry-without-the-switch",
+    "File": "packages/saga/src/order-saga.ts",
+    "Old": "if (this.#context.paymentRetry && this.#attempt === 1) {",
+    "New": "if (this.#attempt === 1) {",
+    "Expect": [
+      "SAGA:AC-COMP-001"
+    ]
+  },
+  {
+    "Name": "retry-forever",
+    "File": "packages/saga/src/order-saga.ts",
+    "Old": "if (this.#context.paymentRetry && this.#attempt === 1) {",
+    "New": "if (this.#context.paymentRetry) {",
+    "Expect": [
+      "SAGA:AC-RETRY-002",
+      "SAGA:AC-COMP-002"
+    ]
+  },
+  {
+    "Name": "release-twice",
+    "File": "packages/saga/src/order-saga.ts",
+    "Old": "      message.attempt === this.#attempt &&\n      !this.#releasing\n",
+    "New": "      message.attempt === this.#attempt\n",
+    "Expect": [
+      "SAGA:AC-COMP-001",
+      "SAGA:AC-COMP-002",
+      "SAGA:AC-RETRY-002"
+    ]
+  },
+  {
+    "Name": "cancel-twice",
+    "File": "packages/saga/src/order-saga.ts",
+    "Old": "      this.#releasing &&\n      !this.#cancelled\n",
+    "New": "      this.#releasing\n",
+    "Expect": [
+      "SAGA:AC-COMP-001",
+      "SAGA:AC-COMP-002"
+    ]
+  }
+]

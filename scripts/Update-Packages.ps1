@@ -8,6 +8,7 @@ Condition is resolved exactly as restore resolves it. Each resulting package x f
 checked against nuget.org: a newer version is proposed only if its catalog assets (lib/, ref/,
 runtimes/*/lib/, else its dependency groups) are compatible with that framework. An element used
 by several frameworks receives the highest version compatible with all of them.
+Packages that Registries/.nuget/nuget.config takes from the local registry are skipped.
 Without -Apply the updates are listed and chosen interactively. -WhatIf runs the whole analysis,
 selects every compatible update and prints it without prompting or writing. -Apply writes the
 selected versions, then runs dotnet restore on the referencing projects and restores the original

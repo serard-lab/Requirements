@@ -11,6 +11,18 @@ public class GitAttributes : RustTemplate
 }
 
 /// <summary>
+/// .gitignore: what rac and the tools write into the workspace, such as the test results in .rac and the dependencies
+/// that rac install puts where editors find them.
+/// </summary>
+public class GitIgnore : RustTemplate
+{
+    public override IEnumerable<PlannedFile> Plan(RustWorkspace workspace) => [File(".gitignore", Code.Of($"""
+        .rac/
+        target/
+        """))];
+}
+
+/// <summary>
 /// The workspace's Cargo.toml: every crate in crates/, and the package settings they share. The image pins the
 /// toolchain, so the workspace has no rust-toolchain.toml, which would make rustup download another one.
 /// </summary>
@@ -44,18 +56,20 @@ public class NextestConfig : RustTemplate
         """))];
 }
 
-/// <summary>rac.toolchain.json: the Containerfile that rac test builds the workspace's image from.</summary>
+/// <summary>rac.toolchain.json: the Containerfile that rac test builds the workspace's image from, and the crate that rac publish packs.</summary>
 public class Toolchain : RustTemplate
 {
-    public override IEnumerable<PlannedFile> Plan(RustWorkspace workspace) =>
-    [
-        Json("rac.toolchain.json", new JsonObject
+    public override IEnumerable<PlannedFile> Plan(RustWorkspace workspace)
+    {
+        var settings = new JsonObject
         {
             ["target"] = "rust",
             ["default"] = workspace.Version.Rust,
             ["versions"] = new JsonObject { [workspace.Version.Rust] = new JsonObject { ["build"] = workspace.Containerfile } }
-        })
-    ];
+        };
+        if (workspace.Product != null) settings["publish"] = new JsonArray(workspace.Product.Crate);
+        return [Json("rac.toolchain.json", settings)];
+    }
 }
 
 /// <summary>

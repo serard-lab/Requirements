@@ -4,8 +4,9 @@ using RaC.Templates.TypeScript.Ts7.Vitest.Templates;
 namespace RaC.Templates.TypeScript.Ts7.Vitest;
 
 /// <summary>
-/// TypeScript 7 with Vitest. tsc only checks types: Node and Vitest run the sources as they are, so imports name the
-/// .ts files and nothing is written inside a source folder. Its expected output is in Golden/.
+/// TypeScript 7 with Vitest: npm workspaces with the product's package, a requirements package and a tests package. tsc
+/// only checks types: Node and Vitest run the sources as they are, so imports name the .ts files and nothing is written
+/// inside a source folder. Only rac publish compiles the product. Its expected output is in Golden/.
 /// </summary>
 public class Ts7VitestProfile : TypeScriptProfile
 {
@@ -15,11 +16,16 @@ public class Ts7VitestProfile : TypeScriptProfile
     public override IReadOnlyList<FileTemplate<TypeScriptWorkspace>> Templates { get; } =
     [
         new GitAttributes(),
+        new GitIgnore(),
         new RootPackage(),
         new TsConfig(),
         new VitestConfig(),
         new Toolchain(),
         new ToolchainImage(),
+        new NpmConfig(),
+        new ProductManifest(),
+        new ProductBuildConfig(),
+        new ProductSources(),
         new RequirementsPackage(),
         new RequirementsIndex(),
         new Catalogue(),

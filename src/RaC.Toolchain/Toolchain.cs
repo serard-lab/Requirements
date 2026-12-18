@@ -67,6 +67,8 @@ public sealed record ToolchainFile : ToolchainOptions
 
     [JsonPropertyName("$schema")] public string? Schema { get; init; }
     public string? Target { get; init; }
+    /// <summary>The products of this workspace that rac publish puts in the local registry, by their package names.</summary>
+    public string[]? Publish { get; init; }
     public Dictionary<string, ToolchainOptions>? Targets { get; init; }
 
     public static ToolchainFile Read(string path) => Parse(File.ReadAllText(path), path);
@@ -77,6 +79,10 @@ public sealed record ToolchainFile : ToolchainOptions
         {
             var file = JsonSerializer.Deserialize<ToolchainFile>(text, Json) ?? throw new InvalidDataException("the file is empty.");
             if (file.Target is null == file.Targets is null) throw new InvalidDataException("set either 'target' (a workspace) or 'targets' (shared defaults).");
+            if (file.Publish != null && file.Target == null) throw new InvalidDataException("'publish' belongs to a workspace, so it needs 'target'.");
+            // Names become command-line arguments, so one must never look like an option.
+            foreach (var name in file.Publish ?? [])
+                if (!Regex.IsMatch(name, @"\A(@?[A-Za-z0-9][A-Za-z0-9_.-]*/)?[A-Za-z0-9][A-Za-z0-9_.-]*\z")) throw new InvalidDataException($"'publish' holds '{name}', which is not a package name.");
             file.Check();
             foreach (var options in file.Targets?.Values ?? Enumerable.Empty<ToolchainOptions>()) options.Check();
             return file;
@@ -90,7 +96,7 @@ public sealed record ToolchainFile : ToolchainOptions
 
 /// <summary>What runs for one workspace: its target, versions and images, each with its source.</summary>
 public sealed record Toolchain(string Workspace, string Target, Setting<string[]> Platforms, Setting<string> Default,
-    Setting<Dictionary<string, ImageSpec>> Versions, string BuildDirectory, Setting<string> Pull, Setting<string?> Arch, Setting<string[]> Env)
+    Setting<Dictionary<string, ImageSpec>> Versions, string BuildDirectory, Setting<string> Pull, Setting<string?> Arch, Setting<string[]> Env, string[] Publish)
 {
     /// <summary>The version name used for an image given with --image.</summary>
     public const string CustomVersion = "custom";
@@ -155,6 +161,6 @@ public sealed record Toolchain(string Workspace, string Target, Setting<string[]
             platforms = new([overrides.Platform], "--platform");
         }
         return new(directory, target, platforms, standard, versions, defining < 0 ? directory : layers[defining].Directory,
-            Pick(o => o.Pull, "missing"), Pick(o => o.Arch, (string?)null), Pick(o => o.Env, []));
+            Pick(o => o.Pull, "missing"), Pick(o => o.Arch, (string?)null), Pick(o => o.Env, []), own?.Publish ?? []);
     }
 }

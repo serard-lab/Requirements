@@ -1,0 +1,13 @@
+{
+  "saga_acceptance::acceptance::ac_comp_001::check": "SAGA:AC-COMP-001",
+  "saga_acceptance::acceptance::ac_comp_002::check": "SAGA:AC-COMP-002",
+  "saga_acceptance::acceptance::ac_comp_003::check": "SAGA:AC-COMP-003",
+  "saga_acceptance::acceptance::ac_comp_004::check": "SAGA:AC-COMP-004",
+  "saga_acceptance::acceptance::ac_comp_005::check": "SAGA:AC-COMP-005",
+  "saga_acceptance::acceptance::ac_comp_006::check": "SAGA:AC-COMP-006",
+  "saga_acceptance::acceptance::ac_res_001::check": "SAGA:AC-RES-001",
+  "saga_acceptance::acceptance::ac_res_002::check": "SAGA:AC-RES-002",
+  "saga_acceptance::acceptance::ac_res_003::check": "SAGA:AC-RES-003",
+  "saga_acceptance::acceptance::ac_retry_001::check": "SAGA:AC-RETRY-001",
+  "saga_acceptance::acceptance::ac_retry_002::check": "SAGA:AC-RETRY-002"
+}

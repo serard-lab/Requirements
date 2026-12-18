@@ -1,0 +1,8 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- From a built specification to the models that the template packs and transformers read. -->
+  <ItemGroup>
+    <ProjectReference Include="../RaC.Compiler/RaC.Compiler.csproj" />
+    <ProjectReference Include="../RaC.Scaffold/RaC.Scaffold.csproj" />
+    <ProjectReference Include="../RaC.Templates.CSharp/RaC.Templates.CSharp.csproj" />
+  </ItemGroup>
+</Project>

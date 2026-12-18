@@ -1,0 +1,10 @@
+[package]
+name = "builder"
+description = "Build a document step by step."
+version = "0.1.0"
+edition.workspace = true
+rust-version.workspace = true
+publish = ["rac-local"]
+
+[dependencies]
+result = { version = "0.1.0", registry = "rac-local" }

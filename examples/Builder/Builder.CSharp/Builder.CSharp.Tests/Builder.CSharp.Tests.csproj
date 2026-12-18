@@ -1,0 +1,15 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- The tests of FrenchExDev.Net.Builder, copied with the product. They show that the copy behaves as the reference. -->
+  <ItemGroup>
+    <PackageReference Include="coverlet.collector" />
+    <PackageReference Include="Microsoft.NET.Test.Sdk" />
+    <PackageReference Include="xunit" />
+    <PackageReference Include="xunit.runner.visualstudio" />
+  </ItemGroup>
+  <ItemGroup>
+    <ProjectReference Include="../Builder.CSharp/Builder.CSharp.csproj" />
+    <ProjectReference Include="../Builder.CSharp.Generator/Builder.CSharp.Generator.csproj" OutputItemType="Analyzer" ReferenceOutputAssembly="false" />
+    <!-- The compiler that loads the generator, at the generator's Roslyn version: the SDK's may be older. -->
+    <PackageReference Include="Microsoft.Net.Compilers.Toolset" PrivateAssets="all" />
+  </ItemGroup>
+</Project>

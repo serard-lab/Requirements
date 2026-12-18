@@ -57,6 +57,10 @@ public sealed partial class PhpLanguage : ILanguage
         return Code.Escaped(result.Append('"').ToString());
     }
 
+    /// <summary>Text for a line of a PHPDoc block: no control or invisible character, and no */, which would end it.</summary>
+    public Code Comment(string text) =>
+        Code.Escaped(string.Concat(text.Select(c => NeedsEscape(c) ? ' ' : c)).Replace("*/", "* /").Trim());
+
     private static bool NeedsEscape(char c) => char.IsControl(c) || Invisible().IsMatch(c.ToString());
 
     // A lone half of a surrogate pair cannot be written in UTF-8, so it is escaped too.

@@ -9,15 +9,23 @@
   <Project Path="src/RaC.Templates.Python/RaC.Templates.Python.csproj" />
   <Project Path="src/RaC.Templates.Rust/RaC.Templates.Rust.csproj" />
   <Project Path="src/RaC.Templates.TypeScript/RaC.Templates.TypeScript.csproj" />
+  <Project Path="src/RaC.Modeling/RaC.Modeling.csproj" />
   <Project Path="src/RaC.Cli/RaC.Cli.csproj" />
   <Project Path="src/RaC.Sdk/RaC.Sdk.csproj" />
   <Folder Name="/examples/Result/">
-    <Project Path="examples/Result/Result.CSharp/Result.CSharp.csproj" />
     <Project Path="examples/Result/Result.Rac/Result.Rac.csproj" />
   </Folder>
+  <Folder Name="/examples/Result/Result.CSharp/">
+    <Project Path="examples/Result/Result.CSharp/Result.CSharp/Result.CSharp.csproj" />
+    <Project Path="examples/Result/Result.CSharp/Result.CSharp.Tests/Result.CSharp.Tests.csproj" />
+  </Folder>
   <Folder Name="/examples/Builder/">
-    <Project Path="examples/Builder/Builder.CSharp/Builder.CSharp.csproj" />
     <Project Path="examples/Builder/Builder.Rac/Builder.Rac.csproj" />
+  </Folder>
+  <Folder Name="/examples/Builder/Builder.CSharp/">
+    <Project Path="examples/Builder/Builder.CSharp/Builder.CSharp/Builder.CSharp.csproj" />
+    <Project Path="examples/Builder/Builder.CSharp/Builder.CSharp.Generator/Builder.CSharp.Generator.csproj" />
+    <Project Path="examples/Builder/Builder.CSharp/Builder.CSharp.Tests/Builder.CSharp.Tests.csproj" />
   </Folder>
   <Folder Name="/examples/Saga/">
     <Project Path="examples/Saga/Saga.CSharp/Saga.CSharp.csproj" />

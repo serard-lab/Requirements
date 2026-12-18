@@ -1,0 +1,18 @@
+[package]
+name = "builder_acceptance"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+autotests = false
+
+[dependencies]
+builder = { path = "../builder" }
+builder_derive = { path = "../builder_derive" }
+
+[dev-dependencies]
+builder_requirements = { path = "../builder_requirements" }
+
+[[test]]
+name = "acceptance"
+path = "tests/acceptance/main.rs"

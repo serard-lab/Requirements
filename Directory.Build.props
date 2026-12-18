@@ -6,6 +6,14 @@
     <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
     <NuGetAudit>false</NuGetAudit>
   </PropertyGroup>
+  <!-- The local registry: products of this repository come from its feed, and everything else from nuget.org. -->
+  <PropertyGroup>
+    <!-- c:\ and C:\ can both reach this file, and NuGet would take them for two different feeds. Use one spelling. -->
+    <RacNuGetRegistry>$(MSBuildThisFileDirectory.Substring(0, 1).ToUpperInvariant())$(MSBuildThisFileDirectory.Substring(1))Registries/.nuget/</RacNuGetRegistry>
+    <RestoreConfigFile>$(RacNuGetRegistry)nuget.config</RestoreConfigFile>
+    <!-- rac loads a specification from its output folder, so the packages that its product uses must be there too. -->
+    <CopyLocalLockFileAssemblies Condition="$(MSBuildProjectName.EndsWith('.Rac'))">true</CopyLocalLockFileAssemblies>
+  </PropertyGroup>
   <!-- A project that is published as a package sets IsPackable to true. -->
   <PropertyGroup>
     <IsPackable>false</IsPackable>

@@ -1,0 +1,15 @@
+[package]
+name = "builder_derive"
+description = "Writes a builder for a struct, #[derive(Builder)], with the builder crate's abstract builder."
+version = "0.2.0"
+edition.workspace = true
+rust-version.workspace = true
+publish = ["rac-local"]
+
+[lib]
+proc-macro = true
+
+[dependencies]
+proc-macro2 = "1"
+quote = "1"
+syn = "2"

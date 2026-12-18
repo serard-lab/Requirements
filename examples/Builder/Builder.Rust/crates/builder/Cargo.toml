@@ -1,0 +1,12 @@
+[package]
+name = "builder"
+description = "Asynchronous object construction, with validation before construction and safe handling of circular object graphs."
+version = "0.2.0"
+edition.workspace = true
+rust-version.workspace = true
+publish = ["rac-local"]
+
+[dependencies]
+result = { version = "0.2.0", registry = "rac-local" }
+tokio = { version = "1", features = ["sync"] }
+tokio-util = "0.7"

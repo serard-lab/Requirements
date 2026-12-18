@@ -1,0 +1,29 @@
+<Project>
+  <!-- A product that another one takes as a package must be in the registry before that one is restored. Both
+       Directory.Solution.targets and Directory.Build.targets import this file, so a solution and a single project
+       restore the same way. List the products in the order of their dependencies. They are packed in Release, as a
+       user of the package gets them. The container that builds rac has no examples, so a missing product is skipped. -->
+  <PropertyGroup>
+    <_ResultProduct>$([MSBuild]::NormalizePath('$(MSBuildThisFileDirectory)../../examples/Result/Result.CSharp/Result.CSharp/Result.CSharp.csproj'))</_ResultProduct>
+  </PropertyGroup>
+  <ItemGroup>
+    <PublishedProduct Include="$(_ResultProduct)" Condition="Exists('$(_ResultProduct)')" />
+  </ItemGroup>
+  <!-- This runs inside a restore. For that step, MSBuild hides restored packages from projects and the dotnet command
+       hides their source files, which would give an empty package. The other properties come from options such as -f or
+       -o, which are meant for the project that is built. RacPublish separates the two evaluations, because the second
+       one must see what the first one restored. It also stops this target from calling itself. -->
+  <PropertyGroup>
+    <_RestoreOnlyProperties>MSBuildIsRestoring;EnableDefaultCompileItems;EnableDefaultEmbeddedResourceItems;EnableDefaultNoneItems</_RestoreOnlyProperties>
+    <_CallerProperties>TargetFramework;RuntimeIdentifier;SelfContained;OutputPath;PackageOutputPath;Version</_CallerProperties>
+  </PropertyGroup>
+  <Target Name="PublishProducts" BeforeTargets="Restore" Condition="'$(RacPublish)' == ''">
+    <ItemGroup>
+      <_ProductToPublish Include="@(PublishedProduct)" Exclude="$(MSBuildProjectFullPath)" />
+    </ItemGroup>
+    <MSBuild Projects="@(_ProductToPublish)" Targets="Restore" Properties="Configuration=Release;RacPublish=restore"
+             RemoveProperties="$(_CallerProperties)" />
+    <MSBuild Projects="@(_ProductToPublish)" Targets="Pack" Properties="Configuration=Release;RacPublish=pack"
+             RemoveProperties="$(_RestoreOnlyProperties);$(_CallerProperties)" />
+  </Target>
+</Project>

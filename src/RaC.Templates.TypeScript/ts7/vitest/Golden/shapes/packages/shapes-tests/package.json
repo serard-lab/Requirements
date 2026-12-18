@@ -1,0 +1,10 @@
+{
+  "name": "@rac-local/shapes-tests",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "dependencies": {
+    "@rac-local/shapes": "0.1.0",
+    "@rac-local/shapes-requirements": "0.0.0"
+  }
+}

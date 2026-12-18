@@ -29,7 +29,7 @@ internal static class GraphChecks
             "Using Result does not imply calling Map");
         Require(graph.Out("BUILDER:TEST:AC-BUILD-001").Any(e => e.Relation == "calls" && e.To == "BUILDER:OP-BUILD"),
             "Missing compiler-resolved call");
-        Require(!graph.Out("BUILDER:TEST:AC-BUILD-001").Any(e => e.To == "BUILDER:OP-ADD-SECTION"),
+        Require(!graph.Out("BUILDER:TEST:AC-BUILD-001").Any(e => e.To == "BUILDER:OP-REFERENCE"),
             "Feature binding was misclassified as a call");
         Require(graph.In("SAGA:REQ-010").Any(e => e.Relation == "verifies" && graph[e.From].Kind == "artefact"),
             "Inspection is absent from the graph");

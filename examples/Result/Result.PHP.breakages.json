@@ -1,0 +1,76 @@
+[
+  {
+    "Name": "never-recover",
+    "File": "packages/result/src/ValidatedResult.php",
+    "Old": "return !$this->isSuccess && $this->validationResults !== [];",
+    "New": "return false;",
+    "Expect": [
+      "RESULT:AC-RECOVER-001"
+    ]
+  },
+  {
+    "Name": "never-tap",
+    "File": "packages/result/src/ValidatedResult.php",
+    "Old": "        if ($this->isSuccess) {\n            $action($this->successValue());\n        }\n",
+    "New": "        if (false) {\n            $action($this->successValue());\n        }\n",
+    "Expect": [
+      "RESULT:AC-TAP-001"
+    ]
+  },
+  {
+    "Name": "ensure-the-opposite",
+    "File": "packages/result/src/ValidatedResult.php",
+    "Old": "return $predicate($value) ? $this : self::failure($errorFactory($value));",
+    "New": "return !$predicate($value) ? $this : self::failure($errorFactory($value));",
+    "Expect": [
+      "RESULT:AC-ENSURE-001"
+    ]
+  },
+  {
+    "Name": "always-fall-back",
+    "File": "packages/result/src/ValidatedResult.php",
+    "Old": "return $this->isSuccess ? $this->successValue() : $fallback;",
+    "New": "return $fallback;",
+    "Expect": [
+      "RESULT:AC-VALUE-002"
+    ]
+  },
+  {
+    "Name": "combine-keeps-the-first-error",
+    "File": "packages/result/src/Result.php",
+    "Old": "            array_push($errors, ...$result->validationResults());",
+    "New": "            if ($errors === []) {\n                array_push($errors, ...$result->validationResults());\n            }",
+    "Expect": [
+      "RESULT:AC-COMBINE-002"
+    ]
+  },
+  {
+    "Name": "catch-every-error",
+    "File": "packages/result/src/Result.php",
+    "Old": "if ($error instanceof $errorClass) {",
+    "New": "if (true) {",
+    "Expect": [
+      "RESULT:AC-TRY-003",
+      "RESULT:AC-TRY-004"
+    ]
+  },
+  {
+    "Name": "catch-no-error",
+    "File": "packages/result/src/Result.php",
+    "Old": "if ($error instanceof $errorClass) {",
+    "New": "if (false) {",
+    "Expect": [
+      "RESULT:AC-TRY-002",
+      "RESULT:AC-TRY-004"
+    ]
+  },
+  {
+    "Name": "recover-a-typed-success",
+    "File": "packages/result/src/TypedResult.php",
+    "Old": "return $this->isSuccess ? $this : self::success($recovery($this->failureError()));",
+    "New": "return self::success($recovery($this->failureError()));",
+    "Expect": [
+      "RESULT:AC-RECOVER-001"
+    ]
+  }
+]

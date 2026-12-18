@@ -1,0 +1,79 @@
+[
+  {
+    "Name": "reserve-twice",
+    "File": "packages/saga/src/saga/order_saga.py",
+    "Old": "message.order_id == order_id and not self._reserved:",
+    "New": "message.order_id == order_id:",
+    "Expect": [
+      "SAGA:AC-RES-001"
+    ]
+  },
+  {
+    "Name": "pay-for-any-order",
+    "File": "packages/saga/src/saga/order_saga.py",
+    "Old": "message.order_id == order_id and self._reserved and self._attempt == 0",
+    "New": "self._reserved and self._attempt == 0",
+    "Expect": [
+      "SAGA:AC-RES-003"
+    ]
+  },
+  {
+    "Name": "pay-again",
+    "File": "packages/saga/src/saga/order_saga.py",
+    "Old": "message.order_id == order_id and self._reserved and self._attempt == 0",
+    "New": "message.order_id == order_id and self._reserved",
+    "Expect": [
+      "SAGA:AC-RES-002",
+      "SAGA:AC-RES-003"
+    ]
+  },
+  {
+    "Name": "accept-stale-rejections",
+    "File": "packages/saga/src/saga/order_saga.py",
+    "Old": "                and message.attempt == self._attempt\n",
+    "New": "",
+    "Expect": [
+      "SAGA:AC-RETRY-002"
+    ]
+  },
+  {
+    "Name": "retry-without-the-switch",
+    "File": "packages/saga/src/saga/order_saga.py",
+    "Old": "if self._context.payment_retry and self._attempt == 1:",
+    "New": "if self._attempt == 1:",
+    "Expect": [
+      "SAGA:AC-COMP-001"
+    ]
+  },
+  {
+    "Name": "retry-forever",
+    "File": "packages/saga/src/saga/order_saga.py",
+    "Old": "if self._context.payment_retry and self._attempt == 1:",
+    "New": "if self._context.payment_retry:",
+    "Expect": [
+      "SAGA:AC-RETRY-002",
+      "SAGA:AC-COMP-002"
+    ]
+  },
+  {
+    "Name": "release-twice",
+    "File": "packages/saga/src/saga/order_saga.py",
+    "Old": "                and not self._releasing\n",
+    "New": "",
+    "Expect": [
+      "SAGA:AC-COMP-001",
+      "SAGA:AC-COMP-002",
+      "SAGA:AC-RETRY-002"
+    ]
+  },
+  {
+    "Name": "cancel-twice",
+    "File": "packages/saga/src/saga/order_saga.py",
+    "Old": "message.order_id == order_id and self._releasing and not self._cancelled",
+    "New": "message.order_id == order_id and self._releasing",
+    "Expect": [
+      "SAGA:AC-COMP-001",
+      "SAGA:AC-COMP-002"
+    ]
+  }
+]

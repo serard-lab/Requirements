@@ -1,5 +1,4 @@
 import pytest
-
 from result_requirements.ids_g import AC_MAP_002
 
 

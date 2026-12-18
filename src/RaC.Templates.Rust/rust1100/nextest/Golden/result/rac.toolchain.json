@@ -5,5 +5,8 @@
     "1.100": {
       "build": "toolchains/rust-1.100.Containerfile"
     }
-  }
+  },
+  "publish": [
+    "result"
+  ]
 }

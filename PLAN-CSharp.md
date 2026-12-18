@@ -12,7 +12,7 @@ The engineer describes intent, reviews the generated interpretation and approves
 
 The [solution](RaC.slnx) now contains eleven projects with native C# acceptance checks. See [build commands and the dependency graph](README.md). Each arrow in the following examples goes from consumer to dependency.
 
-- [Builder.Rac](examples/Builder/Builder.Rac/Builder.Specification.cs) → [Builder.CSharp](examples/Builder/Builder.CSharp/Builder.cs) → [Result.CSharp](examples/Result/Result.CSharp/Result.cs).
+- [Builder.Rac](examples/Builder/Builder.Rac/Builder.Specification.cs) → [Builder.CSharp](examples/Builder/Builder.CSharp/Builder.CSharp/Code.cs) → [Result.CSharp](examples/Result/Result.CSharp/Result.CSharp/Code.cs).
 - [Result.Rac](examples/Result/Result.Rac/Result.Specification.cs) → Result.CSharp.
 - [Saga.Rac](examples/Saga/Saga.Rac/Saga.Specification.cs) → [Saga.CSharp](examples/Saga/Saga.CSharp/OrderSaga.cs).
 - All three .Rac projects reference [RaC.Sdk](src/RaC.Sdk/Model.cs). [RaC.Checks](tests/RaC.Checks/Program.cs) references the three .Rac projects.

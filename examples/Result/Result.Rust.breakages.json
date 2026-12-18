@@ -1,0 +1,56 @@
+[
+  {
+    "Name": "never-recover",
+    "File": "crates/result/src/validated_result.rs",
+    "Old": "if self.is_failure() && !self.validation_results.is_empty() {",
+    "New": "if false {",
+    "Expect": [
+      "RESULT:AC-RECOVER-001"
+    ]
+  },
+  {
+    "Name": "never-tap",
+    "File": "crates/result/src/validated_result.rs",
+    "Old": "if let Some(value) = self.success_value() {\n            action(value);\n        }",
+    "New": "let _ = &mut action;",
+    "Expect": [
+      "RESULT:AC-TAP-001"
+    ]
+  },
+  {
+    "Name": "ensure-the-opposite",
+    "File": "crates/result/src/validated_result.rs",
+    "Old": "Some(value) if !predicate(value.clone()) => Self::failure(error_factory()),",
+    "New": "Some(value) if predicate(value.clone()) => Self::failure(error_factory()),",
+    "Expect": [
+      "RESULT:AC-ENSURE-001"
+    ]
+  },
+  {
+    "Name": "always-fall-back",
+    "File": "crates/result/src/validated_result.rs",
+    "Old": "self.success_value().unwrap_or(fallback)",
+    "New": "fallback",
+    "Expect": [
+      "RESULT:AC-VALUE-002"
+    ]
+  },
+  {
+    "Name": "combine-keeps-the-first-error",
+    "File": "crates/result/src/result.rs",
+    "Old": "ValidatedResult::failures([$($result.validation_results()),+].concat())",
+    "New": "ValidatedResult::failures([$($result.validation_results()),+].concat().into_iter().take(1).collect())",
+    "Expect": [
+      "RESULT:AC-COMBINE-002"
+    ]
+  },
+  {
+    "Name": "catch-no-panic",
+    "File": "crates/result/src/result.rs",
+    "Old": "match panic::catch_unwind(AssertUnwindSafe(factory)) {",
+    "New": "match Ok::<TResult, Box<dyn Any + Send>>(factory()) {",
+    "Expect": [
+      "RESULT:AC-TRY-002"
+    ]
+  }
+]

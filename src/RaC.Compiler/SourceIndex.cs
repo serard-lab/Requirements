@@ -3,6 +3,7 @@ using System.Security.Cryptography;
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp;
 using Microsoft.CodeAnalysis.CSharp.Syntax;
+using Microsoft.CodeAnalysis.Diagnostics;
 using RaC.Graph;
 
 namespace RaC.Compiler;
@@ -11,6 +12,7 @@ public sealed class SourceIndex
 {
     private readonly TraceGraph graph;
     private readonly Dictionary<string, PortableExecutableReference> references = [];
+    private readonly Dictionary<string, AnalyzerFileReference> analyzers = [];
     private readonly Dictionary<string, string> symbols;
     public Dictionary<string, string> Sources { get; } = [];
     public List<Site> Sites { get; } = [];
@@ -21,16 +23,25 @@ public sealed class SourceIndex
         symbols = compiler.Symbols.ToDictionary(p => Key(p.Key), p => p.Value);
         foreach (var assembly in compiler.Symbols.Keys.Select(s => s.Module.Assembly.GetName().Name!).Distinct())
         {
-            // An example lives in a folder named after its family, such as examples/Builder/Builder.Rac.
-            var directory = assembly.EndsWith(".Tests", StringComparison.Ordinal)
-                ? "tests"
-                : Path.Combine("examples", assembly[..assembly.IndexOf('.')]);
+            var directory = assembly.EndsWith(".Tests", StringComparison.Ordinal) ? "tests" : ExampleDirectory(root, assembly);
             var manifest = Path.Combine(BuildFolder(root, directory, assembly, "obj", configuration, framework), "rac.inputs");
             Index(root, assembly, File.ReadAllLines(manifest));
         }
         foreach (var id in symbols.Values)
             if (!Sites.Any(site => site.Id == id && site.Declaration))
                 throw new InvalidDataException($"No declaration found for {id}. Rebuild the solution.");
+    }
+
+    /// <summary>
+    /// The folder, relative to the root, that holds an example's project. An example lives in a folder named after its
+    /// family, such as examples/Builder for Builder.Rac. The C# projects of a family that has several are grouped in
+    /// its .CSharp folder, such as examples/Builder/Builder.CSharp for Builder.CSharp and Builder.CSharp.Generator.
+    /// </summary>
+    public static string ExampleDirectory(string root, string assembly)
+    {
+        var family = assembly[..assembly.IndexOf('.')];
+        var grouped = Path.Combine("examples", family, $"{family}.CSharp");
+        return Directory.Exists(Path.Combine(root, grouped, assembly)) ? grouped : Path.Combine("examples", family);
     }
 
     /// <summary>
@@ -50,9 +61,16 @@ public sealed class SourceIndex
         var parse = new CSharpParseOptions(preprocessorSymbols: inputs.Where(s => !s.Contains('|')));
         var trees = new List<SyntaxTree>();
         var dependencies = new List<MetadataReference>();
+        var generators = new List<ISourceGenerator>();
         foreach (var entry in inputs)
         {
             var parts = entry.Split('|');
+            if (parts[0] == "A")
+            {
+                if (!analyzers.TryGetValue(parts[1], out var analyzer))
+                    analyzers[parts[1]] = analyzer = new AnalyzerFileReference(parts[1], AnalyzerLoader.Instance);
+                generators.AddRange(analyzer.GetGenerators(LanguageNames.CSharp));
+            }
             if (parts[0] == "R")
             {
                 if (!references.TryGetValue(parts[1], out var reference))
@@ -70,8 +88,12 @@ public sealed class SourceIndex
             using var stream = new MemoryStream(bytes);
             trees.Add(CSharpSyntaxTree.ParseText(Microsoft.CodeAnalysis.Text.SourceText.From(stream), parse, path));
         }
-        var compilation = CSharpCompilation.Create(assembly, trees, dependencies,
+        Compilation compilation = CSharpCompilation.Create(assembly, trees, dependencies,
             new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary));
+        // The generated files are compiled but not indexed: they are not in Sources.
+        if (generators.Count > 0)
+            CSharpGeneratorDriver.Create(generators.ToArray(), parseOptions: parse)
+                .RunGeneratorsAndUpdateCompilation(compilation, out compilation, out _);
         var error = compilation.GetDiagnostics().FirstOrDefault(d => d.Severity == DiagnosticSeverity.Error);
         if (error != null) throw new InvalidDataException(error.ToString());
 
@@ -158,6 +180,16 @@ public sealed class SourceIndex
         if (symbol is not IMethodSymbol method) return key;
         var args = method.Parameters.Select(p => Signature(p.Type) + (p.RefKind == RefKind.None ? "" : "&"));
         return $"{key}`{method.Arity}({string.Join(",", args)})";
+    }
+
+    /// <summary>Loads the analyzers of a build into this process. Only trusted builds are indexed, as for the specifications.</summary>
+    private sealed class AnalyzerLoader : IAnalyzerAssemblyLoader
+    {
+        public static readonly AnalyzerLoader Instance = new();
+
+        public void AddDependencyLocation(string fullPath) { }
+
+        public Assembly LoadFromPath(string fullPath) => Assembly.LoadFrom(fullPath);
     }
 
     private static string FullName(INamedTypeSymbol type) => type.ContainingType != null

@@ -15,6 +15,7 @@ public class CSharp15MSTestProfile : CSharpProfile
     public override IReadOnlyList<FileTemplate<CSharpWorkspace>> Templates { get; } =
     [
         new GitAttributes(),
+        new GitIgnore(),
         new GlobalJson(),
         new BuildProps(),
         new PackagesProps(),

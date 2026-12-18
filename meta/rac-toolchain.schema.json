@@ -9,6 +9,12 @@
   "properties": {
     "$schema": { "type": "string" },
     "target": { "type": "string", "description": "The language of this workspace, such as php." },
+    "publish": {
+      "type": "array",
+      "uniqueItems": true,
+      "items": { "type": "string", "pattern": "^(@?[A-Za-z0-9][A-Za-z0-9_.-]*/)?[A-Za-z0-9][A-Za-z0-9_.-]*$" },
+      "description": "The products of this workspace that rac publish puts in the local registry, by their package names. Only a file with 'target' has it."
+    },
     "targets": {
       "type": "object",
       "description": "Defaults for every workspace of a language.",

@@ -50,10 +50,19 @@ public class Catalogue : RustTemplate
             pub struct {{type}};
 
             impl {{type}} {
-                pub const ID: &str = {{Literal(model.QualifiedId(criterion))}};
-                pub const LOCAL_ID: &str = {{Literal(criterion.LocalId)}};
-                pub const FAILURE: &str = {{Literal(model.Failure(criterion))}};
+            {{Constant(Code.Of($"ID"), model.QualifiedId(criterion))}}
+            {{Constant(Code.Of($"LOCAL_ID"), criterion.LocalId)}}
+            {{Constant(Code.Of($"FAILURE"), model.Failure(criterion))}}
             }
             """);
+    }
+
+    /// <summary>A constant as rustfmt writes it: a text that is too long for the line goes to the next one, if it fits there.</summary>
+    protected static Code Constant(Code name, string value)
+    {
+        var text = Code.Of($"{Literal(value)};");
+        var line = Code.Of($"    pub const {name}: &str = {text}");
+        return line.Text.Length > RustLanguage.Width && text.Text.Length + 8 <= RustLanguage.Width
+            ? Code.Of($"    pub const {name}: &str =\n        {text}") : line;
     }
 }

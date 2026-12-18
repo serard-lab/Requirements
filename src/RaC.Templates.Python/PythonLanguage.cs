@@ -19,7 +19,17 @@ public sealed partial class PythonLanguage : ILanguage
         "_", "case", "match", "type"
     ];
 
+    /// <summary>The longest line that Ruff's formatter leaves as it is.</summary>
+    public const int Width = 88;
+
     private PythonLanguage() { }
+
+    /// <summary>
+    /// The text of a docstring, on one line. Line feeds and invisible characters become spaces, and backslashes and quotes
+    /// are escaped, so that nothing ends the docstring.
+    /// </summary>
+    public Code Docstring(string text) => Code.Escaped(string.Concat(text.Select(c => char.IsControl(c) || Invisible().IsMatch(c.ToString()) ? ' ' : c))
+        .Trim().Replace("\\", "\\\\").Replace("\"", "\\\""));
 
     /// <summary>Writes - as _, so AC-MAP-001 gives AC_MAP_001. A keyword gets a final _, as PEP 8 advises.</summary>
     /// <exception cref="ArgumentException">The text is not a plain identifier once converted.</exception>

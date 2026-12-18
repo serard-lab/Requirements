@@ -71,7 +71,7 @@ for (const framework of ['net10.0', 'net11.0']) {
       assert.ok(names.includes(name), name);
     const results = graph.results(trace, 'SAGA:CONTEXT:OrderContext.PaymentRetry');
     assert.deepEqual(new Set(results.map(r => r.node.result.scope)), new Set(['direct', 'retry']));
-    assert.equal(graph.results(trace, 'RESULT:AC-MAP-003')[0].count, 8);
+    assert.equal(graph.results(trace, 'RESULT:AC-MAP-004')[0].count, 8);
     assert.ok(graph.results(trace, 'SAGA:REQ-009').every(r => r.node.result.status === 'pending'));
     assert.equal(graph.results(trace, 'SAGA:REQ-004').length, 0);
     assert.equal(graph.at(trace, saga, 0, 0), undefined);

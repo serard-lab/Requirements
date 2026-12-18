@@ -11,7 +11,7 @@ test('Mermaid preserves relation names and direction and groups repeated peers',
   assert.match(source, /N0 -->\|controlledBy\| N\d+/);
   assert.match(source, /REQ-002<br\/>REQ-005<br\/>REQ-006/);
   assert.doesNotMatch(source, /contains/);
-  const mapped = diagram(trace, 'RESULT:TEST:AC-MAP-003');
+  const mapped = diagram(trace, 'RESULT:TEST:AC-MAP-004');
   assert.match(mapped, /N0\["TEST<br\/>[^"]*PASSED default local x8/);
   assert.doesNotMatch(mapped, /resultOf|EVIDENCE/);
 });

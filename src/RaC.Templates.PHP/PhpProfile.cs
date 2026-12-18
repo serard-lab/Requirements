@@ -17,7 +17,16 @@ public sealed class PhpWorkspace(ScaffoldModel model, PhpVersion version)
     /// <summary>The specification ID in Pascal case, such as Result. It begins every namespace.</summary>
     public string Namespace { get; } = Naming.Pascal(model.Id);
 
-    public string RootPackage => $"rac-local/{Name}";
+    /// <summary>The root package. It takes the name of the specification, unless a product package already has it.</summary>
+    public string RootPackage => Product == null ? $"{PhpTransformer.Vendor}/{Name}" : $"{PhpTransformer.Vendor}/{Name}-workspace";
+
+    /// <summary>The product's package, or null when the model has only criteria.</summary>
+    public PhpProduct? Product { get; } = model.Product == null ? null : Distinct(new(model.Product), Naming.Kebab(model.Id));
+
+    private static PhpProduct Distinct(PhpProduct product, string name) =>
+        product.Folder != $"packages/{name}-requirements" ? product
+            : throw new ArgumentException($"The package of {product.Model.Name} would be the one of the requirements.", nameof(product));
+
     public string RequirementsPackage => $"rac-local/{Name}-requirements";
     public string RequirementsFolder => $"packages/{Name}-requirements";
     public string RequirementsNamespace => $@"{Namespace}\Requirements";
@@ -31,10 +40,33 @@ public sealed class PhpWorkspace(ScaffoldModel model, PhpVersion version)
     public static string Containerfile(PhpRuntime runtime) => $"toolchains/php-{runtime.Version}.Containerfile";
 }
 
+/// <summary>The package of a product, such as rac-local/result for Result, with the packages of the products it uses.</summary>
+public sealed class PhpProduct(ProductModel model)
+{
+    public ProductModel Model => model;
+    public string Package { get; } = $"{PhpTransformer.Vendor}/{PhpTransformer.Package(model.Name)}";
+    public string Folder { get; } = $"packages/{PhpTransformer.Package(model.Name)}";
+
+    /// <summary>The namespace of the product's classes, such as Result.</summary>
+    public string Namespace { get; } = PhpTransformer.Namespace(model.Name);
+
+    /// <summary>
+    /// The packages of the other products that this one uses, in the order of their names, with their versions. rac copies
+    /// the local registry to .rac/registry before each run, and the root composer.json takes them from there.
+    /// </summary>
+    public IReadOnlyList<(string Package, string Version)> Dependencies { get; } = [.. model.Dependencies.Select(component =>
+    {
+        var version = model.DependencyVersions.GetValueOrDefault(component) ?? throw new ArgumentException($"{model.Name} uses {component}, whose version is unknown.", nameof(model));
+        return ($"{PhpTransformer.Vendor}/{PhpTransformer.Package(component)}", version);
+    })];
+}
+
 /// <summary>A PHP profile: one PHP version and one test framework.</summary>
 public abstract class PhpProfile : Profile<PhpWorkspace>
 {
     public abstract override PhpVersion Version { get; }
+
+    public override bool WritesProduct => true;
 
     protected override PhpWorkspace Workspace(ScaffoldModel model) => new(model, Version);
 }

@@ -5,5 +5,8 @@
     "26": {
       "build": "toolchains/typescript-26.Containerfile"
     }
-  }
+  },
+  "publish": [
+    "@rac-local/result"
+  ]
 }

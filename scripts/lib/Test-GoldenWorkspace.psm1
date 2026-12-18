@@ -2,6 +2,41 @@
 Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Stop'
 
+# The fixtures whose product uses the product of another one, as StandardFixtures declares them.
+$script:dependencies = @{ builder = 'result' }
+
+# The PHP linters, which Composer installs in a folder of their own in the container. rac run has installed the
+# workspace's packages, which PHPStan reads.
+$script:phpTools = 'COMPOSER_HOME=/tmp/rac-php-tools composer global require --no-interaction --no-progress --quiet phpstan/phpstan:2.4.0 friendsofphp/php-cs-fixer:v3.95.33'
+
+# What a new scaffold must pass besides its compiler, by target.
+$script:linters = @{
+    rust = @(('cargo', 'fmt', '--all', '--check'), ('cargo', 'clippy', '--workspace', '--all-targets', '--', '--deny', 'warnings'))
+    # The workspace does not depend on Prettier, so npx fetches this version. tsc checks the rest.
+    typescript = @(, @('npx', '--yes', 'prettier@3.10.3', '--check', '**/*.ts'))
+    # Python checks no types itself, so mypy does, with the workspace's packages installed. Files mounted from Windows look
+    # executable, which a checkout on Linux does not, so Ruff's rule about it is left out.
+    python = @(('uvx', 'ruff@0.17.7', 'format', '--check'), ('uvx', 'ruff@0.17.7', 'check', '--ignore', 'EXE002'),
+        ('uv', 'run', '--with', 'mypy==2.5.0', 'mypy', '--strict', 'packages', 'tests'))
+    # PHP checks no types itself, so PHPStan does, with the workspace's phpstan.dist.neon. The workspace does not depend on
+    # either tool, so Composer installs them outside it. Its .php-cs-fixer.dist.php allows PHP lines newer than PHP-CS-Fixer.
+    php = @(
+        ('sh', '-c', "$script:phpTools && /tmp/rac-php-tools/vendor/bin/phpstan analyse --no-progress --memory-limit=1G"),
+        ('sh', '-c', "$script:phpTools && /tmp/rac-php-tools/vendor/bin/php-cs-fixer check --diff --using-cache=no"))
+}
+
+function Get-WorkspaceLinter {
+    <#
+    .SYNOPSIS
+    Returns the linters that a workspace of a target must pass besides its compiler, each one as a command and its arguments.
+    .PARAMETER Target
+    The target of the workspace's rac.toolchain.json, such as python. A target without linters returns nothing.
+    #>
+    [CmdletBinding()]
+    param([Parameter(Mandatory)][string]$Target)
+    foreach ($linter in $script:linters[$Target]) { if ($linter) { , [string[]]$linter } }
+}
+
 function Find-GoldenWorkspace {
     <#
     .SYNOPSIS
@@ -91,13 +126,23 @@ function Test-GoldenWorkspace {
     Runs rac test on a copy of each golden workspace, and checks that every acceptance test fails as generated.
     .DESCRIPTION
     A new scaffold must install, compile without errors and run, and each of its tests must fail with its qualified ID and the
-    reason from the catalogue. Each version of the workspace's rac.toolchain.json runs, one after the other. The copy goes to .rac/golden, so the golden files stay as they are. Returns one
-    object per workspace, and throws when one of them does not behave like that.
+    reason from the catalogue. The linters of its language must accept it. Each version of the workspace's rac.toolchain.json
+    runs, one after the other. The copy goes to .rac/golden, so the golden files stay as they are. A golden workspace
+    gets registries of its own, which first receive the product that it uses. Returns one object per workspace, and
+    throws when one of them does not behave like that.
+    .PARAMETER Path
+    Workspaces to test instead of the golden ones, such as those that rac scaffold has just written. They are copied too,
+    and take the products that they use from the registries of the repository, unless -Uses is given.
+    .PARAMETER Uses
+    With -Path: workspaces whose products the tested ones use, in the order to publish them. Each run then gets registries
+    of its own, which receive a copy of each, as a golden workspace gets the product of the fixture that it uses.
     #>
     [CmdletBinding()]
     param(
         [Parameter(Mandatory)][string]$WorkspaceRoot,
         [string]$Name = '*',
+        [string[]]$Path,
+        [string[]]$Uses,
         [string]$Rac
     )
     if (-not $Rac) {
@@ -105,17 +150,35 @@ function Test-GoldenWorkspace {
         $Rac = [IO.Path]::Combine($WorkspaceRoot, '.rac', 'bin', $(if ($windows) { 'rac.exe' } else { 'rac' }))
     }
     if (-not (Test-Path -LiteralPath $Rac -PathType Leaf)) { throw "rac not found at $Rac. Run scripts/Initialize-Rac.ps1 first." }
-    $workspaces = @(Find-GoldenWorkspace -WorkspaceRoot $WorkspaceRoot -Name $Name)
+    $workspaces = @(if ($Path) { $Path | ForEach-Object { (Resolve-Path -LiteralPath $_).ProviderPath } }
+        else { Find-GoldenWorkspace -WorkspaceRoot $WorkspaceRoot -Name $Name })
     if (-not $workspaces.Count) { throw "No golden workspace matches '$Name'." }
+    if ($Uses -and -not $Path) { throw '-Uses goes with -Path: a golden workspace uses the product of the fixture that StandardFixtures names.' }
+    $products = @($Uses | Where-Object { $_ } | ForEach-Object { (Resolve-Path -LiteralPath $_).ProviderPath })
     $dash = [char]0x2014
     $failures = @()
     foreach ($workspace in $workspaces) {
-        $label = $workspace.Substring($WorkspaceRoot.Length).TrimStart('\', '/') -replace '\\', '/'
+        $label = $(if ($workspace.StartsWith($WorkspaceRoot)) { $workspace.Substring($WorkspaceRoot.Length).TrimStart('\', '/') } else { $workspace }) -replace '\\', '/'
         # Inside the repository, so that its .container.yaml applies.
-        $copy = [IO.Path]::Combine($WorkspaceRoot, '.rac', 'golden', [guid]::NewGuid().ToString('N'))
+        $root = [IO.Path]::Combine($WorkspaceRoot, '.rac', 'golden', [guid]::NewGuid().ToString('N'))
+        $copy = [IO.Path]::Combine($root, 'workspace')
         try {
-            New-Item -ItemType Directory -Path (Split-Path $copy -Parent) -Force | Out-Null
+            New-Item -ItemType Directory -Path $root -Force | Out-Null
             Copy-Item -LiteralPath $workspace -Destination $copy -Recurse
+            if (-not $Path -or $products.Count) {
+                # rac uses the nearest Registries folder, so what is published here does not reach the user's.
+                New-Item -ItemType Directory -Path ([IO.Path]::Combine($root, 'Registries')) | Out-Null
+                $used = @(if ($Path) { $products } else {
+                        $fixture = $script:dependencies[(Split-Path $workspace -Leaf)]
+                        if ($fixture) { [IO.Path]::Combine((Split-Path $workspace -Parent), $fixture) } })
+                foreach ($source in $used) {
+                    $product = [IO.Path]::Combine($root, 'uses', (Split-Path $source -Leaf))
+                    New-Item -ItemType Directory -Path (Split-Path $product -Parent) -Force | Out-Null
+                    Copy-Item -LiteralPath $source -Destination $product -Recurse
+                    $published = @(& $Rac publish --workspace $product 2>&1 | ForEach-Object { "$_" })
+                    if ($LASTEXITCODE -ne 0) { throw "$label uses the product of $source, which could not be published:`n$($published -join "`n")" }
+                }
+            }
             # Each version runs alone, so that its report is read before the next one replaces it.
             $toolchain = Get-Content -LiteralPath ([IO.Path]::Combine($copy, 'rac.toolchain.json')) -Raw | ConvertFrom-Json
             $versions = @(if ($toolchain.PSObject.Properties['versions']) { $toolchain.versions.PSObject.Properties.Name } else { $null })
@@ -145,6 +208,14 @@ function Test-GoldenWorkspace {
                     elseif (-not "$($test.Message)".Contains("$($test.Name) $dash ")) { $problems += "${at}$($test.Name) failed with '$($test.Message)', not with its reason." }
                 }
                 foreach ($group in $ran | Group-Object Name | Where-Object Count -gt 1) { $problems += "${at}$($group.Name) ran $($group.Count) times." }
+                foreach ($linter in Get-WorkspaceLinter -Target $toolchain.target) {
+                    $arguments = @('run', '--workspace', $copy) + @(if ($version) { '--version', $version }) + '--' + $linter
+                    $lint = @(& $Rac @arguments 2>&1 | ForEach-Object { "$_" })
+                    if ($LASTEXITCODE -ne 0) {
+                        $problems += "${at}$($linter[0..1] -join ' ') does not accept the workspace."
+                        $output += $lint
+                    }
+                }
             }
             $result = [pscustomobject]@{
                 Workspace = $label
@@ -159,7 +230,7 @@ function Test-GoldenWorkspace {
             $result
         }
         finally {
-            Remove-Item -LiteralPath $copy -Recurse -Force -ErrorAction SilentlyContinue
+            Remove-Item -LiteralPath $root -Recurse -Force -ErrorAction SilentlyContinue
         }
     }
     if ($failures.Count) { throw "Golden workspaces that do not behave as generated:`n$($failures -join "`n")" }
@@ -167,4 +238,4 @@ function Test-GoldenWorkspace {
     $global:LASTEXITCODE = 0
 }
 
-Export-ModuleMember -Function 'Find-GoldenWorkspace', 'Read-TestResult', 'Test-GoldenWorkspace'
+Export-ModuleMember -Function 'Get-WorkspaceLinter', 'Find-GoldenWorkspace', 'Read-TestResult', 'Test-GoldenWorkspace'

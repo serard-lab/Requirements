@@ -78,7 +78,7 @@ function New-SourceContainer {
     .SYNOPSIS
     Starts a container that sees the workspace's .NET sources, and returns its ID. The caller removes it.
     .DESCRIPTION
-    The root Directory.* files and the src folder are mounted read-only in /work. Builds write to /work/artifacts,
+    The root Directory.* files, the src folder and the package registries are mounted read-only in /work. Builds write to /work/artifacts,
     inside the container. Only /out, the output folder, is writable on the host.
     .PARAMETER Engine
     Engine name returned by Resolve-ContainerEngine.
@@ -103,7 +103,7 @@ function New-SourceContainer {
     $arguments = @('run', '--detach', '--stop-timeout', '0', '--user', '0:0', '--security-opt', 'label=disable', '--workdir', '/work',
         '--env', 'UseArtifactsOutput=true', '--env', 'ArtifactsPath=/work/artifacts',
         '--volume', 'rac-cache-nuget:/var/cache/rac/rac-cache-nuget', '--env', 'NUGET_PACKAGES=/var/cache/rac/rac-cache-nuget', '--mount', "type=bind,source=$out,target=/out")
-    foreach ($item in @(Get-ChildItem -LiteralPath $root -File -Filter 'Directory.*') + @(Get-Item -LiteralPath (Join-Path $root 'src'))) {
+    foreach ($item in @(Get-ChildItem -LiteralPath $root -File -Filter 'Directory.*') + @('src', 'Registries' | ForEach-Object { Get-Item -LiteralPath (Join-Path $root $_) })) {
         $arguments += '--mount', "type=bind,source=$($item.FullName),target=/work/$($item.Name),readonly"
     }
     return Invoke-ContainerEngine $Engine ($arguments + @('--entrypoint', 'sleep', $Image, 'infinity')) | Select-Object -Last 1

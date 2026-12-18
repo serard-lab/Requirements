@@ -25,6 +25,9 @@ public sealed class Code
     /// <summary>Joins code, such as one entry per criterion.</summary>
     public static Code Join(Code separator, IEnumerable<Code> parts) => new(string.Join(separator.Text, parts.Select(part => part.Text)));
 
+    /// <summary>The code line by line, so that a template can indent it.</summary>
+    public IEnumerable<Code> Lines() => Text.Split('\n').Select(line => new Code(line));
+
     /// <summary>
     /// Marks text as valid code. Call it only in an <see cref="Languages.ILanguage"/>, which escapes the text first.
     /// </summary>

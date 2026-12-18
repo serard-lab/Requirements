@@ -1,0 +1,10 @@
+{
+  "name": "@rac-local/saga-tests",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "dependencies": {
+    "@rac-local/saga": "0.1.0",
+    "@rac-local/saga-requirements": "0.0.0"
+  }
+}

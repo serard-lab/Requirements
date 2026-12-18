@@ -9,7 +9,7 @@ RaC is licensed under the [MIT License](LICENSE). The software it uses keeps its
 | RaC.Sdk and RaC.Graph NuGet packages | None |
 | RaC.Scaffold and RaC.Scaffold.Files, not published yet | None |
 | RaC.Templates.CSharp, RaC.Templates.PHP, RaC.Templates.Python, RaC.Templates.Rust and RaC.Templates.TypeScript, not published yet | None. They are under MIT-0, so the files they generate carry no notice. |
-| The standalone `rac` executable, built locally and not distributed yet | The .NET runtime and YamlDotNet, both MIT. Their notices must go with it when it is distributed. |
+| The standalone `rac` executable, built locally and not distributed yet | The .NET runtime, Roslyn and YamlDotNet, all MIT. Their notices must go with it when it is distributed. |
 | RaC Links, the VS Code extension | The npm packages bundled by [build.cjs](tools/vscode-rac/build.cjs) |
 
 The extension contains `dist/NOTICE.md`, which is generated on each build from the files that were really bundled. It gives the version, license, source link and license text of every package.

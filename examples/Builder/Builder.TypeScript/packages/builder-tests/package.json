@@ -1,0 +1,15 @@
+{
+  "name": "@rac-local/builder-tests",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "postinstall": "node ../builder-gen/src/cli.ts tests/targets.ts"
+  },
+  "dependencies": {
+    "@rac-local/builder": "0.2.0",
+    "@rac-local/builder-gen": "0.2.0",
+    "@rac-local/builder-requirements": "0.0.0",
+    "@rac-local/result": "0.2.0"
+  }
+}

@@ -1,0 +1,26 @@
+{
+  "name": "rac-local/shapes-workspace",
+  "type": "project",
+  "require": {
+    "php": ">=8.5",
+    "rac-local/shapes": "0.1.0",
+    "rac-local/shapes-requirements": "0.0.0"
+  },
+  "require-dev": {
+    "phpunit/phpunit": "13.5.3"
+  },
+  "repositories": [
+    {
+      "type": "path",
+      "url": "packages/*"
+    }
+  ],
+  "autoload-dev": {
+    "psr-4": {
+      "Shapes\\Tests\\": "tests/"
+    }
+  },
+  "scripts": {
+    "test": "phpunit"
+  }
+}

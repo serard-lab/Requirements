@@ -1,0 +1,10 @@
+[project]
+name = "builder"
+version = "0.1.0"
+description = "Build a document step by step."
+requires-python = ">=3.15"
+dependencies = ["result==0.1.0"]
+
+[build-system]
+requires = ["uv_build>=0.13.16,<0.14"]
+build-backend = "uv_build"

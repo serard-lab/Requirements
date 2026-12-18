@@ -1,0 +1,15 @@
+{
+  "name": "rac-local/result",
+  "version": "0.2.0",
+  "description": "Immutable results that replace exceptions and null with explicit, composable success and failure values.",
+  "type": "library",
+  "require": {
+    "php": ">=8.5",
+    "amphp/amp": "^3.1"
+  },
+  "autoload": {
+    "psr-4": {
+      "Result\\": "src/"
+    }
+  }
+}

@@ -352,6 +352,24 @@ function Get-QuietPackageVersionElements {
     foreach ($match in [regex]::Matches($Content, (Get-QuietPackageVersionElementPattern))) { Read-QuietPackageVersionElement -Match $match -Comments $comments }
 }
 
+function Get-QuietPackageSource {
+    <#
+    .SYNOPSIS
+    Returns the key of the source that a nuget.config maps a package id to, or nothing when it maps none.
+    .DESCRIPTION
+    Follows NuGet: an exact id comes before a prefix such as RaC.*, and the longest prefix wins.
+    .PARAMETER Config
+    Parsed nuget.config.
+    .PARAMETER Id
+    Package id.
+    #>
+    param([Parameter(Mandatory)][xml]$Config, [Parameter(Mandatory)][string]$Id)
+    $Config.SelectNodes('/configuration/packageSourceMapping/packageSource/package') |
+        Where-Object { $Id -like $_.GetAttribute('pattern') } |
+        Sort-Object { $_.GetAttribute('pattern').EndsWith('*') }, { -$_.GetAttribute('pattern').Length } |
+        Select-Object -First 1 | ForEach-Object { $_.ParentNode.GetAttribute('key') }
+}
+
 function Set-QuietPackageVersion {
     <#
     .SYNOPSIS
@@ -611,7 +629,15 @@ $hasBom = [Text.Encoding]::UTF8.GetString($bytes, 0, [Math]::Min(3, $bytes.Lengt
 $encoding = [Text.UTF8Encoding]::new($hasBom)
 $original = [IO.File]::ReadAllText($PropsPath, $encoding)
 $elements = @(Get-QuietPackageVersionElements -Content $original)
-if (-not $elements.Count) { Write-Host "No PackageVersion element in $PropsPath."; return }
+# A product of this repository has the version of its own project. A package of the same name on nuget.org is another one.
+$configPath = [IO.Path]::Combine($WorkspaceRoot, 'Registries/.nuget/nuget.config')
+if (Test-Path -LiteralPath $configPath -PathType Leaf) {
+    $config = [xml][IO.File]::ReadAllText($configPath)
+    $local = @($elements | Where-Object { (Get-QuietPackageSource -Config $config -Id $_.Id) -notin $null, 'nuget.org' })
+    if ($local.Count) { Write-Host ('Skipping {0}: from the local registry.' -f (($local.Id | Sort-Object -Unique) -join ', ')) -ForegroundColor DarkGray }
+    $elements = @($elements | Where-Object { $_ -notin $local })
+}
+if (-not $elements.Count) { Write-Host "No PackageVersion element from nuget.org in $PropsPath."; return }
 
 # Inventory: one MSBuild evaluation per project x framework.
 $dotnet = Resolve-QuietDotNet -WorkspaceRoot $WorkspaceRoot

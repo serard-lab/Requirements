@@ -1,0 +1,5 @@
+{
+  "Builder\\Tests\\Acceptance\\AcBuild001Test::check": "BUILDER:AC-BUILD-001",
+  "Builder\\Tests\\Acceptance\\AcBuild002Test::check": "BUILDER:AC-BUILD-002",
+  "Builder\\Tests\\Acceptance\\AcBuild003Test::check": "BUILDER:AC-BUILD-003"
+}

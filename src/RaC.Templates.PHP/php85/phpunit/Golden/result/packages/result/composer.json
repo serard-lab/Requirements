@@ -1,0 +1,14 @@
+{
+  "name": "rac-local/result",
+  "version": "0.1.0",
+  "description": "A value or an error, with a map that transforms the value.",
+  "type": "library",
+  "require": {
+    "php": ">=8.5"
+  },
+  "autoload": {
+    "psr-4": {
+      "Result\\": "src/"
+    }
+  }
+}

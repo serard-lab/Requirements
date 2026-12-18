@@ -13,12 +13,12 @@ public sealed record PythonVersion(string Name, string Generator, string Output,
     string UvBuild, string Pytest) : PackVersion(Name, Generator, Output);
 
 /// <summary>
-/// A uv workspace with a requirements package, which holds the catalogue of criterion IDs, and pytest tests, one per
-/// criterion.
+/// A uv workspace with the product's package, a requirements package, which holds the catalogue of criterion IDs, and
+/// pytest tests, one per criterion.
 /// </summary>
 public sealed class PythonPack : TemplatePack
 {
-    public static PythonVersion Python315 { get; } = new("python315", "1.0.0", "sha256:963a865a16ff576298eeb855e5c8f47365b59dc993adffaf174bb8e231fbcab6",
+    public static PythonVersion Python315 { get; } = new("python315", "1.3.0", "sha256:65057803940eb4565e4c06fe56cbf02d6957cb45f27b924f5fea9bfa56d78e91",
         Python: "3.15",
         new("docker.io/library/python:3.15-slim", "sha256:b70a7fb3e60ceaf202ec9643be7d05cfddd334840ec58c54cda64242d743e41d"),
         Uv: new("ghcr.io/astral-sh/uv:0.13", "sha256:492bbd8e3e2c99944a4c1d7b27710e89394d969552b744997797029223094c09"),

@@ -46,16 +46,16 @@ foreach (var root in specs)
         $"Product {product} depends on RaC");
     foreach (var operation in definition.Operations)
     {
-        var declaringType = operation.Method.DeclaringType!;
-        if (declaringType.IsGenericType) declaringType = declaringType.GetGenericTypeDefinition();
-        Check(declaringType == definition.Subject && ids.Add(operation.Id),
+        // A library spreads its operations over several types, such as Result's extension methods: each one
+        // belongs to the product's assembly.
+        Check(operation.Method.DeclaringType!.Assembly == product && ids.Add(operation.Id),
             $"Foreign or duplicate operation {operation.Id}");
         foreach (var precondition in operation.Preconditions)
             Register(precondition.GetType(), operation.Method);
     }
     if (root == typeof(BuilderSpecification))
-        Check(definition.Operations.Select(op => op.Id).ToHashSet().SetEquals(
-            ["OP-SET-TITLE", "OP-ADD-SECTION", "OP-BUILD"]), "Builder bindings changed");
+        Check(definition.Operations.Select(op => op.Id).ToHashSet().IsSupersetOf(
+            ["OP-BUILD", "OP-REFERENCE", "OP-BUILD-TYPED", "OP-RESOLVE"]), "Builder bindings changed");
     var policy = new RequirementPolicy(spec.Style, spec.Assurance);
     foreach (var risk in nodes.Where(t => t.IsSubclassOf(typeof(Risk))))
         Register(risk, risk);

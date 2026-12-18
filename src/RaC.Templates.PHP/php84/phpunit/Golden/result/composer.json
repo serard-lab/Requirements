@@ -1,8 +1,9 @@
 {
-  "name": "rac-local/result",
+  "name": "rac-local/result-workspace",
   "type": "project",
   "require": {
     "php": ">=8.4",
+    "rac-local/result": "0.1.0",
     "rac-local/result-requirements": "0.0.0"
   },
   "require-dev": {

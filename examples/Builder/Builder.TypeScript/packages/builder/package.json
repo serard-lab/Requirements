@@ -1,0 +1,19 @@
+{
+  "name": "@rac-local/builder",
+  "version": "0.2.0",
+  "description": "Asynchronous object construction, with validation before construction and safe handling of circular object graphs.",
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "files": [
+    "dist"
+  ],
+  "scripts": {
+    "prepack": "tsc --project tsconfig.build.json && npm pkg set \"exports[.]=./dist/index.js\"",
+    "postpack": "npm pkg set \"exports[.]=./src/index.ts\""
+  },
+  "dependencies": {
+    "@rac-local/result": "0.2.0"
+  }
+}

@@ -1,0 +1,12 @@
+{
+  "target": "rust",
+  "default": "1.100",
+  "versions": {
+    "1.100": {
+      "build": "toolchains/rust-1.100.Containerfile"
+    }
+  },
+  "publish": [
+    "saga"
+  ]
+}

@@ -1,0 +1,6 @@
+# cargo nextest writes its JUnit report in .rac, where rac test reads it.
+[store]
+dir = ".rac/test-results/rust"
+
+[profile.default.junit]
+path = "junit.xml"

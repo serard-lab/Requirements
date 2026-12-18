@@ -4,12 +4,24 @@
     <PackageReference Include="Microsoft.NET.Test.Sdk" />
     <PackageReference Include="MSTest.TestAdapter" PrivateAssets="all" />
     <PackageReference Include="MSTest.TestFramework" />
+    <!-- The C# compiler, which compiles what the C# transformer writes. It comes from NuGet rather than from the SDK,
+         because the tests run Builder's generator, which needs a Roslyn at least as new as the one it references. -->
+    <PackageReference Include="Microsoft.CodeAnalysis.CSharp" />
+    <!-- The specifications, which must also compile against a projected product. -->
+    <EmbeddedResource Include="../../examples/*/*.Rac/*.cs" LogicalName="spec/%(Filename)%(Extension)" WithCulture="false" />
+    <ProjectReference Include="../../src/RaC.Modeling/RaC.Modeling.csproj" />
     <ProjectReference Include="../../src/RaC.Scaffold/RaC.Scaffold.csproj" />
     <ProjectReference Include="../../src/RaC.Templates.CSharp/RaC.Templates.CSharp.csproj" />
     <ProjectReference Include="../../src/RaC.Templates.PHP/RaC.Templates.PHP.csproj" />
     <ProjectReference Include="../../src/RaC.Templates.Python/RaC.Templates.Python.csproj" />
     <ProjectReference Include="../../src/RaC.Templates.Rust/RaC.Templates.Rust.csproj" />
     <ProjectReference Include="../../src/RaC.Templates.TypeScript/RaC.Templates.TypeScript.csproj" />
+    <!-- The model of each example, which a test compares with the one that the reader gives. -->
+    <None Include="Models/*.txt" CopyToOutputDirectory="PreserveNewest" />
+    <!-- Builder's specification declares builders, which its source generator completes. -->
+    <ProjectReference Include="../../examples/Builder/Builder.CSharp/Builder.CSharp.Generator/Builder.CSharp.Generator.csproj" />
+    <ProjectReference Include="../../examples/Builder/Builder.Rac/Builder.Rac.csproj" />
     <ProjectReference Include="../../examples/Result/Result.Rac/Result.Rac.csproj" />
+    <ProjectReference Include="../../examples/Saga/Saga.Rac/Saga.Rac.csproj" />
   </ItemGroup>
 </Project>

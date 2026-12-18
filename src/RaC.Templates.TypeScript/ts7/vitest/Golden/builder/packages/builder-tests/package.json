@@ -1,0 +1,10 @@
+{
+  "name": "@rac-local/builder-tests",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "dependencies": {
+    "@rac-local/builder": "0.1.0",
+    "@rac-local/builder-requirements": "0.0.0"
+  }
+}

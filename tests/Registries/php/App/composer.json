@@ -1,0 +1,39 @@
+{
+  "name": "rac-local/sample-app-workspace",
+  "type": "project",
+  "require": {
+    "php": ">=8.5",
+    "rac-local/sample-app": "0.1.0"
+  },
+  "require-dev": {
+    "phpunit/phpunit": "13.5.3"
+  },
+  "repositories": [
+    {
+      "type": "path",
+      "url": "packages/*"
+    },
+    {
+      "type": "path",
+      "url": ".rac/registry/*",
+      "options": {
+        "symlink": false
+      }
+    },
+    {
+      "type": "composer",
+      "url": "https://repo.packagist.org",
+      "exclude": [
+        "rac-local/*"
+      ]
+    },
+    {
+      "packagist.org": false
+    }
+  ],
+  "autoload-dev": {
+    "psr-4": {
+      "Rac\\Sample\\Tests\\": "tests/"
+    }
+  }
+}

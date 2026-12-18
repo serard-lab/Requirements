@@ -1,0 +1,225 @@
+product Result
+
+interface IResult
+  read IsSuccess: bool
+  read IsFailure: bool
+
+record Result : IResult
+  init IsSuccess: bool
+  read IsFailure: bool
+  static Success(): Result  [RESULT:OP-SUCCESS]
+  static Failure(): Result  [RESULT:OP-FAILURE]
+  Match<TMatch>(onSuccess: () -> TMatch, onFailure: () -> TMatch): TMatch  [RESULT:OP-MATCH-PLAIN]
+  MatchAsync<TMatch>(onSuccess: () -> async<TMatch>, onFailure: () -> async<TMatch>): async<TMatch>  [RESULT:OP-MATCH-ASYNC-PLAIN]
+  static Combine2<T1, T2>(r1: ValidatedResult<T1>, r2: ValidatedResult<T2>): ValidatedResult<(T1, T2)> (C# Combine)  [RESULT:OP-COMBINE-2]
+    where T1: notnull
+    where T2: notnull
+  static Combine3<T1, T2, T3>(r1: ValidatedResult<T1>, r2: ValidatedResult<T2>, r3: ValidatedResult<T3>): ValidatedResult<(T1, T2, T3)> (C# Combine)  [RESULT:OP-COMBINE-3]
+    where T1: notnull
+    where T2: notnull
+    where T3: notnull
+  static Combine4<T1, T2, T3, T4>(r1: ValidatedResult<T1>, r2: ValidatedResult<T2>, r3: ValidatedResult<T3>, r4: ValidatedResult<T4>): ValidatedResult<(T1, T2, T3, T4)> (C# Combine)  [RESULT:OP-COMBINE-4]
+    where T1: notnull
+    where T2: notnull
+    where T3: notnull
+    where T4: notnull
+  static Combine5<T1, T2, T3, T4, T5>(r1: ValidatedResult<T1>, r2: ValidatedResult<T2>, r3: ValidatedResult<T3>, r4: ValidatedResult<T4>, r5: ValidatedResult<T5>): ValidatedResult<(T1, T2, T3, T4, T5)> (C# Combine)  [RESULT:OP-COMBINE-5]
+    where T1: notnull
+    where T2: notnull
+    where T3: notnull
+    where T4: notnull
+    where T5: notnull
+  static Combine6<T1, T2, T3, T4, T5, T6>(r1: ValidatedResult<T1>, r2: ValidatedResult<T2>, r3: ValidatedResult<T3>, r4: ValidatedResult<T4>, r5: ValidatedResult<T5>, r6: ValidatedResult<T6>): ValidatedResult<(T1, T2, T3, T4, T5, T6)> (C# Combine)  [RESULT:OP-COMBINE-6]
+    where T1: notnull
+    where T2: notnull
+    where T3: notnull
+    where T4: notnull
+    where T5: notnull
+    where T6: notnull
+  static Combine7<T1, T2, T3, T4, T5, T6, T7>(r1: ValidatedResult<T1>, r2: ValidatedResult<T2>, r3: ValidatedResult<T3>, r4: ValidatedResult<T4>, r5: ValidatedResult<T5>, r6: ValidatedResult<T6>, r7: ValidatedResult<T7>): ValidatedResult<(T1, T2, T3, T4, T5, T6, T7)> (C# Combine)  [RESULT:OP-COMBINE-7]
+    where T1: notnull
+    where T2: notnull
+    where T3: notnull
+    where T4: notnull
+    where T5: notnull
+    where T6: notnull
+    where T7: notnull
+  static FromTry<TResult, TError>(factory: () -> TResult): TypedResult<TResult, TError>  [RESULT:OP-FROM-TRY]
+    where TResult: notnull
+    where TError: error
+  static FromTryAsync<TResult, TError>(factory: () -> async<TResult>): async<TypedResult<TResult, TError>>  [RESULT:OP-FROM-TRY-ASYNC]
+    where TResult: notnull
+    where TError: error
+
+module ResultExtensions
+  static extension Map<TResult, TOut>(result: ValidatedResult<TResult>, mapper: (TResult) -> TOut): ValidatedResult<TOut>  [RESULT:OP-MAP]
+    where TResult: notnull
+    where TOut: notnull
+  static extension Bind<TResult, TOut>(result: ValidatedResult<TResult>, binder: (TResult) -> ValidatedResult<TOut>): ValidatedResult<TOut>  [RESULT:OP-BIND]
+    where TResult: notnull
+    where TOut: notnull
+  static extension Then<TResult, TOut>(result: ValidatedResult<TResult>, binder: (TResult) -> ValidatedResult<TOut>): ValidatedResult<TOut>  [RESULT:OP-THEN]
+    where TResult: notnull
+    where TOut: notnull
+  static extension MapAsync<TResult, TOut>(result: ValidatedResult<TResult>, mapper: (TResult) -> async<TOut>): async<ValidatedResult<TOut>>  [RESULT:OP-MAP-ASYNC]
+    where TResult: notnull
+    where TOut: notnull
+  static extension BindAsync<TResult, TOut>(result: ValidatedResult<TResult>, binder: (TResult) -> async<ValidatedResult<TOut>>): async<ValidatedResult<TOut>>  [RESULT:OP-BIND-ASYNC]
+    where TResult: notnull
+    where TOut: notnull
+  static extension ThenAsync<TResult, TOut>(result: ValidatedResult<TResult>, binder: (TResult) -> async<ValidatedResult<TOut>>): async<ValidatedResult<TOut>>  [RESULT:OP-THEN-ASYNC]
+    where TResult: notnull
+    where TOut: notnull
+  static extension Recover<TResult>(result: ValidatedResult<TResult>, recovery: (list<ValidationError>) -> TResult): ValidatedResult<TResult>  [RESULT:OP-RECOVER]
+    where TResult: notnull
+  static extension RecoverAsync<TResult>(result: ValidatedResult<TResult>, recovery: (list<ValidationError>) -> async<TResult>): async<ValidatedResult<TResult>>  [RESULT:OP-RECOVER-ASYNC]
+    where TResult: notnull
+  static extension Tap<TResult>(result: ValidatedResult<TResult>, action: (TResult) -> nothing): ValidatedResult<TResult>  [RESULT:OP-TAP]
+    where TResult: notnull
+  static extension TapAsync<TResult>(result: ValidatedResult<TResult>, action: (TResult) -> async): async<ValidatedResult<TResult>>  [RESULT:OP-TAP-ASYNC]
+    where TResult: notnull
+  static extension TapError<TResult>(result: ValidatedResult<TResult>, action: (list<ValidationError>) -> nothing): ValidatedResult<TResult>  [RESULT:OP-TAP-ERROR]
+    where TResult: notnull
+  static extension TapErrorAsync<TResult>(result: ValidatedResult<TResult>, action: (list<ValidationError>) -> async): async<ValidatedResult<TResult>>  [RESULT:OP-TAP-ERROR-ASYNC]
+    where TResult: notnull
+  static extension Ensure<TResult>(result: ValidatedResult<TResult>, predicate: (TResult) -> bool, errorFactory: () -> ValidationError): ValidatedResult<TResult>  [RESULT:OP-ENSURE]
+    where TResult: notnull
+  static extension EnsureFromValue<TResult>(result: ValidatedResult<TResult>, predicate: (TResult) -> bool, errorFactory: (TResult) -> ValidationError): ValidatedResult<TResult> (C# Ensure)  [RESULT:OP-ENSURE-FROM-VALUE]
+    where TResult: notnull
+  static extension ValueOrDefault<TResult>(result: ValidatedResult<TResult>, fallback: TResult): TResult  [RESULT:OP-VALUE-OR-DEFAULT]
+    where TResult: notnull
+  static extension ValueOrElse<TResult>(result: ValidatedResult<TResult>, fallback: (list<ValidationError>) -> TResult): TResult  [RESULT:OP-VALUE-OR-ELSE]
+    where TResult: notnull
+  static extension MapAsync<TResult, TOut>(task: async<ValidatedResult<TResult>>, mapper: (TResult) -> TOut): async<ValidatedResult<TOut>>  [RESULT:OP-MAP-TASK]
+    where TResult: notnull
+    where TOut: notnull
+  static extension MapAwaitAsync<TResult, TOut>(task: async<ValidatedResult<TResult>>, mapper: (TResult) -> async<TOut>): async<ValidatedResult<TOut>> (C# MapAsync)  [RESULT:OP-MAP-TASK-ASYNC]
+    where TResult: notnull
+    where TOut: notnull
+  static extension BindAsync<TResult, TOut>(task: async<ValidatedResult<TResult>>, binder: (TResult) -> ValidatedResult<TOut>): async<ValidatedResult<TOut>>  [RESULT:OP-BIND-TASK]
+    where TResult: notnull
+    where TOut: notnull
+  static extension BindAwaitAsync<TResult, TOut>(task: async<ValidatedResult<TResult>>, binder: (TResult) -> async<ValidatedResult<TOut>>): async<ValidatedResult<TOut>> (C# BindAsync)  [RESULT:OP-BIND-TASK-ASYNC]
+    where TResult: notnull
+    where TOut: notnull
+  static extension ThenAsync<TResult, TOut>(task: async<ValidatedResult<TResult>>, binder: (TResult) -> ValidatedResult<TOut>): async<ValidatedResult<TOut>>  [RESULT:OP-THEN-TASK]
+    where TResult: notnull
+    where TOut: notnull
+  static extension RecoverAsync<TResult>(task: async<ValidatedResult<TResult>>, recovery: (list<ValidationError>) -> TResult): async<ValidatedResult<TResult>>  [RESULT:OP-RECOVER-TASK]
+    where TResult: notnull
+  static extension TapAsync<TResult>(task: async<ValidatedResult<TResult>>, action: (TResult) -> nothing): async<ValidatedResult<TResult>>  [RESULT:OP-TAP-TASK]
+    where TResult: notnull
+  static extension TapErrorAsync<TResult>(task: async<ValidatedResult<TResult>>, action: (list<ValidationError>) -> nothing): async<ValidatedResult<TResult>>  [RESULT:OP-TAP-ERROR-TASK]
+    where TResult: notnull
+  static extension MatchAsync<TResult, TMatch>(task: async<ValidatedResult<TResult>>, onSuccess: (TResult) -> TMatch, onFailure: (list<ValidationError>) -> TMatch): async<TMatch>  [RESULT:OP-MATCH-TASK]
+    where TResult: notnull
+  static extension Map<TResult, TOut, TError>(result: TypedResult<TResult, TError>, mapper: (TResult) -> TOut): TypedResult<TOut, TError>  [RESULT:OP-MAP-TYPED]
+    where TResult: notnull
+    where TOut: notnull
+    where TError: notnull
+  static extension Bind<TResult, TOut, TError>(result: TypedResult<TResult, TError>, binder: (TResult) -> TypedResult<TOut, TError>): TypedResult<TOut, TError>  [RESULT:OP-BIND-TYPED]
+    where TResult: notnull
+    where TOut: notnull
+    where TError: notnull
+  static extension Then<TResult, TOut, TError>(result: TypedResult<TResult, TError>, binder: (TResult) -> TypedResult<TOut, TError>): TypedResult<TOut, TError>  [RESULT:OP-THEN-TYPED]
+    where TResult: notnull
+    where TOut: notnull
+    where TError: notnull
+  static extension MapAsync<TResult, TOut, TError>(result: TypedResult<TResult, TError>, mapper: (TResult) -> async<TOut>): async<TypedResult<TOut, TError>>  [RESULT:OP-MAP-ASYNC-TYPED]
+    where TResult: notnull
+    where TOut: notnull
+    where TError: notnull
+  static extension BindAsync<TResult, TOut, TError>(result: TypedResult<TResult, TError>, binder: (TResult) -> async<TypedResult<TOut, TError>>): async<TypedResult<TOut, TError>>  [RESULT:OP-BIND-ASYNC-TYPED]
+    where TResult: notnull
+    where TOut: notnull
+    where TError: notnull
+  static extension ThenAsync<TResult, TOut, TError>(result: TypedResult<TResult, TError>, binder: (TResult) -> async<TypedResult<TOut, TError>>): async<TypedResult<TOut, TError>>  [RESULT:OP-THEN-ASYNC-TYPED]
+    where TResult: notnull
+    where TOut: notnull
+    where TError: notnull
+  static extension Recover<TResult, TError>(result: TypedResult<TResult, TError>, recovery: (TError) -> TResult): TypedResult<TResult, TError>  [RESULT:OP-RECOVER-TYPED]
+    where TResult: notnull
+    where TError: notnull
+  static extension RecoverAsync<TResult, TError>(result: TypedResult<TResult, TError>, recovery: (TError) -> async<TResult>): async<TypedResult<TResult, TError>>  [RESULT:OP-RECOVER-ASYNC-TYPED]
+    where TResult: notnull
+    where TError: notnull
+  static extension Tap<TResult, TError>(result: TypedResult<TResult, TError>, action: (TResult) -> nothing): TypedResult<TResult, TError>  [RESULT:OP-TAP-TYPED]
+    where TResult: notnull
+    where TError: notnull
+  static extension TapAsync<TResult, TError>(result: TypedResult<TResult, TError>, action: (TResult) -> async): async<TypedResult<TResult, TError>>  [RESULT:OP-TAP-ASYNC-TYPED]
+    where TResult: notnull
+    where TError: notnull
+  static extension TapError<TResult, TError>(result: TypedResult<TResult, TError>, action: (TError) -> nothing): TypedResult<TResult, TError>  [RESULT:OP-TAP-ERROR-TYPED]
+    where TResult: notnull
+    where TError: notnull
+  static extension TapErrorAsync<TResult, TError>(result: TypedResult<TResult, TError>, action: (TError) -> async): async<TypedResult<TResult, TError>>  [RESULT:OP-TAP-ERROR-ASYNC-TYPED]
+    where TResult: notnull
+    where TError: notnull
+  static extension ValueOrDefault<TResult, TError>(result: TypedResult<TResult, TError>, fallback: TResult): TResult  [RESULT:OP-VALUE-OR-DEFAULT-TYPED]
+    where TResult: notnull
+    where TError: notnull
+  static extension ValueOrElse<TResult, TError>(result: TypedResult<TResult, TError>, fallback: (TError) -> TResult): TResult  [RESULT:OP-VALUE-OR-ELSE-TYPED]
+    where TResult: notnull
+    where TError: notnull
+  static extension MapAsync<TResult, TOut, TError>(task: async<TypedResult<TResult, TError>>, mapper: (TResult) -> TOut): async<TypedResult<TOut, TError>>  [RESULT:OP-MAP-TASK-TYPED]
+    where TResult: notnull
+    where TOut: notnull
+    where TError: notnull
+  static extension MapAwaitAsync<TResult, TOut, TError>(task: async<TypedResult<TResult, TError>>, mapper: (TResult) -> async<TOut>): async<TypedResult<TOut, TError>> (C# MapAsync)  [RESULT:OP-MAP-TASK-ASYNC-TYPED]
+    where TResult: notnull
+    where TOut: notnull
+    where TError: notnull
+  static extension BindAsync<TResult, TOut, TError>(task: async<TypedResult<TResult, TError>>, binder: (TResult) -> TypedResult<TOut, TError>): async<TypedResult<TOut, TError>>  [RESULT:OP-BIND-TASK-TYPED]
+    where TResult: notnull
+    where TOut: notnull
+    where TError: notnull
+  static extension BindAwaitAsync<TResult, TOut, TError>(task: async<TypedResult<TResult, TError>>, binder: (TResult) -> async<TypedResult<TOut, TError>>): async<TypedResult<TOut, TError>> (C# BindAsync)  [RESULT:OP-BIND-TASK-ASYNC-TYPED]
+    where TResult: notnull
+    where TOut: notnull
+    where TError: notnull
+  static extension ThenAsync<TResult, TOut, TError>(task: async<TypedResult<TResult, TError>>, binder: (TResult) -> TypedResult<TOut, TError>): async<TypedResult<TOut, TError>>  [RESULT:OP-THEN-TASK-TYPED]
+    where TResult: notnull
+    where TOut: notnull
+    where TError: notnull
+  static extension RecoverAsync<TResult, TError>(task: async<TypedResult<TResult, TError>>, recovery: (TError) -> TResult): async<TypedResult<TResult, TError>>  [RESULT:OP-RECOVER-TASK-TYPED]
+    where TResult: notnull
+    where TError: notnull
+  static extension TapAsync<TResult, TError>(task: async<TypedResult<TResult, TError>>, action: (TResult) -> nothing): async<TypedResult<TResult, TError>>  [RESULT:OP-TAP-TASK-TYPED]
+    where TResult: notnull
+    where TError: notnull
+  static extension TapErrorAsync<TResult, TError>(task: async<TypedResult<TResult, TError>>, action: (TError) -> nothing): async<TypedResult<TResult, TError>>  [RESULT:OP-TAP-ERROR-TASK-TYPED]
+    where TResult: notnull
+    where TError: notnull
+  static extension MatchAsync<TResult, TError, TMatch>(task: async<TypedResult<TResult, TError>>, onSuccess: (TResult) -> TMatch, onFailure: (TError) -> TMatch): async<TMatch>  [RESULT:OP-MATCH-TASK-TYPED]
+    where TResult: notnull
+    where TError: notnull
+
+record TypedResult<TResult, TError> (C# Result) : IResult
+  where TResult: notnull
+  where TError: notnull
+  init IsSuccess: bool
+  read IsFailure: bool
+  init Value: TResult?
+  init Error: TError?
+  ValueOrThrow(): TResult  [RESULT:OP-VALUE-OR-THROW-TYPED]
+  static Success(value: TResult): TypedResult<TResult, TError>  [RESULT:OP-SUCCESS-TYPED]
+  static Failure(error: TError): TypedResult<TResult, TError>  [RESULT:OP-FAILURE-TYPED]
+  Match<TMatch>(onSuccess: (TResult) -> TMatch, onFailure: (TError) -> TMatch): TMatch  [RESULT:OP-MATCH-TYPED]
+  MatchAsync<TMatch>(onSuccess: (TResult) -> async<TMatch>, onFailure: (TError) -> async<TMatch>): async<TMatch>  [RESULT:OP-MATCH-ASYNC-TYPED]
+
+record ValidatedResult<TResult> (C# Result) : IResult
+  where TResult: notnull
+  init IsSuccess: bool
+  read IsFailure: bool
+  init Value: TResult?
+  init ValidationResults: list<ValidationError>
+  read ValidationResult: ValidationError?
+  ValueOrThrow(): TResult  [RESULT:OP-VALUE-OR-THROW]
+  static Success(value: TResult): ValidatedResult<TResult>  [RESULT:OP-SUCCESS-VALIDATED]
+  static Failure(validationResult: ValidationError): ValidatedResult<TResult>  [RESULT:OP-FAILURE-VALIDATED]
+  Match<TMatch>(onSuccess: (TResult) -> TMatch, onFailure: (list<ValidationError>) -> TMatch): TMatch  [RESULT:OP-MATCH]
+  MatchAsync<TMatch>(onSuccess: (TResult) -> async<TMatch>, onFailure: (list<ValidationError>) -> async<TMatch>): async<TMatch>  [RESULT:OP-MATCH-ASYNC]
+
+record ValidationError simulates System.ComponentModel.DataAnnotations.ValidationResult
+  field ErrorMessage: text?
+  field MemberNames: sequence<text>

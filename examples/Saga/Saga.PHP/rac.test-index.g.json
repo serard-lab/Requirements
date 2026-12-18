@@ -1,0 +1,13 @@
+{
+  "Saga\\Tests\\Acceptance\\AcComp001Test::check": "SAGA:AC-COMP-001",
+  "Saga\\Tests\\Acceptance\\AcComp002Test::check": "SAGA:AC-COMP-002",
+  "Saga\\Tests\\Acceptance\\AcComp003Test::check": "SAGA:AC-COMP-003",
+  "Saga\\Tests\\Acceptance\\AcComp004Test::check": "SAGA:AC-COMP-004",
+  "Saga\\Tests\\Acceptance\\AcComp005Test::check": "SAGA:AC-COMP-005",
+  "Saga\\Tests\\Acceptance\\AcComp006Test::check": "SAGA:AC-COMP-006",
+  "Saga\\Tests\\Acceptance\\AcRes001Test::check": "SAGA:AC-RES-001",
+  "Saga\\Tests\\Acceptance\\AcRes002Test::check": "SAGA:AC-RES-002",
+  "Saga\\Tests\\Acceptance\\AcRes003Test::check": "SAGA:AC-RES-003",
+  "Saga\\Tests\\Acceptance\\AcRetry001Test::check": "SAGA:AC-RETRY-001",
+  "Saga\\Tests\\Acceptance\\AcRetry002Test::check": "SAGA:AC-RETRY-002"
+}

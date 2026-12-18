@@ -1,0 +1,100 @@
+[
+  {
+    "Name": "build-twice-under-the-lock",
+    "File": "crates/builder/src/abstract_builder.rs",
+    "Old": "if state.reference().is_resolved() {",
+    "New": "if false && state.reference().is_resolved() {",
+    "Expect": ["BUILDER:AC-BUILD-002"]
+  },
+  {
+    "Name": "accept-any-reference",
+    "File": "crates/builder/src/abstract_builder.rs",
+    "Old": "if built == *reference {",
+    "New": "if built == *reference || built != *reference {",
+    "Expect": ["BUILDER:AC-BUILD-004", "BUILDER:AC-BUILD-005"]
+  },
+  {
+    "Name": "ignore-cancellation",
+    "File": "crates/builder/src/abstract_builder.rs",
+    "Old": "!cancellation_token.is_cancelled(),",
+    "New": "true,",
+    "Expect": ["BUILDER:AC-BUILD-007"]
+  },
+  {
+    "Name": "skip-validation",
+    "File": "crates/builder/src/abstract_builder.rs",
+    "Old": "if AbstractBuilderState::<TBuilder::Class>::has_validation_errors(&validation) {",
+    "New": "if false && AbstractBuilderState::<TBuilder::Class>::has_validation_errors(&validation) {",
+    "Expect": ["BUILDER:AC-VALID-001", "BUILDER:AC-VALID-002", "BUILDER:AC-GEN-004"]
+  },
+  {
+    "Name": "skip-typed-validation",
+    "File": "crates/builder/src/abstract_result_builder.rs",
+    "Old": "if AbstractBuilderState::<TBuilder::Class>::has_validation_errors(&validation) {",
+    "New": "if false && AbstractBuilderState::<TBuilder::Class>::has_validation_errors(&validation) {",
+    "Expect": ["BUILDER:AC-TYPED-001", "BUILDER:AC-GEN-009"]
+  },
+  {
+    "Name": "forget-visited-builders",
+    "File": "crates/builder/src/visited_objects.rs",
+    "Old": "self.visit(Key::Builder(builder.builder_id()))",
+    "New": "self.visit(Key::Address(address))",
+    "Expect": ["BUILDER:AC-DICT-003", "BUILDER:AC-LISTBUILDER-002"]
+  },
+  {
+    "Name": "resolve-again",
+    "File": "crates/builder/src/reference.rs",
+    "Old": "panic!(\"Reference already resolved.\");",
+    "New": "return self.clone();",
+    "Expect": ["BUILDER:AC-REF-002", "BUILDER:AC-REF-003", "BUILDER:AC-REF-004"]
+  },
+  {
+    "Name": "name-members-without-their-type",
+    "File": "crates/builder/src/member_name.rs",
+    "Old": "write!(formatter, \"{}.{}\", self.declaring_type, self.name)",
+    "New": "write!(formatter, \"{}\", self.name)",
+    "Expect": ["BUILDER:AC-VALID-001", "BUILDER:AC-ERRORS-002", "BUILDER:AC-GEN-004"]
+  },
+  {
+    "Name": "join-messages-with-commas",
+    "File": "crates/builder/src/validation_result.rs",
+    "Old": "messages.join(\"; \")",
+    "New": "messages.join(\", \")",
+    "Expect": ["BUILDER:AC-VALID-001", "BUILDER:AC-ERRORS-002", "BUILDER:AC-TYPED-001"]
+  },
+  {
+    "Name": "all-skips-unresolved",
+    "File": "crates/builder/src/reference_list.rs",
+    "Old": ".all(|reference| reference.try_resolved().is_some_and(|item| value(&item)))",
+    "New": ".all(|reference| reference.try_resolved().is_none_or(|item| value(&item)))",
+    "Expect": ["BUILDER:AC-REFLIST-002"]
+  },
+  {
+    "Name": "keep-the-builder-of-a-replaced-entry",
+    "File": "crates/builder/src/nested_dictionary_builder.rs",
+    "Old": "self.builders.remove(&key);",
+    "New": "",
+    "Expect": ["BUILDER:AC-DICT-002"]
+  },
+  {
+    "Name": "drop-given-items",
+    "File": "crates/builder/src/list_builder.rs",
+    "Old": "let mut built = self.values.clone();",
+    "New": "let mut built = Vec::new();",
+    "Expect": ["BUILDER:AC-LISTBUILDER-001", "BUILDER:AC-GEN-003"]
+  },
+  {
+    "Name": "derive-skips-item-validation",
+    "File": "crates/builder_derive/src/lib.rs",
+    "Old": "for error in self.builder_hooks.#validate_item(item, index).into_iter().flatten() {",
+    "New": "for error in self.builder_hooks.#validate_item(item, index).into_iter().flatten().take(0) {",
+    "Expect": ["BUILDER:AC-GEN-005"]
+  },
+  {
+    "Name": "derive-skips-nested-builds",
+    "File": "crates/builder_derive/src/lib.rs",
+    "Old": "if self.item_builder.is_none() {",
+    "New": "if true || self.item_builder.is_none() {",
+    "Expect": ["BUILDER:AC-GEN-003"]
+  }
+]

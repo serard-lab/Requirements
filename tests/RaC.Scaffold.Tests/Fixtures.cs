@@ -1,7 +1,7 @@
+using RaC.Modeling;
 using RaC.Scaffold.Files;
 using RaC.Scaffold.Model;
 using RaC.Scaffold.Verification;
-using RaC.Sdk;
 using RaC.Templates.CSharp;
 using RaC.Templates.PHP;
 using RaC.Templates.Python;
@@ -21,16 +21,6 @@ internal static class Fixtures
         .AddPacks(typeof(RustPack).Assembly)
         .AddPacks(typeof(TypeScriptPack).Assembly)
         .Build();
-
-    /// <summary>The criteria of the Result example, read from its specification with their real IDs and descriptions.</summary>
-    public static ScaffoldModel ResultSpecification()
-    {
-        var spec = typeof(ResultSpecification);
-        return new(RacId.Format(spec), [.. spec.Assembly.GetExportedTypes()
-            .Where(type => type.Namespace == spec.Namespace && type.IsSubclassOf(typeof(AcceptanceId)))
-            .Select(type => new AcceptanceCriterion(RacId.Format(type), ((AcceptanceId)Activator.CreateInstance(type)!).How))
-            .OrderBy(criterion => criterion.LocalId, StringComparer.Ordinal)]);
-    }
 
     /// <summary>Plans the Result fixture with a TypeScript pack, by default the built-in one.</summary>
     public static FilePlan PlanResult(string? version = null, TemplatePack? pack = null)

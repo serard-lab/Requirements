@@ -1,0 +1,21 @@
+{
+  "name": "@rac-local/sample-app",
+  "version": "0.1.0",
+  "license": "MIT",
+  "type": "module",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "default": "./dist/index.js"
+    }
+  },
+  "files": [
+    "dist"
+  ],
+  "scripts": {
+    "prepack": "tsc --project tsconfig.build.json"
+  },
+  "dependencies": {
+    "@rac-local/sample-base": "0.1.0"
+  }
+}

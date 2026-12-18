@@ -1,0 +1,10 @@
+{
+  "name": "@rac-local/result-tests",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "dependencies": {
+    "@rac-local/result": "0.2.0",
+    "@rac-local/result-requirements": "0.0.0"
+  }
+}

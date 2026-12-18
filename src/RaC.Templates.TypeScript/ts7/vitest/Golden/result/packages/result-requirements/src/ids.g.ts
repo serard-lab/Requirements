@@ -12,7 +12,8 @@ export interface Criterion<Id extends string = string> {
 export const AC_MAP_001: Criterion<"RESULT:AC-MAP-001"> = {
   id: "RESULT:AC-MAP-001",
   localId: "AC-MAP-001",
-  failure: "RESULT:AC-MAP-001 — Compare the result with the tabulated callback.",
+  failure:
+    "RESULT:AC-MAP-001 — Compare the result with the tabulated callback.",
 };
 
 export const AC_MAP_002: Criterion<"RESULT:AC-MAP-002"> = {

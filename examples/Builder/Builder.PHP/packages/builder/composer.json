@@ -1,0 +1,16 @@
+{
+  "name": "rac-local/builder",
+  "version": "0.2.0",
+  "description": "Asynchronous object construction, with validation before construction and safe handling of circular object graphs.",
+  "type": "library",
+  "require": {
+    "php": ">=8.5",
+    "amphp/amp": "^3.1",
+    "rac-local/result": "0.2.0"
+  },
+  "autoload": {
+    "psr-4": {
+      "Builder\\": "src/"
+    }
+  }
+}
