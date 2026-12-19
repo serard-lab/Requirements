@@ -1,9 +1,9 @@
 # Runs what needs a container engine, through rac: the examples in Rust, TypeScript, Python and PHP, the local
-# registries and the golden workspaces of the template packs. Each step runs a script of scripts/. Each job loads the
-# toolchain images that images.yml keeps in the Actions cache, and rac builds the others. These runs take long. They run
-# on main, every night and on request. A pull request runs the examples and the golden workspaces, so that each example
-# in each language and the scaffolding are tested before a merge, unless it changes only documentation, the VS Code
-# extension or ci.yml. The registries run on main, every night and on request.
+# registries and the golden workspaces of the template packs. Each step runs a script of scripts/. The images job first
+# builds the toolchain images that take long to build, or finds them in the Actions cache, and the jobs that test load
+# them from there. These runs take long. They run on main, every night and on request. A pull request runs the examples
+# and the golden workspaces, so that each example in each language and the scaffolding are tested before a merge, unless
+# it changes only documentation, the VS Code extension or ci.yml. The registries run on main, every night and on request.
 name: Container tests
 
 on:
@@ -36,6 +36,8 @@ jobs:
     name: Build rac
     runs-on: ubuntu-latest
     timeout-minutes: 30
+    outputs:
+      images: ${{ steps.images.outputs.targets }}
     steps:
       - uses: actions/checkout@v7
       - name: Publish rac in a container
@@ -48,10 +50,51 @@ jobs:
           include-hidden-files: true
           if-no-files-found: error
           retention-days: 1
+      # The targets of the jobs below whose images build, for the images job. Only the registries use powershell, and
+      # they do not run on pull requests.
+      - id: images
+        name: Choose the images to build
+        shell: pwsh
+        run: |
+          $targets = 'csharp', 'php', 'python', 'rust', 'typescript'
+          if ($env:GITHUB_EVENT_NAME -ne 'pull_request') { $targets += 'powershell' }
+          $found = ./scripts/Get-ToolchainImage.ps1 -Target $targets
+          $found | Format-Table Target, Builds, Key -AutoSize | Out-String -Width 240
+          "targets=$(ConvertTo-Json -InputObject @($found | Where-Object Builds | ForEach-Object Target) -Compress)" >> $env:GITHUB_OUTPUT
+
+  # Builds once the images whose build runs commands, such as the Rust one, which compiles cargo-nextest, and keeps them
+  # in the Actions cache, under a key made from their names, which follow their Containerfiles. The jobs below wait for
+  # it and load them, instead of each building them. A target that the cache already has is not built again. The
+  # nightly run on the default branch keeps the entries that pull requests read; other runs keep theirs to themselves.
+  # The images that are only pulled are not kept: pulling them takes as long as loading them.
+  images:
+    name: Images (${{ matrix.target }})
+    needs: rac
+    if: needs.rac.outputs.images != '[]'
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        target: ${{ fromJSON(needs.rac.outputs.images) }}
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/download-artifact@v8
+        with:
+          name: rac
+          path: .rac/bin
+      # Artifacts do not keep the mode of a file.
+      - run: chmod +x .rac/bin/rac
+      - uses: ./.github/actions/toolchain-images
+        with:
+          target: ${{ matrix.target }}
+          build: true
 
   examples:
     name: Examples (${{ matrix.lang }})
-    needs: rac
+    # After the images, even when one failed to build: the job then builds it, and the other targets still run.
+    needs: [rac, images]
+    if: ${{ !cancelled() && needs.rac.result == 'success' }}
     runs-on: ubuntu-latest
     timeout-minutes: 120
     strategy:
@@ -68,9 +111,8 @@ jobs:
         with:
           name: rac
           path: .rac/bin
-      # Artifacts do not keep the mode of a file.
       - run: chmod +x .rac/bin/rac
-      # The images that images.yml keeps in the cache. Without them, rac builds them as usual.
+      # The images that the images job keeps in the cache. Without them, rac builds them as usual.
       - name: Load the toolchain images
         continue-on-error: true
         uses: ./.github/actions/toolchain-images
@@ -98,8 +140,8 @@ jobs:
 
   registries:
     name: Registry (${{ matrix.target }})
-    needs: rac
-    if: github.event_name != 'pull_request'
+    needs: [rac, images]
+    if: ${{ !cancelled() && needs.rac.result == 'success' && github.event_name != 'pull_request' }}
     runs-on: ubuntu-latest
     timeout-minutes: 90
     strategy:
@@ -124,7 +166,8 @@ jobs:
 
   golden:
     name: Golden workspaces (${{ matrix.target }})
-    needs: rac
+    needs: [rac, images]
+    if: ${{ !cancelled() && needs.rac.result == 'success' }}
     runs-on: ubuntu-latest
     timeout-minutes: 120
     strategy:
