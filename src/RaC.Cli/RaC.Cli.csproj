@@ -11,6 +11,7 @@
     <ProjectReference Include="../RaC.Modeling/RaC.Modeling.csproj" />
     <ProjectReference Include="../RaC.Templates.CSharp/RaC.Templates.CSharp.csproj" />
     <ProjectReference Include="../RaC.Templates.PHP/RaC.Templates.PHP.csproj" />
+    <ProjectReference Include="../RaC.Templates.PowerShell/RaC.Templates.PowerShell.csproj" />
     <ProjectReference Include="../RaC.Templates.Python/RaC.Templates.Python.csproj" />
     <ProjectReference Include="../RaC.Templates.Rust/RaC.Templates.Rust.csproj" />
     <ProjectReference Include="../RaC.Templates.TypeScript/RaC.Templates.TypeScript.csproj" />

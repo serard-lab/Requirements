@@ -1,0 +1,9 @@
+{
+  "target": "powershell",
+  "default": "7.7",
+  "versions": {
+    "7.7": {
+      "build": "toolchains/powershell-7.7.Containerfile"
+    }
+  }
+}

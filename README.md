@@ -178,7 +178,7 @@ flowchart LR
     CLI[RaC.Cli] --> Graph
     CLI --> Toolchain[RaC.Toolchain]
     CLI --> Modeling[RaC.Modeling]
-    CLI --> TCS & TPH & TPY & TRS & TTS
+    CLI --> TCS & TPH & TPS & TPY & TRS & TTS
     Modeling --> Compiler
     Modeling --> Scaffold
     Modeling --> TCS
@@ -190,11 +190,13 @@ flowchart LR
     TTS[RaC.Templates.TypeScript] --> Scaffold
     TCS[RaC.Templates.CSharp] --> Scaffold
     TPH[RaC.Templates.PHP] --> Scaffold
+    TPS[RaC.Templates.PowerShell] --> Scaffold
     TPY[RaC.Templates.Python] --> Scaffold
     TRS[RaC.Templates.Rust] --> Scaffold
     SCT[RaC.Scaffold.Tests] --> TTS
     SCT --> TCS
     SCT --> TPH
+    SCT --> TPS
     SCT --> TPY
     SCT --> TRS
     SCT --> RR
@@ -264,4 +266,4 @@ See [PLAN-CSharp.md](PLAN-CSharp.md) for the separation between these native che
 
 ## License
 
-RaC is licensed under the [MIT License](LICENSE). The template packs that write files into your projects, such as [RaC.Templates.CSharp](src/RaC.Templates.CSharp/LICENSE), [RaC.Templates.PHP](src/RaC.Templates.PHP/LICENSE), [RaC.Templates.Python](src/RaC.Templates.Python/LICENSE), [RaC.Templates.Rust](src/RaC.Templates.Rust/LICENSE) and [RaC.Templates.TypeScript](src/RaC.Templates.TypeScript/LICENSE), are under MIT-0, so the generated files owe RaC nothing, not even a notice. So is the output of the few templates that RaC.Scaffold holds for the files of Git and RaC, such as `.gitignore`. [THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md) lists the software it ships or uses, with the licenses.
+RaC is licensed under the [MIT License](LICENSE). The template packs that write files into your projects, such as [RaC.Templates.CSharp](src/RaC.Templates.CSharp/LICENSE), [RaC.Templates.PHP](src/RaC.Templates.PHP/LICENSE), [RaC.Templates.PowerShell](src/RaC.Templates.PowerShell/LICENSE), [RaC.Templates.Python](src/RaC.Templates.Python/LICENSE), [RaC.Templates.Rust](src/RaC.Templates.Rust/LICENSE) and [RaC.Templates.TypeScript](src/RaC.Templates.TypeScript/LICENSE), are under MIT-0, so the generated files owe RaC nothing, not even a notice. So is the output of the few templates that RaC.Scaffold holds for the files of Git and RaC, such as `.gitignore`. [THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md) lists the software it ships or uses, with the licenses.

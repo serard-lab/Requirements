@@ -7,6 +7,7 @@ using RaC.Scaffold.Files;
 using RaC.Scaffold.Model;
 using RaC.Templates.CSharp;
 using RaC.Templates.PHP;
+using RaC.Templates.PowerShell;
 using RaC.Templates.Python;
 using RaC.Templates.Rust;
 using RaC.Templates.TypeScript;
@@ -56,7 +57,8 @@ internal static class ScaffoldCommands
 
     private static int Scaffold(Options options, string spec, Lazy<string> assembly)
     {
-        var scaffolder = new ScaffolderBuilder().AddPack<CSharpPack>().AddPack<PhpPack>().AddPack<PythonPack>().AddPack<RustPack>().AddPack<TypeScriptPack>().Build();
+        var scaffolder = new ScaffolderBuilder().AddPack<CSharpPack>().AddPack<PhpPack>().AddPack<PowerShellPack>().AddPack<PythonPack>().AddPack<RustPack>()
+            .AddPack<TypeScriptPack>().Build();
         var preview = options.Flag("--diff");
         var json = options.Flag("--json");
         var output = options.Value("--out");

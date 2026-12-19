@@ -5,6 +5,7 @@ using RaC.Scaffold.Rendering;
 using RaC.Scaffold.Templates;
 using RaC.Templates.CSharp;
 using RaC.Templates.PHP;
+using RaC.Templates.PowerShell;
 using RaC.Templates.Python;
 using RaC.Templates.Rust;
 using RaC.Templates.TypeScript;
@@ -188,6 +189,36 @@ public sealed class LanguageTests
     [DataRow("a.b")]
     [DataRow("é")]
     public void TextIsNotARustIdentifier(string name) => Assert.ThrowsExactly<ArgumentException>(() => RustLanguage.Instance.Identifier(name));
+
+    [TestMethod]
+    [DataRow("plain", "'plain'")]
+    [DataRow("it's", "'it''s'")]
+    [DataRow("‘a’ ‚b‛", "'‘‘a’’ ‚‚b‛‛'", DisplayName = "PowerShell reads these as single quotes too")]
+    [DataRow("$x `y` \"z\" “w” „v {a}", "'$x `y` \"z\" “w” „v {a}'", DisplayName = "Single quotes leave $, backticks and double quotes as text")]
+    [DataRow("é — 漢 😀", "'é — 漢 😀'")]
+    [DataRow("one\r\ntwo\t\0 $x `y \"q\" “a” „b 'c'", "\"one`r`ntwo`t`0 `$x ``y `\"q`\" `“a`” `„b 'c'\"", DisplayName = "Control characters need double quotes and backticks")]
+    [DataRow("a\u2028b\u202Ec", "\"a`u{2028}b`u{202e}c\"", DisplayName = "Invisible characters are escaped")]
+    [DataRow("a\U000E0041b", "\"a`u{e0041}b\"", DisplayName = "An invisible character above U+FFFF is escaped")]
+    public void PowerShellLiteralsAreEscaped(string value, string expected) => Assert.AreEqual(expected, PowerShellLanguage.Instance.Literal(value).Text);
+
+    // An attribute stores its strings as UTF-8, which cannot hold a lone surrogate, so this case is not a DataRow.
+    [TestMethod]
+    public void ALoneSurrogateIsEscapedInPowerShell() =>
+        Assert.AreEqual("\"a`u{d800}b\"", PowerShellLanguage.Instance.Literal("a" + (char)0xD800 + "b").Text);
+
+    [TestMethod]
+    [DataRow("AC-MAP-001", "AC_MAP_001")]
+    [DataRow("function", "function", DisplayName = "A keyword needs no escape after $ or .")]
+    [DataRow("_x", "_x")]
+    public void PowerShellIdentifiers(string text, string expected) => Assert.AreEqual(expected, PowerShellLanguage.Instance.Identifier(text).Text);
+
+    [TestMethod]
+    [DataRow("")]
+    [DataRow("1a")]
+    [DataRow("a b")]
+    [DataRow("$x")]
+    [DataRow("é")]
+    public void TextIsNotAPowerShellIdentifier(string name) => Assert.ThrowsExactly<ArgumentException>(() => PowerShellLanguage.Instance.Identifier(name));
 
     [TestMethod]
     [DataRow("plain", "\"plain\"")]

@@ -50,14 +50,12 @@ jobs:
           include-hidden-files: true
           if-no-files-found: error
           retention-days: 1
-      # The targets of the jobs below, for the images job. Only the registries use powershell, and they do not run on
-      # pull requests.
+      # The targets of the jobs below, for the images job.
       - id: images
         name: List the toolchain images
         shell: pwsh
         run: |
-          $targets = 'csharp', 'php', 'python', 'rust', 'typescript'
-          if ($env:GITHUB_EVENT_NAME -ne 'pull_request') { $targets += 'powershell' }
+          $targets = 'csharp', 'php', 'powershell', 'python', 'rust', 'typescript'
           $found = ./scripts/Get-ToolchainImage.ps1 -Target $targets
           $found | Format-Table Target, Key, @{ n = 'Images'; e = { $_.Images.Count } } -AutoSize | Out-String -Width 240
           "targets=$(ConvertTo-Json -InputObject @($found.Target) -Compress)" >> $env:GITHUB_OUTPUT
@@ -172,7 +170,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        target: [csharp, php, python, rust, typescript]
+        target: [csharp, php, powershell, python, rust, typescript]
     steps:
       - uses: actions/checkout@v7
       - uses: actions/download-artifact@v8
