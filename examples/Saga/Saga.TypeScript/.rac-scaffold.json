@@ -2,6 +2,7 @@
   "component": "SAGA",
   "profile": "typescript/ts7/vitest",
   "generator": "1.3.0",
+  "specification": "../Saga.Rac/Saga.Rac.csproj",
   "generated": {
     "packages/saga-requirements/src/ids.g.ts": "sha256:161e4625b1b3fd427b34440969ae33dc617dc09e2e32f4818f4e56999efbbdf9"
   },

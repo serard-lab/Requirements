@@ -1,6 +1,7 @@
 #requires -Version 7.0
 Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Stop'
+Import-Module (Join-Path $PSScriptRoot 'ContainerEngine.psm1') -ErrorAction Stop
 
 function Test-RacServer {
     <#
@@ -24,6 +25,10 @@ function Test-RacServer {
     projects again; the result gives them, the failed ones and the time.
     .PARAMETER LogPath
     A file to write the server's log to, which the extension shows in its RaC output channel.
+    .PARAMETER Abandon
+    With Target rac, kills rac and its process tree once the edits are measured, as a debugger does when it stops the
+    editor, instead of closing the server. Then waits for the container of this run to go away by itself, and gives the
+    time. Throws when it is still there a minute later.
     #>
     [CmdletBinding(SupportsShouldProcess)]
     param(
@@ -35,6 +40,7 @@ function Test-RacServer {
         [switch]$DiscardBuild,
         [string]$Changed,
         [string]$LogPath,
+        [switch]$Abandon,
         [int]$Repeat = 3,
         [TimeSpan]$Timeout = [TimeSpan]::FromMinutes(10)
     )
@@ -43,6 +49,11 @@ function Test-RacServer {
     $Rac = [IO.Path]::GetFullPath($Rac, $WorkspaceRoot)
     if (-not (Test-Path -LiteralPath $Rac)) { throw "No rac at $Rac. Build the solution first: dotnet build RaC.slnx -c $Configuration." }
     if ($DiscardBuild -and -not $Target) { throw 'DiscardBuild needs Target rac: on this computer, the server reads the workspace''s own build.' }
+    if ($Abandon -and -not $Target) { throw 'Abandon needs Target rac: only a container can be left behind.' }
+    # The containers that rac runs carry this label (ContainerEngine.Label). Those that ran before this one are not its own.
+    $label = 'label=io.rac.run=1'
+    $engine = if ($Abandon) { Resolve-ContainerEngine -WorkspaceRoot $WorkspaceRoot }
+    $before = if ($Abandon) { @(& $engine ps -q --filter $label) }
     if ($Changed -and -not (Test-Path -LiteralPath ([IO.Path]::Combine($WorkspaceRoot, $Changed)))) { throw "No file $Changed in $WorkspaceRoot." }
     $arguments = @('lsp', '--workspace', $WorkspaceRoot, '--framework', $Framework, '--configuration', $Configuration) +
         @(if ($Target) { '--target', $Target }) + @(if ($DiscardBuild) { '--discard-build' }) + @(if ($Changed) { '--rebuild-on-change' })
@@ -110,12 +121,26 @@ function Test-RacServer {
         }
         $memory = $client.Request('rac/memory', $null, [TimeSpan]::FromSeconds(30))
         if ([IO.File]::ReadAllText($path) -cne $text) { throw "The server wrote $path." }
-        $client.Request('shutdown', $null, [TimeSpan]::FromSeconds(30)) | Out-Null
-        $client.Notify('exit', $null)
-        $process.StandardInput.Close()
-        if (-not $process.WaitForExit(30000)) { throw 'The server did not stop after exit.' }
+        $abandoned = $null
+        if ($Abandon) {
+            $process.Kill($true)
+            $process.WaitForExit()
+            $clock.Restart()
+            do {
+                Start-Sleep -Seconds 1
+                $left = @(& $engine ps -q --filter $label | Where-Object { $_ -and $_ -notin $before })
+            } while ($left.Count -and $clock.Elapsed -lt [TimeSpan]::FromMinutes(1))
+            if ($left.Count) { throw "The container $($left -join ', ') is still there $([Math]::Round($clock.Elapsed.TotalSeconds)) s after rac was killed." }
+            $abandoned = [Math]::Round($clock.Elapsed.TotalSeconds, 1)
+        }
+        else {
+            $client.Request('shutdown', $null, [TimeSpan]::FromSeconds(30)) | Out-Null
+            $client.Notify('exit', $null)
+            $process.StandardInput.Close()
+            if (-not $process.WaitForExit(30000)) { throw 'The server did not stop after exit.' }
+        }
         if ($LogPath) { [IO.File]::WriteAllText([IO.Path]::GetFullPath($LogPath, $WorkspaceRoot), $errors.Result) }
-        if ($process.ExitCode -ne 0) { throw "The server exited with $($process.ExitCode)." }
+        if (-not $Abandon -and $process.ExitCode -ne 0) { throw "The server exited with $($process.ExitCode)." }
         [pscustomobject]@{
             Mode = if ($Target) { "container ($Target, $(if ($DiscardBuild) { 'build discarded' } else { 'build kept' }))" } else { 'host' }
             Framework = $Framework
@@ -127,6 +152,7 @@ function Test-RacServer {
             EdgeMilliseconds = $times
             WorkingSetMiB = [Math]::Round($memory.workingSetBytes / 1MB)
             Rebuild = $rebuild
+            AbandonedContainerSeconds = $abandoned
         }
     }
     catch {

@@ -91,9 +91,9 @@ export class LiveGraph implements vscode.Disposable {
     this.output.info('Starting RaC server (' + this.mode + ', ' + this.framework + ', rac.server=' + configured + ').');
     this.output.info('> ' + [rac.command, ...rac.args, ...args].map(arg => /\s/.test(arg) ? '"' + arg + '"' : arg).join(' '));
     if (this.mode === 'container') this.output.info((discard
-      ? 'Container startup restores and builds the solution from the start. This can take several minutes.'
-      : 'Container startup restores and builds what changed since the last start. The first start builds everything and can take several minutes.') +
-      ' It builds only ' + this.framework + '.');
+      ? 'Container startup builds rac and the specification projects from the start. This can take several minutes.'
+      : 'Container startup builds what changed in rac and the specification projects since the last start, and skips the build when nothing did. The first start builds everything and can take several minutes.') +
+      ' It builds only ' + this.framework + '. The .rac-scaffold.json files of the workspaces name the specification projects.');
     this.output.info(rebuild
       ? 'A saved source, project file or Directory.* file builds its projects again for ' + this.framework + '.'
       : 'The server does not build on change: the checks after a save build the projects (rac.checks is afterSave).');

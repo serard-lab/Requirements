@@ -11,12 +11,9 @@ namespace RaC.Modeling;
 /// </summary>
 public static partial class SpecLoader
 {
-    /// <summary>The assembly of a specification, given as a project, as the folder of its project, or as the assembly itself.</summary>
-    /// <param name="path">Such as examples/Builder/Builder.Rac/Builder.Rac.csproj, or examples/Builder/Builder.Rac.</param>
-    /// <param name="configuration">The build configuration of a project's output.</param>
-    /// <param name="framework">The target framework of a project's output. Null takes the latest one that this process can load.</param>
-    /// <exception cref="InvalidDataException">The project is not built, or its sources are newer than its output.</exception>
-    public static string FindAssembly(string path, string configuration = "Release", string? framework = null)
+    /// <summary>The full path of a specification's project, given as the project or its folder. Null when it is given as an assembly.</summary>
+    /// <exception cref="FileNotFoundException">Nothing is there, or the folder does not hold exactly one project.</exception>
+    public static string? FindProject(string path)
     {
         path = Path.GetFullPath(path);
         if (Directory.Exists(path))
@@ -27,7 +24,19 @@ public static partial class SpecLoader
                 var several => throw new FileNotFoundException($"{path} holds several projects. Give one of them: {string.Join(", ", several.Select(Path.GetFileName).Order(StringComparer.Ordinal))}.", path)
             };
         if (!File.Exists(path)) throw new FileNotFoundException($"{path} does not exist.", path);
-        if (!path.EndsWith(".csproj", StringComparison.OrdinalIgnoreCase)) return path;
+        return path.EndsWith(".csproj", StringComparison.OrdinalIgnoreCase) ? path : null;
+    }
+
+    /// <summary>The assembly of a specification, given as a project, as the folder of its project, or as the assembly itself.</summary>
+    /// <param name="path">Such as examples/Builder/Builder.Rac/Builder.Rac.csproj, or examples/Builder/Builder.Rac.</param>
+    /// <param name="configuration">The build configuration of a project's output.</param>
+    /// <param name="framework">The target framework of a project's output. Null takes the latest one that this process can load.</param>
+    /// <exception cref="InvalidDataException">The project is not built, or its sources are newer than its output.</exception>
+    public static string FindAssembly(string path, string configuration = "Release", string? framework = null)
+    {
+        path = Path.GetFullPath(path);
+        if (FindProject(path) is not { } found) return path;
+        path = found;
 
         var folder = Path.GetDirectoryName(path)!;
         var output = Path.Combine(folder, "bin", configuration);

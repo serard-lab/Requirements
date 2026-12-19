@@ -30,6 +30,9 @@ public sealed record Step(bool IsCheck, params string[] Command)
 {
     /// <summary>The command reads this process's standard input and writes its standard output, as a language server does.</summary>
     public bool Interactive { get; init; }
+
+    /// <summary>What the log shows in place of the command, such as for a script that writes a file.</summary>
+    public string? Label { get; init; }
 }
 
 /// <summary>What the runner must know about a language.</summary>
@@ -50,9 +53,14 @@ public sealed record Step(bool IsCheck, params string[] Command)
 /// The folder of the workspace that the build writes to in the container, also <paramref name="Excluded"/>. A run can keep
 /// it in a named volume, so that the next run builds only what changed.
 /// </param>
+/// <param name="BuildInputs">
+/// Files and folders of the workspace that a kept build reads besides its projects and the Directory.* files above them,
+/// such as the NuGet registry that Directory.Build.props names. A <see cref="BuildFingerprint"/> covers them, so that a run
+/// skips the build when none of them changed. The <paramref name="Scratch"/> folders in them are left out.
+/// </param>
 public sealed record Target(string Name, string[] Excluded, PackageCache[] Caches, ToolProbe[] Tools, Step[] Install,
     Func<string?, Step[]>? Test = null, string[]? Variables = null, string[]? Scratch = null, RegistrySpec? Registry = null,
-    string[]? Installed = null, string? BuildOutput = null)
+    string[]? Installed = null, string? BuildOutput = null, string[]? BuildInputs = null)
 {
     private const string Artifacts = "artifacts";
     private static readonly string[] DotNet = ["bin", "obj", Artifacts];
@@ -86,7 +94,9 @@ public sealed record Target(string Name, string[] Excluded, PackageCache[] Cache
             DotNetOutput,
             // The build publishes products there, such as Result.CSharp, for the products that use them.
             ["Registries/.nuget/feed"],
-            BuildOutput: Artifacts),
+            BuildOutput: Artifacts,
+            // Its nuget.config, and Publish.targets, which Directory.Build.targets imports through a property.
+            BuildInputs: ["Registries/.nuget"]),
         // The workspace's Directory.Build.props says where dotnet test writes its TRX report.
         new("csharp", DotNet, [NuGet], [new("dotnet", ["dotnet", "--version"], VersionOfTarget: true)],
             [new(false, "dotnet", "restore", "--nologo", "-v", "quiet")],

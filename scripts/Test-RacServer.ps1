@@ -23,6 +23,9 @@ without writing it. The server runs with --rebuild-on-change and builds the file
 result's Rebuild gives the projects, the failed ones and the time.
 .PARAMETER LogPath
 A file to write the server's log to: what the extension shows in its RaC output channel.
+.PARAMETER Abandon
+With -Target rac, kill rac's process tree after the edits, as a debugger does when it stops the editor, and time how
+long its container takes to go away by itself. The result's AbandonedContainerSeconds gives it.
 .PARAMETER Repeat
 How many times the edge is added and taken away. The first is the warm-up.
 .PARAMETER Timeout
@@ -35,6 +38,8 @@ How long the first graph may take. A first start in the container builds the sol
 ./scripts/Test-RacServer.ps1 -Target rac -DiscardBuild
 .EXAMPLE
 ./scripts/Test-RacServer.ps1 -Target rac -Framework net11.0 -Changed examples/Builder/Builder.Rac/Builder.Criteria.cs -LogPath .claude_tmp/rac-lsp.log
+.EXAMPLE
+./scripts/Test-RacServer.ps1 -Target rac -Framework net11.0 -Abandon
 #>
 [CmdletBinding(SupportsShouldProcess)]
 param(
@@ -45,6 +50,7 @@ param(
     [switch]$DiscardBuild,
     [string]$Changed,
     [string]$LogPath,
+    [switch]$Abandon,
     [ValidateRange(1, 20)][int]$Repeat,
     [TimeSpan]$Timeout
 )

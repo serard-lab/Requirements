@@ -80,12 +80,12 @@
             "discard"
           ],
           "enumDescriptions": [
-            "Keep the container's build in a named volume, one per workspace and framework, so that the next start builds only what changed.",
+            "Keep the container's build and the registry that it publishes to in named volumes, per workspace and framework, so that the next start builds only what changed, and nothing when the files that the build reads did not change.",
             "Build from the start on every start, and drop the build with the container."
           ],
           "default": "keep",
           "scope": "machine-overridable",
-          "description": "What happens to the build of the RaC server when it runs in the container (rac.server). The volume is named rac-build-rac-<framework>-<workspace hash>: remove it with podman volume rm to build from the start once."
+          "description": "What happens to the build of the RaC server when it runs in the container (rac.server). The volumes are named rac-build-rac-<framework>-<workspace hash> and the same name with -registries-nuget-feed: remove them with podman volume rm to build from the start once."
         },
         "rac.checkCommand": {
           "type": "string",

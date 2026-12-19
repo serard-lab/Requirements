@@ -12,31 +12,71 @@ The extension starts `rac lsp` in a trusted workspace only, because the server l
 
 Run **RaC: Show Output** or select **RaC** in the Output panel. The log shows the workspace, saved trace, server mode, framework, launch command, build progress, the builds after a change and any errors. The diagram can appear from the saved trace while the server is starting. Wait for **RaC server ready. Editing enabled.** before changing concepts. The same channel records checks, completed edits and reasons for rejected edits. Set the channel's log level to **Debug** to see graph updates and edit requests and retries.
 
-`rac.server` chooses where the server runs. `host` needs the .NET SDK: the server builds the recorded projects, for its framework only, when their `rac.inputs` is missing or older than the project, and reads them in place. `container` needs only `rac` and Podman or Docker: the server runs in the rac container, with the workspace mounted read-only at `/work`, and the extension maps the paths. `auto`, the default, follows the platforms that `rac.toolchain.json` gives the `rac` target: `windows` means the host, and `linux`, the default, means the container. The setting can only be set per computer or per user, not by a workspace. On the host, the server reuses the workspace's own build.
+The server reads the specification projects that the workspaces were generated from, and the projects that they reference. Each workspace that `rac scaffold` writes, such as `examples/Builder/Builder.PHP`, records its specification project in `.rac-scaffold.json`:
+
+```json
+"specification": "../Builder.Rac/Builder.Rac.csproj",
+```
+
+The path is relative to the workspace. The RaC output lists the projects and the workspaces that name each, such as `Builder.Rac for Builder.PHP, Builder.Python, Builder.Rust, Builder.TypeScript`. When no record names one, as with records that an older `rac` wrote, the server reads every specification of the solution. Run `rac scaffold` again to add the line, or write it. `rac lsp --project <csproj>` names the projects instead.
+
+`rac.server` chooses where the server runs. `host` needs the .NET SDK: the server builds the named projects, for its framework only, when their `rac.inputs` is missing or older than the project, and reads them in place. `container` needs only `rac` and Podman or Docker: the server runs in the rac container, with the workspace mounted read-only at `/work`, and the extension maps the paths. `auto`, the default, follows the platforms that `rac.toolchain.json` gives the `rac` target: `windows` means the host, and `linux`, the default, means the container. The setting can only be set per computer or per user, not by a workspace. On the host, the server reuses the workspace's own build.
 
 Without a server, the diagram shows the newest trace and cannot be edited.
 
 ### The container's build
 
-The container never sees the host's `bin`, `obj` and `artifacts`, because their paths and tools are those of Windows. So it restores and builds `RaC.slnx` itself, which builds the server and writes the `rac.inputs` manifests that it reads. The restore covers every framework, but the build covers only the framework that the server reads, with `-p:RacFramework=<framework>`. `Directory.Build.targets` narrows each project that targets that framework to it. A project that does not target it, such as the `netstandard2.0` source generator of Builder, builds its own. The products that other products take as packages are still packed for every framework. `rac.containerBuild` says what happens to that build:
+The container never sees the host's `bin`, `obj` and `artifacts`, because their paths and tools are those of Windows. So it builds the server and the named specification projects itself, which writes the `rac.inputs` manifests that it reads. It writes a solution of `src/RaC.Cli` and those projects to `artifacts/rac-lsp.slnx`, in its build folder, and runs one `dotnet build` of it, which restores first. The RaC output shows it:
+
+```text
+> write artifacts/rac-lsp.slnx: RaC.Cli, Builder.Rac, Result.Rac, Saga.Rac
+> dotnet build artifacts/rac-lsp.slnx -c Release -p:RacFramework=net11.0 --nologo -v quiet -p:ShouldUnsetParentConfigurationAndPlatform=false
+```
+
+The tests, the templates and the other projects of `RaC.slnx` are not built. The projects that the solution does not list, such as `Builder.CSharp`, are built with its configuration. When no record names a specification, the container restores and builds the whole of `RaC.slnx` instead. The restore covers every framework, but the build covers only the framework that the server reads, with `-p:RacFramework=<framework>`. `Directory.Build.targets` narrows each project that targets that framework to it. A project that does not target it, such as the `netstandard2.0` source generator of Builder, builds its own. The products that other products take as packages are still packed for every framework. `rac.containerBuild` says what happens to that build:
 
 | Value | Effect |
 | --- | --- |
-| `keep`, the default | The build goes to a named volume, mounted at `/work/artifacts`. The next start restores and builds only what changed since. The first start still builds everything. |
+| `keep`, the default | The build goes to a named volume, mounted at `/work/artifacts`, and the registry that it publishes products to goes to a second one, mounted at `/work/Registries/.nuget/feed`. The next start skips the build when nothing that it reads changed, and otherwise restores and builds only what changed. The first start still builds everything. |
 | `discard` | Every start builds from the start, and the build goes away with the container. This is `rac lsp --target rac --discard-build`. |
 
-Each workspace and framework has its own volume, named `rac-build-rac-<framework>-<hash>`, where the hash comes from the workspace's path. The RaC output names it when the server starts. It holds the build of the whole solution: about 330 MB on this repository. To build from the start once, close the diagram or VS Code, then remove the volume:
+Each workspace and framework has its own volumes, named `rac-build-rac-<framework>-<hash>` and `rac-build-rac-<framework>-<hash>-registries-nuget-feed`, where the hash comes from the workspace's path. The RaC output names them when the server starts. To build from the start once, close the diagram or VS Code, then remove both:
 
 ```powershell
 podman volume ls --filter name=rac-build-
-podman volume rm rac-build-rac-net11.0-<hash>
+podman volume rm rac-build-rac-net11.0-<hash> rac-build-rac-net11.0-<hash>-registries-nuget-feed
 ```
 
-With Docker, run the same commands with `docker`. Remove the volume too after you change the image of the `rac` target, if the build then fails: the build files of the older SDK stay in the volume.
+With Docker, run the same commands with `docker`. A new image of the `rac` target builds again at the next start. Remove the volumes too if that build fails: the build files of the older SDK stay in them.
 
 Only one container builds in a volume at a time. When another container uses it, such as the server of a window that is reloading, the new server waits up to 30 seconds for it to stop. If it is still running, as with a second VS Code window on the same folder, the new server builds from the start in its own container and says so in the RaC output.
 
-The products that other products use as packages, such as `Result.CSharp`, are packed again at each start into the container's own copy of the registry. The projects that use them are compiled again, even with a kept build. On this repository, through Podman on Windows, the first start took 165 seconds to the first graph, and the next one 74: 22 to restore, 30 for the build, and the rest to read the sources. With the build of one framework, a later start took 57 seconds, 22 of them for the build, even though it compiled RaC's own changed sources again.
+The container goes away when the server stops. When the launcher is killed instead, as when a debugger stops VS Code with its process tree, the server sees its input close and stops, and the container removes itself 10 seconds later. Before, such a container stayed and kept the volume, so the next start waited 30 seconds, then built from the start. A container that an older `rac` left behind still stays: `podman ps --filter label=io.rac.run=1` lists them, and `podman rm --force <name>` removes one. In this repository, `scripts/Remove-RacContainer.ps1 -Name <name>` removes them by name or ID, and `-All` removes every one, a running server's included; both keep the named volumes.
+
+The products that other products use as packages, such as `Result.CSharp`, are published to the kept registry. NuGet packs one again only when its build changed, so the projects that use it are not compiled again at each start.
+
+Even when nothing changed, MSBuild takes about 30 seconds over the Windows mount to find that out. So before it starts the container, `rac` computes on the host a fingerprint of what the build reads:
+
+- the folders of `src/RaC.Cli`, of the named specification projects, and of every project that they reference, through a project reference or a package that a project of the workspace makes, such as `Result.CSharp`;
+- the `Directory.*`, `global.json`, `nuget.config` and `.editorconfig` files above those folders;
+- `Registries/.nuget`, without its feed.
+
+It hashes the path, size and time of each file, without reading them, and leaves out `bin`, `obj` and the other folders that builds and installs fill. The build volume keeps the fingerprint of its last build that succeeded, with the image that ran it. When a start computes the same one, it skips the build and starts the server. Any edit changes a file's time, even an edit that is undone later, so the next start builds again. A project that names another one through a property, an item or a wildcard cannot be followed: the RaC output says so, and the container then builds at each start.
+
+Each phase of the start shows its time in the RaC output:
+
+```text
+Read the .rac-scaffold.json files in 0.1 s. They name the specification projects that rac builds and reads: …
+Connected to podman 6.2.1 in 0.5 s.
+Fingerprinted 618 files of 21 projects in 0.1 s: 7254fe94048e6b10.
+Image localhost/rac-toolchain-rac:004c9a2d80c11453 ready in 0.4 s.
+Container rac-rac-3a84313860174d388f29fe2f97cae793 started in 1.1 s.
+Checked the tools and the last build in 1.3 s.
+Nothing that the build reads changed since the last one (fingerprint 7254fe94048e6b10): its steps are skipped.
+> dotnet artifacts/bin/RaC.Cli/release_net11.0/rac.dll lsp --workspace /work --framework net11.0 …
+Loaded 6 projects of the Release net11.0 build in 1.2 s: Builder.CSharp, Builder.Rac, Result.CSharp, Result.Rac, Saga.CSharp, Saga.Rac.
+Read the specifications in 11.0 s: 1975 sites, 0 diagnostics.
+```
 
 ### Builds after a change
 
@@ -48,11 +88,11 @@ The editor watches the disk for the server: VS Code's file watcher receives the 
 | --- | --- |
 | A source, saved, added or deleted | Its project, the nearest project file above it, such as `Builder.Rac` for `examples/Builder/Builder.Rac/Builder.Criteria.cs`, and every loaded project that compiles it, such as a linked file |
 | A project file | That project, after a restore, because it can change the packages |
-| A `Directory.*` file | The whole solution, after a restore, when a loaded project is under its folder |
+| A `Directory.*` file | Each named specification project, or the whole solution when none is named, after a restore, when a loaded project is under its folder |
 | The output of a build: `bin`, `obj`, `artifacts` | Nothing |
 | A project that the server does not load, such as the golden output of a template | Nothing |
 
-The server loads the specification projects, the tests that name criteria, and the projects that they reference. A project that a loaded project takes as a reference or an analyzer, such as `Builder.CSharp.Generator`, is built too. The changes of the same second go into one build, and a build includes the projects that it references, as `dotnet build` does.
+The server loads the named specification projects and the projects that they reference. Without named projects, it loads every specification project, the tests that name criteria, and the projects that they reference. A project that a loaded project takes as a reference or an analyzer, such as `Builder.CSharp.Generator`, is built too. The changes of the same second go into one build, and a build includes the projects that it references, as `dotnet build` does.
 
 The diagram stays editable while the server builds, and the status bar shows `RaC: building Builder.Rac`. The RaC output shows the files that changed, the projects built, the time taken and the compiler's errors. A failed build leaves the last good build in use. Then the server compares the manifests with those it loaded. It reads the workspace again only when they changed, such as for a new source, a new reference or a rebuilt reference assembly of `RaC.Sdk`. A rebuilt source generator runs only in a new server: the server says so, and **Developer: Reload Window** starts one.
 

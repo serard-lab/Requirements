@@ -26,6 +26,13 @@ public sealed partial class LanguageServer
     /// <summary>How long after the last change the projects are built again.</summary>
     public TimeSpan RebuildDelay { get; init; } = TimeSpan.FromSeconds(1);
 
+    /// <summary>
+    /// The specification projects that the server builds and reads, with the projects that they reference, as full
+    /// paths: those that the workspaces' records name (rac lsp --project). Empty: every specification of the workspace's
+    /// solution, which the server builds whole.
+    /// </summary>
+    public IReadOnlyList<string> Projects { get; init; } = [];
+
     /// <summary>Runs dotnet with these arguments in the root and returns its exit code. Tests replace it.</summary>
     public Func<IReadOnlyList<string>, Task<int>>? Dotnet { get; init; }
 
@@ -78,9 +85,10 @@ public sealed partial class LanguageServer
                 log.WriteLine($"Changed on disk: {files}. No project that RaC reads compiles it: nothing to build.");
                 return;
             }
-            // A Directory.* file can change every project below it: one build of the solution is faster than one per project.
+            // A Directory.* file can change every project below it: one build of each specification, or of the solution, is
+            // faster than one per project.
             var whole = changed.Any(path => Path.GetFileName(path).StartsWith("Directory.", StringComparison.OrdinalIgnoreCase));
-            var targets = whole ? [Solution()] : projects;
+            var targets = whole ? Targets() : projects;
             var names = targets.Select(Path.GetFileNameWithoutExtension).ToArray();
             log.WriteLine($"Changed on disk: {files}. Building {string.Join(", ", names)} for {framework}{(restoring ? ", with a restore" : "")}.");
             await rpc.NotifyAsync("rac/building", new { projects = names, failed = Array.Empty<string>(), changed = changed.Select(Relative).ToArray() });
@@ -156,7 +164,7 @@ public sealed partial class LanguageServer
     private async Task<bool> CheckManifestsAsync(bool quiet = false)
     {
         IReadOnlyList<Manifest> manifests;
-        try { manifests = Manifest.ForSpecifications(Manifest.Discover(root, configuration, framework)); }
+        try { manifests = Specifications(); }
         catch (Exception error) when (error is IOException or InvalidDataException or UnauthorizedAccessException)
         {
             log.WriteLine(error);
@@ -188,8 +196,12 @@ public sealed partial class LanguageServer
         loadedAnalyzers = ManifestChanges.Analyzers(manifests, root);
     }
 
-    private string Solution() =>
-        Directory.EnumerateFiles(root, "*.slnx").Concat(Directory.EnumerateFiles(root, "*.sln")).FirstOrDefault() ?? root;
+    // The manifests of the build that the server reads: those of the named projects and of what they reference.
+    private IReadOnlyList<Manifest> Specifications() => Manifest.ForSpecifications(Manifest.Discover(root, configuration, framework), Projects);
+
+    // What a build of every specification builds: each named project, or the solution.
+    private IReadOnlyList<string> Targets() => Projects.Count > 0 ? Projects
+        : [Directory.EnumerateFiles(root, "*.slnx").Concat(Directory.EnumerateFiles(root, "*.sln")).FirstOrDefault() ?? root];
 
     private async Task<int> RunDotnetAsync(IReadOnlyList<string> arguments)
     {

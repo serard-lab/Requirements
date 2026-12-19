@@ -20,13 +20,15 @@ internal sealed class TestClient : IAsyncDisposable
     private int next;
 
     /// <param name="dotnet">With it, the server builds again what changes on disk, and this runs its builds.</param>
-    public TestClient(string root, Func<IReadOnlyList<string>, Task<int>>? dotnet = null)
+    /// <param name="projects">The specification projects that the server builds and reads, as the workspaces' records name them.</param>
+    public TestClient(string root, Func<IReadOnlyList<string>, Task<int>>? dotnet = null, IReadOnlyList<string>? projects = null)
     {
         input = new(PipeDirection.In, fromServer.ClientSafePipeHandle);
         var server = new LanguageServer(new AnonymousPipeClientStream(PipeDirection.In, toServer.ClientSafePipeHandle), fromServer, TextWriter.Null,
             root, "Release", "net10.0", build: dotnet != null)
         {
-            Delay = TimeSpan.FromMilliseconds(50), RebuildOnChange = dotnet != null, RebuildDelay = TimeSpan.FromMilliseconds(50), Dotnet = dotnet
+            Delay = TimeSpan.FromMilliseconds(50), RebuildOnChange = dotnet != null, RebuildDelay = TimeSpan.FromMilliseconds(50), Dotnet = dotnet,
+            Projects = projects ?? []
         };
         serving = server.RunAsync();
         reading = Task.Run(ReadAsync);
@@ -177,9 +179,10 @@ public sealed class LanguageServerTests
         return text;
     }
 
-    private static async Task<(TestClient Client, JsonNode Graph)> StartAsync(Fixture fixture, Func<IReadOnlyList<string>, Task<int>>? dotnet = null)
+    private static async Task<(TestClient Client, JsonNode Graph)> StartAsync(Fixture fixture, Func<IReadOnlyList<string>, Task<int>>? dotnet = null,
+        IReadOnlyList<string>? projects = null)
     {
-        var client = new TestClient(fixture.Root, dotnet);
+        var client = new TestClient(fixture.Root, dotnet, projects);
         await client.RequestAsync("initialize", new { processId = (int?)null, rootUri = new Uri(fixture.Root).AbsoluteUri, capabilities = new { } });
         await client.NotifyAsync("initialized", new { });
         var graph = (await client.WaitAsync("rac/graphChanged", Ready))["params"]!;
@@ -311,6 +314,49 @@ public sealed class LanguageServerTests
         Assert.AreEqual(3, builds.Count);
         Assert.AreEqual(read["version"]!.GetValue<int>(), (await client.RequestAsync("rac/graph", null))["result"]!["version"]!.GetValue<int>(),
             "No build changed a manifest after the one that added Fly.cs: the workspace was not loaded again.");
+    }
+
+    [TestMethod]
+    public async Task BuildsAndReadsOnlyTheNamedSpecifications()
+    {
+        using var fixture = new Fixture(("Fixture.Specification.cs", Specification));
+        var project = fixture.PathOf("Fixture.Rac.csproj");
+        File.WriteAllText(project, "<Project Sdk=\"Microsoft.NET.Sdk\" />");
+        File.SetLastWriteTimeUtc(project, DateTime.UtcNow.AddDays(-1));
+        // A specification that no workspace names, built like the fixture's.
+        var other = Path.Combine(fixture.Root, "examples", "Other", "Other.Rac");
+        var source = Path.Combine(other, "Other.Specification.cs");
+        Directory.CreateDirectory(Path.Combine(other, "obj", "Release", "net10.0"));
+        File.WriteAllText(source, Specification.Replace("namespace Fixture.Rac;", "namespace Other.Rac;").Replace("FixtureSpecification", "OtherSpecification"));
+        var references = File.ReadAllLines(Path.Combine(Path.GetDirectoryName(project)!, "obj", "Release", "net10.0", Manifest.FileName)).Where(line => line.StartsWith("R|"));
+        File.WriteAllLines(Path.Combine(other, "obj", "Release", "net10.0", Manifest.FileName),
+            ["N|Other.Rac", $"P|{Path.Combine(other, "Other.Rac.csproj")}", .. references, $"S|{Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(File.ReadAllBytes(source)))}|{source}"]);
+        // A named specification that was never built: the first load builds the named projects, and not the solution.
+        var unbuilt = Path.Combine(fixture.Root, "examples", "New", "New.Rac", "New.Rac.csproj");
+        Directory.CreateDirectory(Path.GetDirectoryName(unbuilt)!);
+        File.WriteAllText(unbuilt, "<Project Sdk=\"Microsoft.NET.Sdk\" />");
+        File.WriteAllText(Path.Combine(fixture.Root, "Fixture.slnx"), "<Solution />");
+        var builds = new List<string>();
+        Task<int> Dotnet(IReadOnlyList<string> arguments)
+        {
+            lock (builds) builds.Add(arguments[1]);
+            return Task.FromResult(0);
+        }
+
+        var (client, graph) = await StartAsync(fixture, Dotnet, [project, unbuilt]);
+        await using var __ = client;
+        CollectionAssert.AreEqual(new[] { project, unbuilt }, builds);
+        var nodes = graph["nodes"]!.AsArray().Select(node => node!["id"]!.GetValue<string>()).ToArray();
+        Assert.IsTrue(nodes.Contains("FIXTURE:FEAT-RUN"));
+        Assert.IsFalse(nodes.Any(id => id.StartsWith("OTHER:", StringComparison.Ordinal)), "No workspace names Other.Rac.");
+
+        // A Directory.* file builds the named projects again too.
+        builds.Clear();
+        var props = Path.Combine(fixture.Root, "Directory.Build.props");
+        File.WriteAllText(props, "<Project />");
+        await client.NotifyAsync("workspace/didChangeWatchedFiles", new { changes = new[] { new { uri = new Uri(props).AbsoluteUri, type = 1 } } });
+        await client.WaitAsync("rac/building", b => b["projects"]!.AsArray().Count == 0);
+        CollectionAssert.AreEqual(new[] { project, unbuilt }, builds);
     }
 
     [TestMethod]

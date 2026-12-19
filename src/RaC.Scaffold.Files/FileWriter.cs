@@ -1,6 +1,7 @@
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
+using System.Text.Json.Serialization;
 
 namespace RaC.Scaffold.Files;
 
@@ -22,7 +23,11 @@ public sealed record FileChange(string Path, FileAction Action, string? Reason =
 /// <param name="Component">The specification's ID, such as BUILDER.</param>
 /// <param name="Profile">The target, version and profile, such as rust/rust1100/nextest.</param>
 /// <param name="Generator">The generator version of the profile's output.</param>
-public sealed record WorkspaceOrigin(string Component, string Profile, string Generator)
+/// <param name="Specification">
+/// The specification's project, relative to the workspace with / between folders, such as ../Builder.Rac/Builder.Rac.csproj:
+/// what rac lsp builds for this workspace (<see cref="ScaffoldRecords"/>). Null when the specification was given as an assembly.
+/// </param>
+public sealed record WorkspaceOrigin(string Component, string Profile, string Generator, string? Specification = null)
 {
     internal string Target => Profile.Split('/')[0];
 }
@@ -41,6 +46,7 @@ public sealed class FileWriter(string directory, WorkspaceOrigin origin)
     /// <param name="Generated">The hash of each generated file, by path.</param>
     /// <param name="Sources">The ID of the specification that each file was made for, such as a criterion's test, by path.</param>
     private sealed record Record(string Component, string Profile, string Generator,
+        [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? Specification,
         SortedDictionary<string, string> Generated, SortedDictionary<string, string> Sources);
 
     /// <summary>Tells what would happen to each file. Nothing is written, and the directory need not exist.</summary>
@@ -61,7 +67,7 @@ public sealed class FileWriter(string directory, WorkspaceOrigin origin)
             if (change.Action is FileAction.Create or FileAction.Update) Write(file.Path, file.Content);
 
         // Last, so that an interrupted run leaves the old record. The next run finds the new files up to date.
-        var record = JsonSerializer.Serialize(new Record(origin.Component, origin.Profile, origin.Generator,
+        var record = JsonSerializer.Serialize(new Record(origin.Component, origin.Profile, origin.Generator, origin.Specification,
             Sorted(plan.Files.Where(file => file.Ownership == FileOwnership.Generated).Select(file => (file.Path, Hash(file.Content)))),
             Sorted(plan.Files.Where(file => file.SourceId != null).Select(file => (file.Path, file.SourceId!)))), Json) + "\n";
         if (!File.Exists(Full(RecordFile)) || Normal(File.ReadAllText(Full(RecordFile))) != record) Write(RecordFile, record);

@@ -103,26 +103,29 @@ public sealed partial class LanguageServer
         {
             state = "loading";
             message = null;
-            var manifests = Manifest.ForSpecifications(Manifest.Discover(root, configuration, framework));
-            var outdated = manifests.Count == 0 || manifests.Any(m => m.ProjectFile is { } project && File.Exists(project) &&
-                File.GetLastWriteTimeUtc(project) > File.GetLastWriteTimeUtc(m.File));
+            var manifests = Specifications();
+            var outdated = manifests.Count == 0 || Projects.Any(project => !manifests.Any(m => PathComparer.Equals(m.ProjectFile, project))) ||
+                manifests.Any(m => m.ProjectFile is { } project && File.Exists(project) && File.GetLastWriteTimeUtc(project) > File.GetLastWriteTimeUtc(m.File));
             if (outdated && build)
             {
                 state = "building";
                 await PublishAsync();
                 await BuildAsync();
-                manifests = Manifest.ForSpecifications(Manifest.Discover(root, configuration, framework));
+                manifests = Specifications();
             }
             if (manifests.Count == 0)
                 throw new InvalidDataException($"No specification project was built for {configuration} {framework}. Build the workspace first.");
+            var clock = Stopwatch.StartNew();
             workspace?.Dispose();
             workspace = ManifestWorkspace.Load(root, manifests, verify: false);
             Remember(manifests);
-            log.WriteLine($"Loaded {manifests.Count} projects of the {configuration} {framework} build: {string.Join(", ", manifests.Select(m => m.Name))}." +
-                (RebuildOnChange ? " A saved change builds its projects again." : ""));
+            log.WriteLine($"Loaded {manifests.Count} projects of the {configuration} {framework} build in {clock.Elapsed.TotalSeconds:0.0} s: " +
+                $"{string.Join(", ", manifests.Select(m => m.Name))}." + (RebuildOnChange ? " A saved change builds its projects again." : ""));
             cache.Trees.Clear();
             ApplyOpen();
+            clock.Restart();
             await ReadAsync(CancellationToken.None);
+            log.WriteLine($"Read the specifications in {clock.Elapsed.TotalSeconds:0.0} s: {model!.Sites.Count} sites, {model.Diagnostics.Count} diagnostics.");
             state = "ready";
             // A file that changed while the workspace loaded is read again.
             ApplyOpen();
@@ -145,11 +148,15 @@ public sealed partial class LanguageServer
         await builds.WaitAsync();
         try
         {
-            log.WriteLine($"Building the workspace for {framework}: a project is newer than its manifest, or none was built.");
+            var targets = Targets();
+            log.WriteLine($"Building {string.Join(", ", targets.Select(Path.GetFileNameWithoutExtension))} for {framework}: a project is newer than its manifest, or was not built.");
             var clock = Stopwatch.StartNew();
-            var code = await RunDotnetAsync(["build", Solution(), "-c", configuration, $"-p:RacFramework={framework}", "--nologo", "-v", "quiet"]);
-            if (code != 0) throw new InvalidOperationException($"The build failed with exit code {code}. See the RaC output.");
-            log.WriteLine($"Built the workspace in {clock.Elapsed.TotalSeconds:0.0} s.");
+            foreach (var target in targets)
+            {
+                var code = await RunDotnetAsync(["build", target, "-c", configuration, $"-p:RacFramework={framework}", "--nologo", "-v", "quiet"]);
+                if (code != 0) throw new InvalidOperationException($"The build of {Path.GetFileNameWithoutExtension(target)} failed with exit code {code}. See the RaC output.");
+            }
+            log.WriteLine($"Built in {clock.Elapsed.TotalSeconds:0.0} s.");
         }
         finally { builds.Release(); }
     }

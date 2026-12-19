@@ -2,6 +2,7 @@
   "component": "SAGA",
   "profile": "rust/rust1100/nextest",
   "generator": "1.2.0",
+  "specification": "../Saga.Rac/Saga.Rac.csproj",
   "generated": {
     "crates/saga_acceptance/tests/acceptance/main.rs": "sha256:ff385873a11c3f16e732502df43625e31d553a1f3f1f367b08d1af2ffed883fd",
     "crates/saga_requirements/src/ids.rs": "sha256:b7ae427b0237e8ab703ebd603a603bf84ffafd42d25c7d4a799d588405d192d0",

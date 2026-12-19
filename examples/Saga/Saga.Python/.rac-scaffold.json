@@ -2,6 +2,7 @@
   "component": "SAGA",
   "profile": "python/python315/pytest",
   "generator": "1.3.0",
+  "specification": "../Saga.Rac/Saga.Rac.csproj",
   "generated": {
     "packages/saga-requirements/src/saga_requirements/ids_g.py": "sha256:2f7e85174bc83cf331c18d03b7027e7b3d842d992baf426220fa9f3bc24c7a47"
   },

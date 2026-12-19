@@ -78,7 +78,7 @@ internal static class ScaffoldCommands
             var directory = Path.GetFullPath(target != "all" && output != null ? output : Path.Combine(output ?? Parent(spec), $"{Component(spec)}.{pack.Folder}"));
             if (pack.Name == Source && output == null)
                 throw new ArgumentException($"{Component(spec)}.{pack.Folder} is the product that the specification describes. Give another folder with --out.");
-            var writer = new FileWriter(directory, new(model.Id, name, profile.Version.Generator));
+            var writer = new FileWriter(directory, new(model.Id, name, profile.Version.Generator, Specification(spec, directory)));
             var plan = profile.Plan(model);
             return (Profile: name, Directory: directory, Writer: writer, Plan: plan, Changes: writer.Preview(plan));
         }).ToArray();
@@ -126,6 +126,10 @@ internal static class ScaffoldCommands
         var name = Path.GetFileNameWithoutExtension(spec);
         return name.EndsWith(".Rac", StringComparison.OrdinalIgnoreCase) ? name[..^4] : name;
     }
+
+    // The record names the specification's project from the workspace, so that rac lsp knows what to build for it.
+    private static string? Specification(string spec, string directory) =>
+        SpecLoader.FindProject(spec) is { } project ? Path.GetRelativePath(directory, project).Replace('\\', '/') : null;
 
     private static string Parent(string spec) => spec.EndsWith(".csproj", StringComparison.OrdinalIgnoreCase)
         ? Path.GetDirectoryName(Path.GetDirectoryName(Path.GetFullPath(spec)))!

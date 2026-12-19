@@ -2,6 +2,7 @@
   "component": "RESULT",
   "profile": "php/php85/phpunit",
   "generator": "1.1.0",
+  "specification": "../Result.Rac/Result.Rac.csproj",
   "generated": {
     "packages/result-requirements/src/Ids.php": "sha256:11af683fa198c0929dd1fc4aaa11a54ffcf627717b9f0bdfe4d625c675741392",
     "rac.test-index.g.json": "sha256:2a78453eaf153dec8221b0f6475e338044acc560c56f95fe75dd2cd77bb9fd38"
