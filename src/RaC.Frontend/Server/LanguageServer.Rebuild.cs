@@ -28,8 +28,8 @@ public sealed partial class LanguageServer
 
     /// <summary>
     /// The specification projects that the server builds and reads, with the projects that they reference, as full
-    /// paths: those that the workspaces' records name (rac lsp --project). Empty: every specification of the workspace's
-    /// solution, which the server builds whole.
+    /// paths: those that the workspaces' records name and their test projects, such as Saga.Tests for Saga.Rac (rac lsp
+    /// --project). Empty: every specification of the workspace's solution, which the server builds whole.
     /// </summary>
     public IReadOnlyList<string> Projects { get; init; } = [];
 

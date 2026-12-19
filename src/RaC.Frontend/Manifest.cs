@@ -83,8 +83,8 @@ public sealed record Manifest(string File, string Name, string? ProjectFile, IRe
     /// tests that name criteria, and the projects they reference, such as the products. Others are left out.
     /// </summary>
     /// <param name="projects">
-    /// The specification projects to start from instead, as full paths, such as those that the workspaces' records name.
-    /// Empty: every project that references RaC.Sdk.
+    /// The projects to start from instead, as full paths, such as the specifications that the workspaces' records name
+    /// and their test projects. Empty: every project that references RaC.Sdk.
     /// </param>
     public static IReadOnlyList<Manifest> ForSpecifications(IReadOnlyList<Manifest> all, IReadOnlyCollection<string>? projects = null)
     {

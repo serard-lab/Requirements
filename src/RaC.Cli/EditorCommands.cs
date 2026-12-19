@@ -18,7 +18,8 @@ internal static class EditorCommands
                                                       serve the live graph and its edits to an editor over stdio. It
                                                       builds and reads the specification projects that the workspaces'
                                                       .rac-scaffold.json files name, such as Builder.Rac for
-                                                      examples/Builder/Builder.PHP, or those given with --project, and
+                                                      examples/Builder/Builder.PHP, with their test projects, such as
+                                                      tests/Saga.Tests for Saga.Rac, or those given with --project, and
                                                       what they reference. When no file names one, it reads every
                                                       specification of the solution. With --target rac, in the rac
                                                       container, with the workspace mounted. The container builds rac and
@@ -89,17 +90,32 @@ internal static class EditorCommands
         return File.Exists(full) ? full : throw new ArgumentException($"--project {project}: {full} does not exist.");
     }).Distinct(LanguageServer.PathComparer)];
 
-    // The specification projects that the workspaces' records name, and which workspaces name each, in the log.
+    // The specification projects that the workspaces' records name, then their test projects, such as Saga.Tests for
+    // Saga.Rac, whose runs are the evidence of the test boxes. The log says which workspaces name each specification.
     private static IReadOnlyList<string> Named(string workspace)
     {
+        void Warn(string warning) => Console.Error.WriteLine("Warning: " + warning);
         var clock = Stopwatch.StartNew();
-        var named = ScaffoldRecords.Specifications(workspace, warning => Console.Error.WriteLine("Warning: " + warning));
+        var named = ScaffoldRecords.Specifications(workspace, Warn);
         var read = $"Read the .rac-scaffold.json files in {Seconds(clock)}";
-        Console.Error.WriteLine(named.Count == 0
-            ? $"{read}: none names a specification project, so rac reads every specification of the solution."
-            : $"{read}. They name the specification projects that rac builds and reads: " +
-              string.Join("; ", named.Select(spec => $"{Path.GetFileNameWithoutExtension(spec.Project)} for {string.Join(", ", spec.Workspaces.Select(Path.GetFileName))}")) + ".");
-        return [.. named.Select(spec => spec.Project)];
+        if (named.Count == 0)
+        {
+            Console.Error.WriteLine($"{read}: none names a specification project, so rac reads every specification of the solution.");
+            return [];
+        }
+        Console.Error.WriteLine($"{read}. They name the specification projects that rac builds and reads: " +
+            string.Join("; ", named.Select(spec => $"{Path.GetFileNameWithoutExtension(spec.Project)} for {string.Join(", ", spec.Workspaces.Select(Path.GetFileName))}")) + ".");
+        clock.Restart();
+        IReadOnlyList<string> tests;
+        try { tests = SpecificationTests.Find(workspace, [.. named.Select(spec => spec.Project)], Warn); }
+        catch (Exception error) when (error is InvalidDataException or IOException or UnauthorizedAccessException)
+        {
+            Warn($"rac cannot tell the test projects of these specifications, so it reads none: {error.Message}");
+            tests = [];
+        }
+        Console.Error.WriteLine($"Found the test projects of these specifications in {Seconds(clock)}: " +
+            (tests.Count == 0 ? "none." : string.Join(", ", tests.Select(Path.GetFileNameWithoutExtension)) + "."));
+        return [.. named.Select(spec => spec.Project), .. tests];
     }
 
     private static string Seconds(Stopwatch clock) => $"{clock.Elapsed.TotalSeconds:0.0} s";

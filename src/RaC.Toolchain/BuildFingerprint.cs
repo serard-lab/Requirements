@@ -18,7 +18,7 @@ namespace RaC.Toolchain;
 /// <param name="Projects">The projects that it covers, relative to the workspace, with / separators.</param>
 public sealed record BuildFingerprint(string Value, int Files, IReadOnlyList<string> Projects)
 {
-    private static readonly StringComparer PathComparer = OperatingSystem.IsWindows() ? StringComparer.OrdinalIgnoreCase : StringComparer.Ordinal;
+    internal static readonly StringComparer PathComparer = OperatingSystem.IsWindows() ? StringComparer.OrdinalIgnoreCase : StringComparer.Ordinal;
 
     // Folders that builds and installs fill, wherever they are, such as a project's bin and obj, which hold the host's
     // build and which a container ignores.
@@ -84,12 +84,11 @@ public sealed record BuildFingerprint(string Value, int Files, IReadOnlyList<str
 
     // The projects and those that they reference, through a project reference or a package that a project of the workspace
     // makes, with the default package name: the project's file name. A reference out of the workspace is left out, as a
-    // container does not see it.
-    private static List<string> Closure(string workspace, IEnumerable<string> projects)
+    // container does not see it. byName is the workspace's ProjectsByName, when the caller already has it.
+    internal static List<string> Closure(string workspace, IEnumerable<string> projects, ILookup<string, string>? byName = null)
     {
         var found = new List<string>();
         var seen = new HashSet<string>(PathComparer);
-        ILookup<string, string>? byName = null;
         var queue = new Queue<string>(projects.Select(project => Path.GetFullPath(project, workspace)));
         while (queue.TryDequeue(out var project))
         {
@@ -114,7 +113,7 @@ public sealed record BuildFingerprint(string Value, int Files, IReadOnlyList<str
     }
 
     // The project files of the workspace by name, outside the folders that builds and installs fill, hidden ones and links.
-    private static ILookup<string, string> ProjectsByName(string workspace)
+    internal static ILookup<string, string> ProjectsByName(string workspace)
     {
         var projects = new List<string>();
         void Walk(DirectoryInfo folder)
@@ -128,7 +127,7 @@ public sealed record BuildFingerprint(string Value, int Files, IReadOnlyList<str
         return projects.ToLookup<string, string>(project => Path.GetFileNameWithoutExtension(project), StringComparer.OrdinalIgnoreCase);
     }
 
-    private static XDocument Load(string file)
+    internal static XDocument Load(string file)
     {
         try { return XDocument.Load(file); }
         catch (Exception error) when (error is IOException or UnauthorizedAccessException or XmlException)
