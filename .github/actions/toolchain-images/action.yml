@@ -1,7 +1,7 @@
 # The toolchain images of a rac target, through the Actions cache. By default, restores the images and loads them into
-# the engine, so that rac finds them instead of building them, when their build runs commands: the others are only
-# pulled, which is as fast. Without an entry in the cache, rac builds them as usual. With build, builds those images and
-# saves them when the cache has none: the images job of .github/workflows/containers.yml does it.
+# the engine, so that rac finds them and neither pulls nor builds them. Without an entry in the cache, rac does it as
+# usual. With build, builds the images and saves them when the cache has none: the images job of
+# .github/workflows/containers.yml does it, so that every job tests with the same images, which no registry serves.
 # The key comes from the names of the images, which rac derives from a digest of their Containerfiles: a changed
 # Containerfile gives a new key, and an unchanged one finds the images of an earlier run, on this branch or the default
 # one. Each step runs a script of scripts/.
@@ -21,9 +21,6 @@ outputs:
   key:
     description: The key of the target's images in the cache.
     value: ${{ steps.list.outputs.key }}
-  builds:
-    description: true when building one of the target's images runs commands, which the cache saves.
-    value: ${{ steps.list.outputs.builds }}
 runs:
   using: composite
   steps:
@@ -35,12 +32,11 @@ runs:
         RAC: ${{ inputs.rac }}
       run: |
         $found = ./scripts/Get-ToolchainImage.ps1 -Target $env:TARGET -Rac $env:RAC
-        $found.Images | Format-Table Image, Present, Runs, Version, Workspace -AutoSize | Out-String -Width 240
+        $found.Images | Format-Table Image, Present, Version, Workspace -AutoSize | Out-String -Width 240
         "key=$($found.Key)" >> $env:GITHUB_OUTPUT
-        "builds=$($found.Builds.ToString().ToLowerInvariant())" >> $env:GITHUB_OUTPUT
 
     - id: restore
-      if: inputs.build != 'true' && steps.list.outputs.builds == 'true'
+      if: inputs.build != 'true'
       uses: actions/cache/restore@v6
       with:
         path: ${{ runner.temp }}/toolchain-images
@@ -53,21 +49,21 @@ runs:
       run: ./scripts/Import-ToolchainImage.ps1 -Path $env:IMAGES -RemoveArchive | Format-Table -AutoSize | Out-String -Width 240
 
     - id: lookup
-      if: inputs.build == 'true' && steps.list.outputs.builds == 'true'
+      if: inputs.build == 'true'
       uses: actions/cache/restore@v6
       with:
         path: ${{ runner.temp }}/toolchain-images
         key: ${{ steps.list.outputs.key }}
         lookup-only: true
     - name: Build the images of ${{ inputs.target }}
-      if: steps.lookup.outcome == 'success' && steps.lookup.outputs.cache-hit != 'true'
+      if: inputs.build == 'true' && steps.lookup.outputs.cache-hit != 'true'
       shell: pwsh
       env:
         TARGET: ${{ inputs.target }}
         RAC: ${{ inputs.rac }}
         IMAGES: ${{ runner.temp }}/toolchain-images
       run: ./scripts/Build-ToolchainImage.ps1 -Target $env:TARGET -Rac $env:RAC -Path $env:IMAGES -Verbose | Format-List | Out-String -Width 240
-    - if: steps.lookup.outcome == 'success' && steps.lookup.outputs.cache-hit != 'true'
+    - if: inputs.build == 'true' && steps.lookup.outputs.cache-hit != 'true'
       uses: actions/cache/save@v6
       with:
         path: ${{ runner.temp }}/toolchain-images

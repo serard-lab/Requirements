@@ -1,7 +1,7 @@
 # Runs what needs a container engine, through rac: the examples in Rust, TypeScript, Python and PHP, the local
 # registries and the golden workspaces of the template packs. Each step runs a script of scripts/. The images job first
-# builds the toolchain images that take long to build, or finds them in the Actions cache, and the jobs that test load
-# them from there. These runs take long. They run on main, every night and on request. A pull request runs the examples
+# builds the toolchain images of each target, or finds them in the Actions cache, and the jobs that test load them from
+# there. These runs take long. They run on main, every night and on request. A pull request runs the examples
 # and the golden workspaces, so that each example in each language and the scaffolding are tested before a merge, unless
 # it changes only documentation, the VS Code extension or ci.yml. The registries run on main, every night and on request.
 name: Container tests
@@ -50,23 +50,22 @@ jobs:
           include-hidden-files: true
           if-no-files-found: error
           retention-days: 1
-      # The targets of the jobs below whose images build, for the images job. Only the registries use powershell, and
-      # they do not run on pull requests.
+      # The targets of the jobs below, for the images job. Only the registries use powershell, and they do not run on
+      # pull requests.
       - id: images
-        name: Choose the images to build
+        name: List the toolchain images
         shell: pwsh
         run: |
           $targets = 'csharp', 'php', 'python', 'rust', 'typescript'
           if ($env:GITHUB_EVENT_NAME -ne 'pull_request') { $targets += 'powershell' }
           $found = ./scripts/Get-ToolchainImage.ps1 -Target $targets
-          $found | Format-Table Target, Builds, Key -AutoSize | Out-String -Width 240
-          "targets=$(ConvertTo-Json -InputObject @($found | Where-Object Builds | ForEach-Object Target) -Compress)" >> $env:GITHUB_OUTPUT
+          $found | Format-Table Target, Key, @{ n = 'Images'; e = { $_.Images.Count } } -AutoSize | Out-String -Width 240
+          "targets=$(ConvertTo-Json -InputObject @($found.Target) -Compress)" >> $env:GITHUB_OUTPUT
 
-  # Builds once the images whose build runs commands, such as the Rust one, which compiles cargo-nextest, and keeps them
-  # in the Actions cache, under a key made from their names, which follow their Containerfiles. The jobs below wait for
-  # it and load them, instead of each building them. A target that the cache already has is not built again. The
-  # nightly run on the default branch keeps the entries that pull requests read; other runs keep theirs to themselves.
-  # The images that are only pulled are not kept: pulling them takes as long as loading them.
+  # Builds the toolchain images of each target once, and keeps them in the Actions cache, under a key made from their
+  # names, which follow their Containerfiles. The jobs below wait for it and load them, so that they all test with the
+  # same images and none pulls or builds one. A target that the cache already has is not built again. The nightly run on
+  # the default branch keeps the entries that pull requests read; other runs keep theirs to themselves.
   images:
     name: Images (${{ matrix.target }})
     needs: rac

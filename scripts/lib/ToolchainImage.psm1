@@ -50,18 +50,6 @@ function Get-ImageSignature {
     return $parts -join "`n"
 }
 
-# Whether building the image of a version runs commands, such as cargo install, rather than only pulling images and
-# copying from them: a version with setup commands, or whose Containerfile has a RUN instruction.
-function Test-ImageRun {
-    param([Parameter(Mandatory)]$Layer, [Parameter(Mandatory)][string]$Workspace, [Parameter(Mandatory)][string]$Version)
-    if (-not $Layer.PSObject.Properties['versions'] -or -not $Layer.versions.PSObject.Properties[$Version]) { return $false }
-    $spec = $Layer.versions.$Version
-    if ($spec.PSObject.Properties['setup'] -and @($spec.setup).Count -gt 0) { return $true }
-    if (-not $spec.PSObject.Properties['build']) { return $false }
-    $file = [IO.Path]::Combine($Workspace, $spec.build)
-    return (Test-Path -LiteralPath $file -PathType Leaf) -and [IO.File]::ReadAllText($file) -match '(?im)^\s*RUN\s'
-}
-
 function Get-ToolchainImage {
     <#
     .SYNOPSIS
@@ -71,10 +59,7 @@ function Get-ToolchainImage {
     the template packs included. rac names an image that it builds after a digest of its Containerfile, such as
     localhost/rac-toolchain-rust:fd21f9e9be1325f6, so the names say what the images hold. The key of a target is a digest of
     the names of its images and of the processor's architecture: it changes when one of the images does, and only then.
-    Each object has Target, Key, Builds and Images, and each image has Image, Present, Version, Runs and the Workspace that
-    uses it first. Runs says that building the image runs commands, such as cargo install, which a cache saves. Builds says
-    that one of the target's images does: the others only pull images and copy from them, which takes about as long as
-    loading them from a cache.
+    Each object has Target, Key and Images, and each image has Image, Present, Version and the Workspace that uses it first.
     .PARAMETER WorkspaceRoot
     Repository to search.
     .PARAMETER Target
@@ -107,8 +92,7 @@ function Get-ToolchainImage {
             if (-not $found.Contains($name)) { $found[$name] = [ordered]@{} }
             foreach ($image in $images) {
                 if ($found[$name].Contains($image.image)) { continue }
-                $found[$name][$image.image] = [pscustomobject]@{ Image = $image.image; Present = $image.state -eq 'ready'; Version = $image.version
-                    Runs = Test-ImageRun -Layer $layer -Workspace $workspace -Version $image.version; Workspace = $workspace }
+                $found[$name][$image.image] = [pscustomobject]@{ Image = $image.image; Present = $image.state -eq 'ready'; Version = $image.version; Workspace = $workspace }
             }
         }
     }
@@ -118,7 +102,7 @@ function Get-ToolchainImage {
         $images = @($found[$name].Values)
         $names = (@($images.Image | Sort-Object -Unique) -join "`n")
         $digest = [Convert]::ToHexString([Security.Cryptography.SHA256]::HashData([Text.Encoding]::UTF8.GetBytes($names))).Substring(0, 16).ToLowerInvariant()
-        [pscustomobject]@{ Target = $name; Key = "rac-images-$name-$architecture-$digest"; Builds = @($images | Where-Object Runs).Count -gt 0; Images = $images }
+        [pscustomobject]@{ Target = $name; Key = "rac-images-$name-$architecture-$digest"; Images = $images }
     }
 }
 
