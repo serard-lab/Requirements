@@ -1,4 +1,3 @@
-using System.Text;
 using System.Text.RegularExpressions;
 using RaC.Scaffold.Languages;
 using RaC.Scaffold.Rendering;
@@ -36,34 +35,24 @@ public sealed partial class RustLanguage : ILanguage
         return Code.Escaped(NotRaw.Contains(name) ? name + "_" : Keywords.Contains(name) ? "r#" + name : name);
     }
 
-    /// <summary>A string literal, in double quotes. Braces stay as they are: only format strings read them.</summary>
-    public Code Literal(string value)
+    /// <summary>
+    /// A string literal, in double quotes. Braces stay as they are: only format strings read them. Control characters,
+    /// line separators and direction marks are escaped, as they would be invisible in the file. A lone half of a surrogate
+    /// pair is not a Unicode scalar value, so Rust cannot hold it: it becomes U+FFFD.
+    /// </summary>
+    public Code Literal(string value) => Code.Escaped('"' + StringLiteral.Body(value, c => c switch
     {
-        var result = new StringBuilder().Append('"');
-        for (var i = 0; i < value.Length; i++)
-        {
-            var c = value[i];
-            if (char.IsSurrogatePair(value, i)) result.Append(c).Append(value[++i]);
-            else if (c is '"' or '\\') result.Append('\\').Append(c);
-            else if (c == '\n') result.Append(@"\n");
-            else if (c == '\r') result.Append(@"\r");
-            else if (c == '\t') result.Append(@"\t");
-            else if (c == '\0') result.Append(@"\0");
-            // A lone half of a surrogate pair is not a Unicode scalar value, so Rust cannot hold it: it becomes U+FFFD.
-            else if (char.IsSurrogate(c)) result.Append(@"\u{fffd}");
-            // Control characters, line separators and direction marks would be invisible in the file.
-            else if (char.IsControl(c) || Invisible().IsMatch(c.ToString())) result.Append($@"\u{{{(int)c:x}}}");
-            else result.Append(c);
-        }
-        return Code.Escaped(result.Append('"').ToString());
-    }
+        '"' or '\\' => "\\" + (char)c,
+        '\n' => @"\n",
+        '\r' => @"\r",
+        '\t' => @"\t",
+        '\0' => @"\0",
+        _ => null
+    }, code => $@"\u{{{code:x}}}", _ => @"\u{fffd}") + '"');
 
     /// <summary>The text of a comment that ends with its line. Line feeds and invisible characters become spaces.</summary>
-    public Code Comment(string text) => Code.Escaped(string.Concat(text.Select(c => char.IsControl(c) || Invisible().IsMatch(c.ToString()) ? ' ' : c)).Trim());
+    public Code Comment(string text) => Code.Escaped(StringLiteral.Blank(text).Trim());
 
     [GeneratedRegex(@"\A[A-Za-z_][A-Za-z0-9_]*\z")]
     private static partial Regex IdentifierPattern();
-
-    [GeneratedRegex(@"[\p{Cf}\p{Zl}\p{Zp}]")]
-    private static partial Regex Invisible();
 }

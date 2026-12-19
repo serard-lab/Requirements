@@ -1,28 +1,9 @@
 using System.Text.Json.Nodes;
+using RaC.Scaffold;
 using RaC.Scaffold.Files;
 using RaC.Scaffold.Rendering;
 
 namespace RaC.Templates.TypeScript.Ts7.Vitest.Templates;
-
-/// <summary>.gitattributes: LF in every text file, as the generated files have.</summary>
-public class GitAttributes : TypeScriptTemplate
-{
-    public override IEnumerable<PlannedFile> Plan(TypeScriptWorkspace workspace) => [File(".gitattributes", Code.Of($"* text=auto eol=lf"))];
-}
-
-/// <summary>
-/// .gitignore: what rac and the tools write into the workspace, such as the test results in .rac and the dependencies
-/// that rac install puts where editors find them.
-/// </summary>
-public class GitIgnore : TypeScriptTemplate
-{
-    public override IEnumerable<PlannedFile> Plan(TypeScriptWorkspace workspace) => [File(".gitignore", Code.Of($"""
-        .rac/
-        node_modules/
-        dist/
-        coverage/
-        """))];
-}
 
 /// <summary>
 /// The root package.json: the npm workspaces and the tools. A product that uses others gets their tarballs from the local
@@ -92,31 +73,15 @@ public class VitestConfig : TypeScriptTemplate
     ];
 }
 
-/// <summary>rac.toolchain.json: the Containerfile that rac test builds the workspace's image from, and the package that rac publish packs.</summary>
-public class Toolchain : TypeScriptTemplate
-{
-    public override IEnumerable<PlannedFile> Plan(TypeScriptWorkspace workspace)
-    {
-        var version = workspace.Version;
-        var settings = new JsonObject
-        {
-            ["target"] = "typescript",
-            ["default"] = version.Node,
-            ["versions"] = new JsonObject { [version.Node] = new JsonObject { ["build"] = workspace.Containerfile } }
-        };
-        if (workspace.Product != null) settings["publish"] = new JsonArray(workspace.Product.Package);
-        return [Json("rac.toolchain.json", settings)];
-    }
-}
-
 /// <summary>The Containerfile of the workspace's image, with its base pinned by digest, so that the workspace needs nothing else to run.</summary>
 public class ToolchainImage : TypeScriptTemplate
 {
-    public override IEnumerable<PlannedFile> Plan(TypeScriptWorkspace workspace) => [File(workspace.Containerfile, Content(workspace))];
+    public override IEnumerable<PlannedFile> Plan(TypeScriptWorkspace workspace) =>
+        workspace.Runtimes.Select(runtime => File(workspace.Containerfile(runtime), Content(workspace, runtime)));
 
-    protected virtual Code Content(TypeScriptWorkspace workspace) => Code.Of($$"""
+    protected virtual Code Content(TypeScriptWorkspace workspace, Runtime runtime) => Code.Of($$"""
         # The image that rac test runs this workspace in. rac.toolchain.json names this file.
-        FROM {{workspace.Version.Image.Reference}}
+        FROM {{runtime.Image.Reference}}
         """);
 }
 

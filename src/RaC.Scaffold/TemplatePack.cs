@@ -30,6 +30,10 @@ public sealed partial record Image(string Name, string Digest)
     private static partial Regex DigestPattern();
 }
 
+/// <summary>A line of a language that a workspace runs on, such as PHP 8.5, with its image.</summary>
+/// <param name="Version">The line, such as 8.5 or net11.0. It names the version in rac.toolchain.json, and the Containerfile of its image.</param>
+public sealed record Runtime(string Version, Image Image);
+
 /// <summary>
 /// The conventions of one target, such as typescript: its profiles, one for each version and variant. A pack only
 /// plans files: the engine checks, previews and writes them.
@@ -51,6 +55,27 @@ public abstract class TemplatePack
     public virtual string DefaultVersion => Versions[^1].Name;
 
     public virtual string DefaultProfile => Profiles[0].Name;
+}
+
+/// <summary>A pack whose built-in profiles a team completes with its own, such as one for a version that RaC does not know yet.</summary>
+public abstract class TemplatePack<TProfile> : TemplatePack where TProfile : Profile
+{
+    private readonly IReadOnlyList<Profile> profiles;
+
+    /// <param name="builtIn">The pack's own profiles, in order.</param>
+    /// <param name="more">Profiles added to them. A profile with the version and name of a built-in one replaces it.</param>
+    protected TemplatePack(IEnumerable<TProfile> builtIn, IEnumerable<TProfile> more)
+    {
+        var all = new List<Profile>(builtIn);
+        foreach (var profile in more)
+        {
+            all.RemoveAll(known => known.Version.Name == profile.Version.Name && known.Name == profile.Name);
+            all.Add(profile);
+        }
+        profiles = all;
+    }
+
+    public sealed override IReadOnlyList<Profile> Profiles => profiles;
 }
 
 /// <summary>Registers the packs of an assembly, so that <see cref="ScaffolderBuilder.AddPacks"/> finds them without scanning every type.</summary>

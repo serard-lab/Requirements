@@ -2,6 +2,7 @@ using System.Xml.Linq;
 using Microsoft.VisualStudio.TestTools.UnitTesting;
 using RaC.Scaffold.Languages;
 using RaC.Scaffold.Rendering;
+using RaC.Scaffold.Templates;
 using RaC.Templates.CSharp;
 using RaC.Templates.PHP;
 using RaC.Templates.Python;
@@ -40,7 +41,12 @@ public sealed class LanguageTests
     [DataRow("one\r\ntwo\tthree\0", "\"one\\r\\ntwo\\tthree\\u0000\"")]
     [DataRow("é — 漢 😀", "\"é — 漢 😀\"")]
     [DataRow("a\u2028b\u202Ec\u200Dd", "\"a\\u2028b\\u202ec\\u200dd\"", DisplayName = "Invisible characters are escaped")]
+    [DataRow("a\U000E0041b", "\"a\\u{e0041}b\"", DisplayName = "An invisible character above U+FFFF is escaped")]
     public void TypeScriptLiteralsAreEscaped(string value, string expected) => Assert.AreEqual(expected, TypeScriptLanguage.Instance.Literal(value).Text);
+
+    [TestMethod]
+    public void ACommentHasNoHiddenCharacter() =>
+        Assert.AreEqual("a b c * / d", TypeScriptLanguage.Instance.Comment("a\U000E0041b\nc */ d").Text);
 
     [TestMethod]
     public void BrokenSurrogatesAreEscaped() =>
@@ -74,6 +80,15 @@ public sealed class LanguageTests
     public void PascalCase(string text, string expected) => Assert.AreEqual(expected, Naming.Pascal(text));
 
     [TestMethod]
+    public void AFileNameKeepsTheId()
+    {
+        Assert.AreEqual("AC-MAP-001", Naming.FileName("AC-MAP-001"));
+        Assert.AreEqual(Naming.Pascal("AC-1-2"), Naming.Pascal("AC-12"), "Pascal case would give both the same file.");
+        Assert.AreNotEqual(Naming.FileName("AC-1-2"), Naming.FileName("AC-12"));
+        Assert.ThrowsExactly<ArgumentException>(() => Naming.FileName("../AC-1"));
+    }
+
+    [TestMethod]
     [DataRow("plain", "\"plain\"")]
     [DataRow("say \"hi\", it's", "\"say \\\"hi\\\", it's\"")]
     [DataRow("C:\\new", "\"C:\\\\new\"")]
@@ -81,6 +96,7 @@ public sealed class LanguageTests
     [DataRow("one\r\ntwo\tthree\0", "\"one\\r\\ntwo\\tthree\\0\"")]
     [DataRow("é — 漢 😀", "\"é — 漢 😀\"")]
     [DataRow("a\u2028b\u0085c\u202Ed", "\"a\\u2028b\\u0085c\\u202ed\"", DisplayName = "New lines and invisible characters are escaped")]
+    [DataRow("a\U000E0041b", "\"a\\U000e0041b\"", DisplayName = "An invisible character above U+FFFF is escaped")]
     public void CSharpLiteralsAreEscaped(string value, string expected) => Assert.AreEqual(expected, CSharpLanguage.Instance.Literal(value).Text);
 
     [TestMethod]
@@ -105,6 +121,7 @@ public sealed class LanguageTests
     [DataRow("é — 漢 😀", "'é — 漢 😀'")]
     [DataRow("one\r\ntwo\t$x \"q\"", "\"one\\r\\ntwo\\t\\$x \\\"q\\\"\"", DisplayName = "Control characters need double quotes")]
     [DataRow("a\u2028b\u202Ec", "\"a\\u{2028}b\\u{202e}c\"", DisplayName = "Invisible characters are escaped")]
+    [DataRow("a\U000E0041b", "\"a\\u{e0041}b\"", DisplayName = "An invisible character above U+FFFF is escaped")]
     public void PhpLiteralsAreEscaped(string value, string expected) => Assert.AreEqual(expected, PhpLanguage.Instance.Literal(value).Text);
 
     [TestMethod]
@@ -127,6 +144,7 @@ public sealed class LanguageTests
     [DataRow("one\r\ntwo\t\0", "\"one\\r\\ntwo\\t\\u0000\"")]
     [DataRow("é — 漢 😀", "\"é — 漢 😀\"")]
     [DataRow("a\u2028b", "\"a\\u2028b\"", DisplayName = "Invisible characters are escaped")]
+    [DataRow("a\U000E0041b", "\"a\\U000e0041b\"", DisplayName = "An invisible character above U+FFFF is escaped")]
     public void PythonLiteralsAreEscaped(string value, string expected) => Assert.AreEqual(expected, PythonLanguage.Instance.Literal(value).Text);
 
     [TestMethod]
@@ -148,6 +166,7 @@ public sealed class LanguageTests
     [DataRow("one\r\ntwo\t\0\u0001", "\"one\\r\\ntwo\\t\\0\\u{1}\"")]
     [DataRow("é — 漢 😀", "\"é — 漢 😀\"")]
     [DataRow("a\u2028b\u200Fc", "\"a\\u{2028}b\\u{200f}c\"", DisplayName = "Invisible characters are escaped")]
+    [DataRow("a\U000E0041b", "\"a\\u{e0041}b\"", DisplayName = "An invisible character above U+FFFF is escaped")]
     public void RustLiteralsAreEscaped(string value, string expected) => Assert.AreEqual(expected, RustLanguage.Instance.Literal(value).Text);
 
     // An attribute stores its strings as UTF-8, which cannot hold a lone surrogate, so this case is not a DataRow.
@@ -175,6 +194,7 @@ public sealed class LanguageTests
     [DataRow("a \"b\" \\ c", "\"a \\\"b\\\" \\\\ c\"")]
     [DataRow("one\ntwo\u0001\u2028", "\"one\\ntwo\\u0001\\u2028\"")]
     [DataRow("é", "\"é\"")]
+    [DataRow("a\U000E0041b", "\"a\\U000E0041b\"", DisplayName = "An invisible character above U+FFFF is escaped")]
     public void TomlStringsAreEscaped(string value, string expected) => Assert.AreEqual(expected, Toml.String(value).Text);
 
     [TestMethod]
@@ -194,4 +214,12 @@ public sealed class LanguageTests
     [DataRow("é")]
     [DataRow("1a")]
     public void TextIsNotKebab(string text) => Assert.ThrowsExactly<ArgumentException>(() => Naming.Kebab(text));
+
+    [TestMethod]
+    [DataRow("!keep")]
+    [DataRow("a b")]
+    [DataRow("# comment")]
+    [DataRow("")]
+    public void AnIgnoredPatternIsPlain(string pattern) =>
+        Assert.ThrowsExactly<ArgumentException>(() => new GitIgnore<object>(pattern).Plan(new object()).ToList());
 }

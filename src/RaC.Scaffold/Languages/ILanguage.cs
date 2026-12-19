@@ -33,6 +33,17 @@ public static partial class Naming
     public static string Pascal(string text) =>
         string.Concat(Kebab(text).Split('-', StringSplitOptions.RemoveEmptyEntries).Select(word => char.ToUpperInvariant(word[0]) + word[1..]));
 
+    /// <summary>
+    /// An ID as the name of a file, such as AC-MAP-001 in tests/AC-MAP-001.Tests.ps1: the ID as it is, which keeps two
+    /// IDs apart where Pascal case would not, as with AC-1-2 and AC-12.
+    /// </summary>
+    /// <exception cref="ArgumentException">The text holds something other than ASCII letters, digits, - and _.</exception>
+    public static string FileName(string text)
+    {
+        Kebab(text);
+        return text;
+    }
+
     [GeneratedRegex(@"\A[a-z][a-z0-9-]*\z")]
     private static partial Regex KebabName();
 }

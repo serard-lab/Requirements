@@ -1,4 +1,3 @@
-using System.Text;
 using System.Text.RegularExpressions;
 
 namespace RaC.Scaffold.Rendering;
@@ -9,22 +8,18 @@ namespace RaC.Scaffold.Rendering;
 /// </summary>
 public static partial class Toml
 {
-    /// <summary>A basic string, in double quotes.</summary>
-    public static Code String(string value)
+    /// <summary>
+    /// A basic string, in double quotes. TOML forbids control characters in it, and invisible ones would hide in the file,
+    /// so both are escaped. Its escapes name Unicode scalar values only, so a lone surrogate becomes U+FFFD.
+    /// </summary>
+    public static Code String(string value) => Code.Escaped('"' + StringLiteral.Body(value, c => c switch
     {
-        var result = new StringBuilder().Append('"');
-        foreach (var c in value)
-        {
-            if (c is '"' or '\\') result.Append('\\').Append(c);
-            else if (c == '\n') result.Append(@"\n");
-            else if (c == '\r') result.Append(@"\r");
-            else if (c == '\t') result.Append(@"\t");
-            // TOML forbids control characters in a basic string, and invisible ones would hide in the file.
-            else if (char.IsControl(c) || Invisible().IsMatch(c.ToString())) result.Append($@"\u{(int)c:X4}");
-            else result.Append(c);
-        }
-        return Code.Escaped(result.Append('"').ToString());
-    }
+        '"' or '\\' => "\\" + (char)c,
+        '\n' => @"\n",
+        '\r' => @"\r",
+        '\t' => @"\t",
+        _ => null
+    }, code => code > 0xFFFF ? $@"\U{code:X8}" : $@"\u{code:X4}", _ => @"\uFFFD") + '"');
 
     /// <summary>A key: bare when it can be, such as result-requirements, quoted otherwise.</summary>
     public static Code Key(string key) => BareKey().IsMatch(key) ? Code.Escaped(key) : String(key);
@@ -34,7 +29,4 @@ public static partial class Toml
 
     [GeneratedRegex(@"\A[A-Za-z0-9_-]+\z")]
     private static partial Regex BareKey();
-
-    [GeneratedRegex(@"[\p{Cf}\p{Zl}\p{Zp}]")]
-    private static partial Regex Invisible();
 }

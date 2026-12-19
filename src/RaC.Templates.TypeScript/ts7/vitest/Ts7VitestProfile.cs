@@ -1,4 +1,5 @@
 using RaC.Scaffold;
+using RaC.Scaffold.Templates;
 using RaC.Templates.TypeScript.Ts7.Vitest.Templates;
 
 namespace RaC.Templates.TypeScript.Ts7.Vitest;
@@ -15,12 +16,12 @@ public class Ts7VitestProfile : TypeScriptProfile
 
     public override IReadOnlyList<FileTemplate<TypeScriptWorkspace>> Templates { get; } =
     [
-        new GitAttributes(),
-        new GitIgnore(),
+        new GitAttributes<TypeScriptWorkspace>(),
+        new GitIgnore<TypeScriptWorkspace>("node_modules/", "dist/", "coverage/"),
         new RootPackage(),
         new TsConfig(),
         new VitestConfig(),
-        new Toolchain(),
+        new ToolchainFile<TypeScriptWorkspace>(),
         new ToolchainImage(),
         new NpmConfig(),
         new ProductManifest(),

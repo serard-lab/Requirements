@@ -1,26 +1,8 @@
-using System.Text.Json.Nodes;
+using RaC.Scaffold;
 using RaC.Scaffold.Files;
 using RaC.Scaffold.Rendering;
 
 namespace RaC.Templates.Rust.Rust1100.Nextest.Templates;
-
-/// <summary>.gitattributes: LF in every text file, as the generated files have.</summary>
-public class GitAttributes : RustTemplate
-{
-    public override IEnumerable<PlannedFile> Plan(RustWorkspace workspace) => [File(".gitattributes", Code.Of($"* text=auto eol=lf"))];
-}
-
-/// <summary>
-/// .gitignore: what rac and the tools write into the workspace, such as the test results in .rac and the dependencies
-/// that rac install puts where editors find them.
-/// </summary>
-public class GitIgnore : RustTemplate
-{
-    public override IEnumerable<PlannedFile> Plan(RustWorkspace workspace) => [File(".gitignore", Code.Of($"""
-        .rac/
-        target/
-        """))];
-}
 
 /// <summary>
 /// The workspace's Cargo.toml: every crate in crates/, and the package settings they share. The image pins the
@@ -56,33 +38,18 @@ public class NextestConfig : RustTemplate
         """))];
 }
 
-/// <summary>rac.toolchain.json: the Containerfile that rac test builds the workspace's image from, and the crate that rac publish packs.</summary>
-public class Toolchain : RustTemplate
-{
-    public override IEnumerable<PlannedFile> Plan(RustWorkspace workspace)
-    {
-        var settings = new JsonObject
-        {
-            ["target"] = "rust",
-            ["default"] = workspace.Version.Rust,
-            ["versions"] = new JsonObject { [workspace.Version.Rust] = new JsonObject { ["build"] = workspace.Containerfile } }
-        };
-        if (workspace.Product != null) settings["publish"] = new JsonArray(workspace.Product.Crate);
-        return [Json("rac.toolchain.json", settings)];
-    }
-}
-
 /// <summary>
 /// The Containerfile of the workspace's image: the official Rust image, with Clippy, rustfmt and cargo-nextest. The image
 /// has no download tool, so cargo builds cargo-nextest, once, when the image is built.
 /// </summary>
 public class ToolchainImage : RustTemplate
 {
-    public override IEnumerable<PlannedFile> Plan(RustWorkspace workspace) => [File(workspace.Containerfile, Content(workspace))];
+    public override IEnumerable<PlannedFile> Plan(RustWorkspace workspace) =>
+        workspace.Runtimes.Select(runtime => File(workspace.Containerfile(runtime), Content(workspace, runtime)));
 
-    protected virtual Code Content(RustWorkspace workspace) => Code.Of($$"""
+    protected virtual Code Content(RustWorkspace workspace, Runtime runtime) => Code.Of($$"""
         # The image that rac test runs this workspace in. rac.toolchain.json names this file.
-        FROM {{workspace.Version.Image.Reference}}
+        FROM {{runtime.Image.Reference}}
         # cargo-nextest runs the tests and writes their JUnit report. It is built once, with the image.
         RUN rustup component add clippy rustfmt \
             && cargo install cargo-nextest --version {{VersionNumber(workspace.Version.Nextest)}} --locked --root /usr/local

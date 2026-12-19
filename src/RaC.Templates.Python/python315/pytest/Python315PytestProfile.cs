@@ -1,4 +1,5 @@
 using RaC.Scaffold;
+using RaC.Scaffold.Templates;
 using RaC.Templates.Python.Python315.Pytest.Templates;
 
 namespace RaC.Templates.Python.Python315.Pytest;
@@ -15,11 +16,11 @@ public class Python315PytestProfile : PythonProfile
 
     public override IReadOnlyList<FileTemplate<PythonWorkspace>> Templates { get; } =
     [
-        new GitAttributes(),
-        new GitIgnore(),
+        new GitAttributes<PythonWorkspace>(),
+        new GitIgnore<PythonWorkspace>(".venv/", "__pycache__/", ".pytest_cache/", ".mypy_cache/", ".ruff_cache/"),
         new PythonVersionFile(),
         new RootProject(),
-        new Toolchain(),
+        new ToolchainFile<PythonWorkspace>(),
         new ToolchainImage(),
         new ProductProject(),
         new ProductSources(),

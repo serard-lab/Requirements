@@ -72,11 +72,12 @@ scaffold  → trusted C# spec ─┘                                      ↓
 Dispatch `new`, `scaffold` and `templates` before the trace is loaded in [Program.cs](src/RaC.Cli/Program.cs), and keep `summary`, `links` and `impact` unchanged. Add `src/RaC.Scaffold` to [RaC.slnx](RaC.slnx) with references to Compiler, Graph and Sdk. Loading packs, reporting and file writes stay out of the packs.
 
 ```text
-src/RaC.Scaffold/          the engine, closed: it holds no template and no language
+src/RaC.Scaffold/          the engine, closed: it holds no language, and only the templates of Git's and RaC's files
   Scaffolder         the registered packs; plans a workspace with one profile
-  TemplatePack, Profile, FileTemplate   what a pack is made of (§3.2)
+  TemplatePack, Profile, FileTemplate, PackWorkspace   what a pack is made of (§3.2)
+  Templates/         GitAttributes, GitIgnore and ToolchainFile, which every pack uses
   Model/             SpecLoader, ModelBuilder, ScaffoldModel, NeutralType, Starters
-  Rendering/         Code (escaped text, built by an interpolated-string handler), Manifest (JSON, XML), Toml (values), Report
+  Rendering/         Code (escaped text, built by an interpolated-string handler), StringLiteral, Manifest (JSON, XML), Toml (values), Report
   Languages/         ILanguage (identifier and literal escaping) and Naming
   Verification/      PackVerifier (golden files, byte for byte) and StandardFixtures
 src/RaC.Templates.CSharp/       the C# pack, MIT-0: CSharpLanguage, CSharpPack, csharp14/mstest/ and csharp15/mstest/ (§3.2)
@@ -351,16 +352,17 @@ def test_ac_map_001() -> None:
 
 ### 3.2 Packs as code: the engine, the packs and their profiles
 
-`RaC.Scaffold` is the engine. It is closed: it holds no template and no language, only what every pack uses. Each language is a pack in its own project, open to extension by ordinary C#.
+`RaC.Scaffold` is the engine. It is closed: it holds no language, only what every pack uses, and the only templates it holds are those of the files that belong to RaC or Git rather than to a language: `.gitattributes`, `.gitignore` and `rac.toolchain.json`. Each language is a pack in its own project, open to extension by ordinary C#.
 
 | Type | Role |
 | --- | --- |
-| `TemplatePack` | A target, such as `typescript`: its name, its profiles and their defaults. |
+| `TemplatePack` | A target, such as `typescript`: its name, its profiles and their defaults. `TemplatePack<TProfile>` merges the profiles that a team passes into the built-in ones. |
 | `Profile` | One version and variant, such as `ts7/vitest`: its `PackVersion` and `Plan(model)`. |
 | `Profile<TWorkspace>` | A profile made of templates, which all read one workspace object. `Replace<TOld>(templates, by)` swaps one template. |
 | `FileTemplate<TWorkspace>` | One kind of file. `File` and `Json` build `PlannedFile` values. |
 | `PackVersion` | The version's name, its `Generator` version and its `Output` digest (§6). A pack derives a record with its settings, such as `TypeScriptVersion` with Node, TypeScript, Vitest and the image. |
-| `ILanguage`, `Code` | Escaping, enforced by the compiler (§3). |
+| `PackWorkspace<TVersion>`, `Runtime` | The base of each pack's workspace object: the model, the version, the target, and its runtimes, lowest first, each with the image and the Containerfile that `rac test` builds. |
+| `ILanguage`, `Code`, `StringLiteral` | Escaping, enforced by the compiler (§3). `StringLiteral` reads whole Unicode characters, so an invisible one above U+FFFF, such as a tag character, is escaped too. |
 | `ScaffolderBuilder` | Registers packs: `AddPack`, or `AddPacks(assembly)` for the packs an assembly declares with `[assembly: RacTemplatePack(typeof(...))]`. It checks names, versions, digests and defaults. |
 | `PackVerifier`, `StandardFixtures` | Compares each profile's output with its golden files (below). |
 
@@ -545,7 +547,7 @@ RaC is licensed under [MIT](LICENSE). [THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTIC
 
 - **Automatic check.** `Update-ScaffoldVersions.ps1` reads the license of each new version from its registry. It stops when the license changed or is not on the reviewed list. The extension build already stops in the same way.
 - **Tools and products.** Test and quality tools stay out of the product's dependencies (§4), so their licenses do not reach the product. A dependency added to a product itself must have a permissive license.
-- **Generated code.** The templates are under MIT-0, which is MIT without the duty to keep the copyright notice. A user's project therefore owes RaC nothing. The template folder gets its own `LICENSE` file that says so.
+- **Generated code.** The templates are under MIT-0, which is MIT without the duty to keep the copyright notice. A user's project therefore owes RaC nothing. The template folder gets its own `LICENSE` file that says so. The few templates that `RaC.Scaffold` holds, for `.gitattributes`, `.gitignore` and `rac.toolchain.json`, are part of the engine, which is MIT, but their output is MIT-0 too, as their source says.
 
 ## 7. [added] RaC describes the scaffolder
 

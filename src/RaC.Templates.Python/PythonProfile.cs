@@ -6,10 +6,14 @@ using RaC.Scaffold.Rendering;
 namespace RaC.Templates.Python;
 
 /// <summary>The names that every Python template derives from the model, so that they agree with each other.</summary>
-public sealed class PythonWorkspace(ScaffoldModel model, PythonVersion version)
+public sealed class PythonWorkspace(ScaffoldModel model, PythonVersion version) : PackWorkspace<PythonVersion>(model, version)
 {
-    public ScaffoldModel Model => model;
-    public PythonVersion Version => version;
+    public override string Target => "python";
+
+    /// <summary>The Python line of the version, with its image.</summary>
+    public override IReadOnlyList<Runtime> Runtimes { get; } = [new(version.Python, version.Image)];
+
+    public override IReadOnlyList<string> Published => Product == null ? [] : [Product.Distribution];
 
     /// <summary>The specification ID in kebab case, such as result. It names the distributions.</summary>
     public string Name { get; } = Naming.Kebab(model.Id);
@@ -24,9 +28,6 @@ public sealed class PythonWorkspace(ScaffoldModel model, PythonVersion version)
 
     private static PythonProduct Distinct(PythonProduct product, string name) => product.Distribution != $"{name}-requirements" ? product
         : throw new ArgumentException($"The distribution of {product.Model.Name} would be the one of the requirements.", nameof(product));
-
-    /// <summary>The Containerfile of the image that rac test builds, such as toolchains/python-3.15.Containerfile.</summary>
-    public string Containerfile => $"toolchains/python-{Version.Python}.Containerfile";
 
     /// <summary>The test function and its module of a criterion, such as test_ac_map_001.</summary>
     public static string TestName(AcceptanceCriterion criterion) => "test_" + Naming.Kebab(criterion.LocalId).Replace('-', '_');

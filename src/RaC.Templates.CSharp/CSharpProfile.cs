@@ -6,10 +6,12 @@ using RaC.Scaffold.Rendering;
 namespace RaC.Templates.CSharp;
 
 /// <summary>The names that every C# template derives from the model, so that they agree with each other.</summary>
-public sealed class CSharpWorkspace(ScaffoldModel model, CSharpVersion version)
+public sealed class CSharpWorkspace(ScaffoldModel model, CSharpVersion version) : PackWorkspace<CSharpVersion>(model, version)
 {
-    public ScaffoldModel Model => model;
-    public CSharpVersion Version => version;
+    public override string Target => "csharp";
+
+    /// <summary>The framework of the version, with the SDK's image.</summary>
+    public override IReadOnlyList<Runtime> Runtimes { get; } = [new(version.Framework, version.Image)];
 
     /// <summary>The specification ID in Pascal case, such as Result. It names the solution and begins each project's name.</summary>
     public string Name { get; } = Naming.Pascal(model.Id);
@@ -18,8 +20,6 @@ public sealed class CSharpWorkspace(ScaffoldModel model, CSharpVersion version)
     /// <summary>A project's name, which is also its folder, its assembly and its namespace.</summary>
     public string RequirementsProject => $"{Name}.Requirements";
     public string TestsProject => $"{Name}.Tests";
-    /// <summary>The Containerfile of the image that rac test builds, such as toolchains/csharp-net11.0.Containerfile.</summary>
-    public string Containerfile => $"toolchains/csharp-{Version.Framework}.Containerfile";
 
     public static string ProjectFile(string project) => $"{project}/{project}.csproj";
 }

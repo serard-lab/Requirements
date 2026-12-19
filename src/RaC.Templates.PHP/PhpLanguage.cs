@@ -1,4 +1,3 @@
-using System.Text;
 using System.Text.RegularExpressions;
 using RaC.Scaffold.Languages;
 using RaC.Scaffold.Rendering;
@@ -35,48 +34,24 @@ public sealed partial class PhpLanguage : ILanguage
 
     /// <summary>
     /// A single-quoted literal, as PER-CS prefers, where only ' and \ are escaped. Text with control or invisible
-    /// characters is double-quoted instead, because only that form can write them as escapes.
+    /// characters, or a lone surrogate, which UTF-8 cannot hold, is double-quoted instead, because only that form can write
+    /// them as escapes.
     /// </summary>
-    public Code Literal(string value)
-    {
-        if (!value.Any(NeedsEscape) && !HasBrokenPair(value))
-            return Code.Escaped("'" + value.Replace(@"\", @"\\").Replace("'", @"\'") + "'");
-        var result = new StringBuilder().Append('"');
-        for (var i = 0; i < value.Length; i++)
+    public Code Literal(string value) => StringLiteral.IsPlain(value)
+        ? Code.Escaped("'" + value.Replace(@"\", @"\\").Replace("'", @"\'") + "'")
+        : Code.Escaped('"' + StringLiteral.Body(value, c => c switch
         {
-            var c = value[i];
-            if (char.IsSurrogatePair(value, i)) result.Append(c).Append(value[++i]);
             // $ would start a variable, and \ an escape.
-            else if (c is '"' or '\\' or '$') result.Append('\\').Append(c);
-            else if (c == '\n') result.Append(@"\n");
-            else if (c == '\r') result.Append(@"\r");
-            else if (c == '\t') result.Append(@"\t");
-            else if (NeedsEscape(c) || char.IsSurrogate(c)) result.Append($@"\u{{{(int)c:x}}}");
-            else result.Append(c);
-        }
-        return Code.Escaped(result.Append('"').ToString());
-    }
+            '"' or '\\' or '$' => "\\" + (char)c,
+            '\n' => @"\n",
+            '\r' => @"\r",
+            '\t' => @"\t",
+            _ => null
+        }, code => $@"\u{{{code:x}}}") + '"');
 
     /// <summary>Text for a line of a PHPDoc block: no control or invisible character, and no */, which would end it.</summary>
-    public Code Comment(string text) =>
-        Code.Escaped(string.Concat(text.Select(c => NeedsEscape(c) ? ' ' : c)).Replace("*/", "* /").Trim());
-
-    private static bool NeedsEscape(char c) => char.IsControl(c) || Invisible().IsMatch(c.ToString());
-
-    // A lone half of a surrogate pair cannot be written in UTF-8, so it is escaped too.
-    private static bool HasBrokenPair(string value)
-    {
-        for (var i = 0; i < value.Length; i++)
-        {
-            if (char.IsSurrogatePair(value, i)) i++;
-            else if (char.IsSurrogate(value[i])) return true;
-        }
-        return false;
-    }
+    public Code Comment(string text) => Code.Escaped(StringLiteral.Blank(text).Replace("*/", "* /").Trim());
 
     [GeneratedRegex(@"\A[A-Za-z_][A-Za-z0-9_]*\z")]
     private static partial Regex IdentifierPattern();
-
-    [GeneratedRegex(@"[\p{Cf}\p{Zl}\p{Zp}]")]
-    private static partial Regex Invisible();
 }
