@@ -2,23 +2,7 @@
 Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Stop'
 Import-Module (Join-Path $PSScriptRoot 'ContainerRegistry.psm1') -ErrorAction Stop
-
-function Find-ToolchainFile {
-    <#
-    .SYNOPSIS
-    Returns every rac.toolchain.json under a folder, without entering dependency, build or hidden folders.
-    Golden folders hold the expected output of rac scaffold. Their images come from the versions of the template packs, such as TypeScriptPack.Ts7.
-    #>
-    [CmdletBinding()]
-    [OutputType([string[]])]
-    param([Parameter(Mandatory)][string]$Path)
-    foreach ($item in Get-ChildItem -LiteralPath $Path) {
-        if (-not $item.PSIsContainer) { if ($item.Name -eq 'rac.toolchain.json') { $item.FullName } }
-        elseif ($item.Name -notmatch '^(\..*|node_modules|bin|obj|vendor|target|dist|Golden)$' -and -not ($item.Attributes -band [IO.FileAttributes]::ReparsePoint)) {
-            Find-ToolchainFile $item.FullName
-        }
-    }
-}
+Import-Module (Join-Path $PSScriptRoot 'ToolchainFile.psm1') -ErrorAction Stop
 
 function Get-ToolchainVersion {
     <#

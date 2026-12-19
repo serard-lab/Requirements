@@ -1,8 +1,9 @@
 # Runs what needs a container engine, through rac: the examples in Rust, TypeScript, Python and PHP, the local
-# registries and the golden workspaces of the template packs. Each step runs a script of scripts/. These runs build the
-# toolchain images and take long. They run on main, every night and on request. A pull request runs the examples and the
-# golden workspaces, so that each example in each language and the scaffolding are tested before a merge, unless it
-# changes only documentation, the VS Code extension or ci.yml. The registries run on main, every night and on request.
+# registries and the golden workspaces of the template packs. Each step runs a script of scripts/. Each job loads the
+# toolchain images that images.yml keeps in the Actions cache, and rac builds the others. These runs take long. They run
+# on main, every night and on request. A pull request runs the examples and the golden workspaces, so that each example
+# in each language and the scaffolding are tested before a merge, unless it changes only documentation, the VS Code
+# extension or ci.yml. The registries run on main, every night and on request.
 name: Container tests
 
 on:
@@ -56,7 +57,11 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        lang: [Rust, TypeScript, Python, PHP]
+        include:
+          - { lang: Rust, target: rust }
+          - { lang: TypeScript, target: typescript }
+          - { lang: Python, target: python }
+          - { lang: PHP, target: php }
     steps:
       - uses: actions/checkout@v7
       - uses: actions/download-artifact@v8
@@ -65,6 +70,12 @@ jobs:
           path: .rac/bin
       # Artifacts do not keep the mode of a file.
       - run: chmod +x .rac/bin/rac
+      # The images that images.yml keeps in the cache. Without them, rac builds them as usual.
+      - name: Load the toolchain images
+        continue-on-error: true
+        uses: ./.github/actions/toolchain-images
+        with:
+          target: ${{ matrix.target }}
       # Builder takes Result from the repository's Registries, so Result is published first.
       - name: Result
         shell: pwsh
@@ -102,6 +113,11 @@ jobs:
           name: rac
           path: .rac/bin
       - run: chmod +x .rac/bin/rac
+      - name: Load the toolchain images
+        continue-on-error: true
+        uses: ./.github/actions/toolchain-images
+        with:
+          target: ${{ matrix.target }}
       - name: Publish and use a package
         shell: pwsh
         run: ./scripts/Test-Registry.ps1 -Target ${{ matrix.target }} | Format-List
@@ -122,6 +138,11 @@ jobs:
           name: rac
           path: .rac/bin
       - run: chmod +x .rac/bin/rac
+      - name: Load the toolchain images
+        continue-on-error: true
+        uses: ./.github/actions/toolchain-images
+        with:
+          target: ${{ matrix.target }}
       - name: Build, run and lint
         shell: pwsh
         run: ./scripts/Test-GoldenWorkspace.ps1 -Name '${{ matrix.target }}/*' | Format-List
