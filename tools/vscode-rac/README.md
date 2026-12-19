@@ -8,13 +8,57 @@ Hold Shift before moving the pointer onto FEAT_PAYMENT_RETRY or RetrySwitch in e
 
 The diagram draws the specifications as their sources declare them, from `rac lsp`, a language server that reads them with Roslyn without running them. It reads the text of open editors too, so a relation typed in C# appears without saving or rebuilding. On this repository a warm edit took about 1.2 seconds to reach the live graph on Windows and 1.8 seconds through Podman. The evidence, meaning the runs and their scores, still comes from the newest trace of the same framework.
 
-The extension starts `rac lsp` in a trusted workspace only, because the server loads the analyzers and source generators of the build. It looks for `rac` in `.rac/bin/`, which `scripts/Initialize-Rac.ps1` fills, then on `PATH`. **Run RaC Links** sets `RAC_EXECUTABLE` to the solution's build of `rac.dll`.
+The extension starts `rac lsp` in a trusted workspace only, because the server loads the analyzers and source generators of the build. By default it starts with VS Code, in the first folder that holds `RaC.slnx` or a trace in `.rac/`, so that the first diagram finds the live graph ready. The status bar shows its progress. Set `rac.startServer` to `onDiagram` to wait for the first diagram instead. It looks for `rac` in `.rac/bin/`, which `scripts/Initialize-Rac.ps1` fills, then on `PATH`. **Run RaC Links** sets `RAC_EXECUTABLE` to the solution's build of `rac.dll`.
 
-Run **RaC: Show Output** or select **RaC** in the Output panel. The log shows the workspace, saved trace, server mode, framework, launch command, build progress and any errors. The diagram can appear from the saved trace while the server is starting. Wait for **RaC server ready. Editing enabled.** before changing concepts. The same channel records checks, completed edits and reasons for rejected edits. Set the channel's log level to **Debug** to see graph updates and edit requests and retries.
+Run **RaC: Show Output** or select **RaC** in the Output panel. The log shows the workspace, saved trace, server mode, framework, launch command, build progress, the builds after a change and any errors. The diagram can appear from the saved trace while the server is starting. Wait for **RaC server ready. Editing enabled.** before changing concepts. The same channel records checks, completed edits and reasons for rejected edits. Set the channel's log level to **Debug** to see graph updates and edit requests and retries.
 
-`rac.server` chooses where the server runs. `host` needs the .NET SDK: the server builds the recorded projects when their `rac.inputs` is missing or older than the project, and reads them in place. `container` needs only `rac` and Podman or Docker: the server runs in the rac container, with the workspace mounted read-only at `/work`, and the extension maps the paths. `auto`, the default, follows the platforms that `rac.toolchain.json` gives the `rac` target: `windows` means the host, and `linux`, the default, means the container. The setting can only be set per computer or per user, not by a workspace.
+`rac.server` chooses where the server runs. `host` needs the .NET SDK: the server builds the recorded projects, for its framework only, when their `rac.inputs` is missing or older than the project, and reads them in place. `container` needs only `rac` and Podman or Docker: the server runs in the rac container, with the workspace mounted read-only at `/work`, and the extension maps the paths. `auto`, the default, follows the platforms that `rac.toolchain.json` gives the `rac` target: `windows` means the host, and `linux`, the default, means the container. The setting can only be set per computer or per user, not by a workspace. On the host, the server reuses the workspace's own build.
 
 Without a server, the diagram shows the newest trace and cannot be edited.
+
+### The container's build
+
+The container never sees the host's `bin`, `obj` and `artifacts`, because their paths and tools are those of Windows. So it restores and builds `RaC.slnx` itself, which builds the server and writes the `rac.inputs` manifests that it reads. The restore covers every framework, but the build covers only the framework that the server reads, with `-p:RacFramework=<framework>`. `Directory.Build.targets` narrows each project that targets that framework to it. A project that does not target it, such as the `netstandard2.0` source generator of Builder, builds its own. The products that other products take as packages are still packed for every framework. `rac.containerBuild` says what happens to that build:
+
+| Value | Effect |
+| --- | --- |
+| `keep`, the default | The build goes to a named volume, mounted at `/work/artifacts`. The next start restores and builds only what changed since. The first start still builds everything. |
+| `discard` | Every start builds from the start, and the build goes away with the container. This is `rac lsp --target rac --discard-build`. |
+
+Each workspace and framework has its own volume, named `rac-build-rac-<framework>-<hash>`, where the hash comes from the workspace's path. The RaC output names it when the server starts. It holds the build of the whole solution: about 330 MB on this repository. To build from the start once, close the diagram or VS Code, then remove the volume:
+
+```powershell
+podman volume ls --filter name=rac-build-
+podman volume rm rac-build-rac-net11.0-<hash>
+```
+
+With Docker, run the same commands with `docker`. Remove the volume too after you change the image of the `rac` target, if the build then fails: the build files of the older SDK stay in the volume.
+
+Only one container builds in a volume at a time. When another container uses it, such as the server of a window that is reloading, the new server waits up to 30 seconds for it to stop. If it is still running, as with a second VS Code window on the same folder, the new server builds from the start in its own container and says so in the RaC output.
+
+The products that other products use as packages, such as `Result.CSharp`, are packed again at each start into the container's own copy of the registry. The projects that use them are compiled again, even with a kept build. On this repository, through Podman on Windows, the first start took 165 seconds to the first graph, and the next one 74: 22 to restore, 30 for the build, and the rest to read the sources. With the build of one framework, a later start took 57 seconds, 22 of them for the build, even though it compiled RaC's own changed sources again.
+
+### Builds after a change
+
+The server reads the text of the sources itself, so an edit needs no build. A build is still needed when a file is added to or removed from a project, when a project file or a `Directory.*` file changes, and when a source generator changes. The server builds these projects again by itself, for its framework only. Without that, the container's build would wait for the next start.
+
+The editor watches the disk for the server: VS Code's file watcher receives the host's file system events for `{examples,src,tests}/**/*.{cs,csproj}`, `**/Directory.*` and `**/rac.inputs`, and passes them on. The server cannot watch the disk itself, because a bind mount from Windows does not pass the host's events to the container.
+
+| What changed on disk | What the server builds |
+| --- | --- |
+| A source, saved, added or deleted | Its project, the nearest project file above it, such as `Builder.Rac` for `examples/Builder/Builder.Rac/Builder.Criteria.cs`, and every loaded project that compiles it, such as a linked file |
+| A project file | That project, after a restore, because it can change the packages |
+| A `Directory.*` file | The whole solution, after a restore, when a loaded project is under its folder |
+| The output of a build: `bin`, `obj`, `artifacts` | Nothing |
+| A project that the server does not load, such as the golden output of a template | Nothing |
+
+The server loads the specification projects, the tests that name criteria, and the projects that they reference. A project that a loaded project takes as a reference or an analyzer, such as `Builder.CSharp.Generator`, is built too. The changes of the same second go into one build, and a build includes the projects that it references, as `dotnet build` does.
+
+The diagram stays editable while the server builds, and the status bar shows `RaC: building Builder.Rac`. The RaC output shows the files that changed, the projects built, the time taken and the compiler's errors. A failed build leaves the last good build in use. Then the server compares the manifests with those it loaded. It reads the workspace again only when they changed, such as for a new source, a new reference or a rebuilt reference assembly of `RaC.Sdk`. A rebuilt source generator runs only in a new server: the server says so, and **Developer: Reload Window** starts one.
+
+On this repository, a change to `Builder.Criteria.cs` that adds nothing built `Builder.Rac` again in 1.4 seconds through Podman and 0.7 on Windows, and the workspace stayed loaded. `scripts/Test-RacServer.ps1 -Changed <file>` measures it.
+
+In the container, the server always builds after a change. On the host, it builds only when `rac.checks` is `manual`: with `afterSave`, the checks build the same projects after each save, and two builds at once would write the same `obj` folders. The option is `rac lsp --rebuild-on-change`.
 
 ## Diagram editor
 
@@ -22,10 +66,10 @@ The editor is built on Eclipse GLSP. Its server runs inside the extension host, 
 
 | Gesture | Effect |
 | --- | --- |
-| Right-click a symbol in a C# editor, then **RaC: Show in Diagram** | Open the diagram if needed and explore that concept |
+| Right-click a C# symbol or PHP declaration, then **RaC: Show in Diagram** | Open the diagram if needed and explore that concept |
 | Click a TEST box with `rac.followSelection` on (the default) | Open the test file beside the diagram and select the test declaration. The diagram keeps keyboard focus |
 | Double-click a box | Explore that concept |
-| Ctrl-click a box | Open its C# declaration and focus the editor |
+| Ctrl-click a box | Open its declaration and focus the editor: in the PHP projection on screen if it declares the concept, else in C# |
 | Double-click the name of a box | Rename the declaration and every reference to it |
 | Pick a relation in the palette, then click the source and the target | Declare the relation in the source |
 | Select a relation and press Delete | Withdraw the relation from the source |
@@ -34,6 +78,8 @@ The editor is built on Eclipse GLSP. Its server runs inside the extension host, 
 | Ctrl+Z, Ctrl+Y | Undo or redo the last diagram edit, in the source too |
 | **RaC: Rename Concept** in a C# editor's context menu | Rename the concept under the cursor, as from the diagram |
 | Drag a box, scroll, drag the background | Arrange, zoom and pan |
+
+In PHP, try **RaC: Show in Diagram** on `AbstractBuilder` in [AbstractBuilder.php](../../examples/Builder/Builder.PHP/packages/builder/src/AbstractBuilder.php#L27). It opens the same `BUILDER:PRODUCT` diagram as the C# declaration. Try `buildAsync` to explore `BUILDER:OP-BUILD` in the same tab. RaC matches the product name within the component in `.rac-scaffold.json`, reads operation IDs from method PHPDoc and looks up acceptance test classes and their `check` methods in the scaffold’s criterion list. While an editor shows a file of a PHP projection, selecting a box in the diagram opens the projection's declaration of that concept in the same column, at the method or class name. Select the **Add** box of `AbstractBuilder`, and `add` opens in [ListBuilder.php](../../examples/Builder/Builder.PHP/packages/builder/src/ListBuilder.php#L43): the C# product declares every operation, the PHP projection each in its own class. Concepts that only C# declares, such as requirements, features and test methods, open in C# as before. Diagram edits still use C#.
 
 **RaC: Fit Diagram to Screen** shows the whole graph.
 
@@ -63,7 +109,7 @@ The status bar shows the server's state, then the evidence: results current, or 
 
 ### Selections follow each other
 
-With `rac.followSelection` on, selecting a box moves an editor that already shows its file to the declaration, without taking the keyboard. Placing the cursor on a symbol in a C# editor selects and centres its box when it is drawn. With the server, this follows unsaved text. Without it, positions come from the trace, so the second direction waits for a current trace.
+With `rac.followSelection` on, selecting a box moves an editor that already shows its file to the declaration, without taking the keyboard. Placing the cursor on a symbol in a C# editor selects and centres its box when it is drawn. With the server, this follows unsaved text. Without it, positions come from the trace, so the second direction waits for a current trace. In a PHP projection, place the cursor on the line that declares a class, a method with its ID in its PHPDoc, or an acceptance test: the ID comes from the text, so this works on unsaved text and with a stale trace. When an editor shows a file of a PHP projection, selecting a box opens the projection's declaration in that editor's column, even from another file of the projection.
 
 ### Test boxes
 

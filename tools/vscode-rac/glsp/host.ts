@@ -46,7 +46,8 @@ export function activate(context: vscode.ExtensionContext, output: vscode.LogOut
 
   function report(): void {
     const workspace = host.workspace;
-    if (!workspace || !diagram) return status.hide();
+    // A server that starts with VS Code shows its progress before any diagram opens.
+    if (!workspace) return status.hide();
     const live = workspace.live?.graph, outdated = workspace.outdatedTests;
     status.text = workspace.running ? '$(sync~spin) RaC: checks running'
       : !workspace.live ? '$(lock) RaC: read-only'
@@ -54,6 +55,7 @@ export function activate(context: vscode.ExtensionContext, output: vscode.LogOut
       : live?.state === 'building' ? '$(sync~spin) RaC: building ' + live.framework
       : live?.state === 'loading' ? '$(sync~spin) RaC: reading the sources'
       : live?.state === 'failed' ? '$(error) RaC: the server cannot read the sources'
+      : workspace.live.building.length ? '$(sync~spin) RaC: building ' + workspace.live.building.join(', ')
       : outdated ? '$(warning) RaC: ' + outdated + (outdated === 1 ? ' test' : ' tests') + ' with stale results'
       : '$(pass) RaC: results current';
     status.command = workspace.serving ? 'rac.check' : 'rac.showOutput';
@@ -61,8 +63,21 @@ export function activate(context: vscode.ExtensionContext, output: vscode.LogOut
     status.show();
   }
 
-  async function bind(folder: vscode.WorkspaceFolder): Promise<Workspace> {
-    if (host.workspace?.folder.uri.toString() === folder.uri.toString()) return host.workspace;
+  // The server can start with VS Code while a first diagram opens: both wait for the same binding, which has loaded the
+  // trace and started the server by then. A binding that fails is tried again on the next request.
+  let binding: { folder: string; workspace: Promise<Workspace> } | undefined;
+  function bind(folder: vscode.WorkspaceFolder): Promise<Workspace> {
+    const key = folder.uri.toString();
+    if (binding?.folder === key) return binding.workspace;
+    const workspace = connect(folder).catch(error => {
+      if (binding?.workspace === workspace) binding = undefined;
+      throw error;
+    });
+    binding = { folder: key, workspace };
+    return workspace;
+  }
+
+  async function connect(folder: vscode.WorkspaceFolder): Promise<Workspace> {
     watcher?.dispose();
     host.workspace?.dispose();
     output.info('Workspace: ' + folder.uri.fsPath);
@@ -84,7 +99,7 @@ export function activate(context: vscode.ExtensionContext, output: vscode.LogOut
       reload();
       if (vscode.workspace.getConfiguration('rac', folder.uri).get<string>('checks', 'afterSave') === 'afterSave') workspace.check(2000);
     });
-    watcher = vscode.Disposable.from(files, change, saved, { dispose: () => clearTimeout(timer) });
+    watcher = vscode.Disposable.from(files, change, saved, workspace.onStatus(report), { dispose: () => clearTimeout(timer) });
     await workspace.load();
     await workspace.start();
     return workspace;
@@ -97,12 +112,15 @@ export function activate(context: vscode.ExtensionContext, output: vscode.LogOut
     if (!id || !diagram?.panel.active || !vscode.workspace.getConfiguration('rac').get('followSelection', true)) return;
     host.workspace?.reveal(id, host.column, 'follow');
   }));
-  // Source to diagram: the concept under the cursor is selected and centred when it is drawn.
-  context.subscriptions.push(vscode.window.onDidChangeTextEditorSelection(event => {
+  // Source to diagram: the concept under the cursor, in C# or on a PHP declaration, is selected and centred when it is
+  // drawn. A PHP declaration reads its scaffold first: a later cursor move overtakes it.
+  let moves = 0;
+  context.subscriptions.push(vscode.window.onDidChangeTextEditorSelection(async event => {
     if (!diagram || event.kind === undefined || event.kind === vscode.TextEditorSelectionChangeKind.Command) return;
     if (!vscode.workspace.getConfiguration('rac').get('followSelection', true)) return;
-    const id = host.workspace?.at(event.textEditor.document, event.selections[0].active);
-    if (!id) return;
+    const move = ++moves;
+    const id = await host.workspace?.locate(event.textEditor.document, event.selections[0].active);
+    if (!id || move !== moves) return;
     const element = nodeId(id);
     send(SelectAction.create({ selectedElementsIDs: [element], deselectedElementsIDs: true }));
     send(CenterAction.create([element], { animate: true, retainZoom: true }));
@@ -212,5 +230,8 @@ export function activate(context: vscode.ExtensionContext, output: vscode.LogOut
     connector.dispatchAction({ kind: 'racFocus', view: focus } as never, diagram.client);
   }
 
-  return { open, show, renameAt, get diagram() { return diagram; }, host, connector, nodeId };
+  // Loads the trace of a folder and starts its RaC server, without a diagram.
+  const prepare = (folder: vscode.WorkspaceFolder) => bind(folder);
+
+  return { open, show, renameAt, prepare, get diagram() { return diagram; }, host, connector, nodeId };
 }

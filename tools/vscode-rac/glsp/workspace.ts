@@ -38,6 +38,9 @@ export class Workspace {
   running = false;
   private readonly changed = new vscode.EventEmitter<void>();
   readonly onChange = this.changed.event;
+  // What the status bar shows changed, but not the graph, such as a build of the server.
+  private readonly status = new vscode.EventEmitter<void>();
+  readonly onStatus = this.status.event;
   private process?: ChildProcess;
   private again = false;
   private timer?: NodeJS.Timeout;
@@ -64,7 +67,7 @@ export class Workspace {
       rules.clear();
       for (const rule of current.rules) rules.set(rule.relation, rule);
       this.changed.fire();
-    }));
+    }), live.onBuilding(() => this.status.fire()));
     // A first start in the container builds for minutes: the diagram shows the trace meanwhile.
     void live.start();
   }
@@ -232,8 +235,18 @@ export class Workspace {
   }
 
   // Passive selection follows visible editors only. An explicit click can open a preview beside the diagram.
+  // A PHP projection on screen counts as a whole: its declaration of the concept opens in the projection's editor.
   async reveal(id: string, column: vscode.ViewColumn | undefined, mode: 'follow' | 'preview' | 'open'): Promise<void> {
     const node = this.concept(id);
+    const php = node && await this.phpSite(id, column);
+    if (php) {
+      const visible = vscode.window.visibleTextEditors.find(editor => editor.document.uri.toString() === php.uri.toString());
+      const start = new vscode.Position(php.line, php.column);
+      await vscode.window.showTextDocument(visible?.document ?? await vscode.workspace.openTextDocument(php.uri), {
+        selection: new vscode.Range(start, start.translate(0, php.length)), preserveFocus: mode !== 'open', preview: true,
+        viewColumn: visible?.viewColumn ?? php.viewColumn });
+      return;
+    }
     const site = this.effective()?.sites.find(item => item.id === id && item.declaration);
     if (!node || !site || !/^(examples|src|tests)\/[\w./-]+\.cs$/.test(site.file) || site.file.includes('..')) return;
     const uri = vscode.Uri.joinPath(this.folder.uri, site.file);
@@ -250,6 +263,57 @@ export class Workspace {
     const selection = new vscode.Range(start, start.translate(0, node.name.length));
     await vscode.window.showTextDocument(document, { selection, preserveFocus: mode !== 'open', preview: true,
       viewColumn: visible?.viewColumn ?? column ?? vscode.ViewColumn.Beside });
+  }
+
+  // Roslyn records C# sites only. A PHP projection of the concept's component that has an editor on screen declares
+  // the concept in its own files, which phpSite finds as the PHP editor reads them, unsaved text included.
+  // The projection in the column beside the diagram comes first.
+  private async phpSite(id: string, column: vscode.ViewColumn | undefined) {
+    const trace = this.effective();
+    if (!trace) return;
+    const projects = new Map<string, vscode.ViewColumn | undefined>();
+    const editors = [...vscode.window.visibleTextEditors].sort((a, b) => Number(b.viewColumn === column) - Number(a.viewColumn === column));
+    for (const editor of editors) {
+      const file = editor.document.languageId === 'php' ? this.relative(editor.document.uri) : undefined;
+      const project = file && graph.phpProject(file);
+      if (project && !projects.has(project.root)) projects.set(project.root, editor.viewColumn);
+    }
+    for (const [root, viewColumn] of projects) {
+      const base = vscode.Uri.joinPath(this.folder.uri, root);
+      let scaffold: { component?: unknown };
+      try {
+        scaffold = JSON.parse(await this.read(root + '/.rac-scaffold.json'));
+      } catch { continue; }
+      if (typeof scaffold?.component !== 'string' || !id.startsWith(scaffold.component + ':')) continue;
+      const files = new Map<string, string[]>();
+      for (const uri of await vscode.workspace.findFiles(new vscode.RelativePattern(base, '{packages/*/src/**/*.php,tests/Acceptance/*.php}'))) {
+        const file = this.relative(uri);
+        if (!file) continue;
+        const open = vscode.workspace.textDocuments.find(document => document.uri.toString() === uri.toString());
+        files.set(file.slice(root.length + 1), (open?.getText() ?? await this.read(file)).split(/\r?\n/));
+      }
+      const site = graph.phpSite(trace, scaffold, id, files);
+      if (site) return { ...site, uri: vscode.Uri.joinPath(base, site.file), viewColumn };
+    }
+  }
+
+  // A file of this workspace folder, by its path relative to the folder. Files elsewhere have none.
+  private relative(uri: vscode.Uri): string | undefined {
+    if (uri.scheme !== 'file' || vscode.workspace.getWorkspaceFolder(uri)?.uri.toString() !== this.folder.uri.toString()) return;
+    return vscode.workspace.asRelativePath(uri, false).replaceAll('\\', '/');
+  }
+
+  private async read(file: string): Promise<string> {
+    return Buffer.from(await vscode.workspace.fs.readFile(vscode.Uri.joinPath(this.folder.uri, file))).toString('utf8');
+  }
+
+  // The concept under a position: in C# as at() finds it, or on a declaration line of a PHP projection.
+  // A PHP declaration names its ID in its text, so it is found in unsaved text and with a stale trace too.
+  async locate(document: vscode.TextDocument, position: vscode.Position): Promise<string | undefined> {
+    if (document.languageId !== 'php') return this.at(document, position);
+    const trace = this.effective(), file = this.relative(document.uri);
+    if (!trace || !file) return;
+    return graph.phpLocate(trace, file, document.getText().split(/\r?\n/), position.line, (path: string) => this.read(path));
   }
 
   // The concept under a position. The server's sites follow unsaved text; a trace's sites only a saved, current file.
@@ -318,5 +382,6 @@ export class Workspace {
     this.live?.dispose();
     for (const subscription of this.subscriptions) subscription.dispose();
     this.changed.dispose();
+    this.status.dispose();
   }
 }

@@ -65,8 +65,8 @@ public sealed class RunnerTests
         Assert.IsFalse(fake.Calls.Any(call => call.EndsWith(" phpunit", StringComparison.Ordinal)));
     }
 
-    private static void AssertRemoved(FakeEngine fake) =>
-        StringAssert.StartsWith(fake.Calls[^1], "podman rm --force --volumes rac-php-", "The container must be removed last.");
+    private static void AssertRemoved(FakeEngine fake, string prefix = "rac-php-") =>
+        StringAssert.StartsWith(fake.Calls[^1], "podman rm --force --volumes " + prefix, "The container must be removed last.");
 
     [TestMethod]
     public async Task SourcesAreReadOnlyAndOnlyTheOutputFolderIsWritable()
@@ -101,6 +101,95 @@ public sealed class RunnerTests
         fake = Sdk();
         await Run(fake, toolchain);
         StringAssert.Contains(fake.Calls.Single(call => call.StartsWith("podman create ")), volume);
+    }
+
+    // The rac target, whose build a volume can keep. ps answers with this run's container, then with the given others in turn.
+    private static (Toolchain Toolchain, FakeEngine Fake) KeptBuild(TestWorkspace workspace, params string[] others)
+    {
+        workspace.Write("rac.toolchain.json", """{ "target": "rac", "versions": { "custom": { "image": "example.org/sdk:1" } } }""");
+        var ours = "";
+        var checks = 0;
+        var fake = new FakeEngine((_, arguments) =>
+        {
+            if (arguments is ["create", "--name", var name, ..]) ours = name;
+            if (arguments is ["ps", ..]) return new(0, ours + "\n" + others[Math.Min(checks++, others.Length - 1)], "");
+            return arguments.Contains("--list-runtimes") ? new(0, "Microsoft.NETCore.App 10.0.1", "") : null;
+        });
+        return (Toolchain.Resolve(workspace.Root, null, null, new()), fake);
+    }
+
+    private static async Task<string> RunKept(FakeEngine fake, Toolchain toolchain, string volume = "rac-build-test")
+    {
+        var messages = new StringWriter();
+        var runner = new ToolchainRunner(await ContainerEngine.ConnectAsync(fake, Podman, default), messages) { VolumeChecks = 3, Pause = _ => Task.CompletedTask };
+        Assert.AreEqual(new(0, true), await runner.RunAsync(toolchain, toolchain.Default.Value, OneCheck, [], default, buildVolume: volume));
+        return messages.ToString();
+    }
+
+    [TestMethod]
+    public async Task AKeptBuildIsMountedAtTheBuildFolderOnceAClosingServerReleasesIt()
+    {
+        using var workspace = new TestWorkspace();
+        var (toolchain, fake) = KeptBuild(workspace, "closing-server", "");
+        var messages = await RunKept(fake, toolchain);
+        StringAssert.Contains(fake.Calls.Single(call => call.StartsWith("podman create ")), "--volume rac-build-test:/work/artifacts ");
+        StringAssert.Contains(messages, "Waiting for closing-server to release the build volume rac-build-test.");
+        Assert.AreEqual(2, fake.Calls.Count(call => call.StartsWith("podman ps --filter volume=rac-build-test ")), "This run's own container does not count.");
+        Assert.IsTrue(fake.Calls.Any(call => call.EndsWith(" phpunit", StringComparison.Ordinal)));
+    }
+
+    [TestMethod]
+    public async Task ABuildVolumeThatStaysInUseIsLeftToTheOtherServer()
+    {
+        foreach (var others in new[] { new[] { "other-server" }, null })
+        {
+            using var workspace = new TestWorkspace();
+            var (toolchain, fake) = KeptBuild(workspace, others ?? [""]);
+            if (others == null)
+                fake = new FakeEngine((_, arguments) => arguments is ["ps", ..] ? new(125, "", "no ps here\nmore")
+                    : arguments.Contains("--list-runtimes") ? new(0, "Microsoft.NETCore.App 10.0.1", "") : null);
+            var messages = await RunKept(fake, toolchain);
+            var creates = fake.Calls.Where(call => call.StartsWith("podman create ")).ToArray();
+            Assert.AreEqual(2, creates.Length);
+            StringAssert.Contains(creates[0], "--volume rac-build-test:");
+            Assert.IsFalse(creates[1].Contains("rac-build-test"), "The second container builds in a folder of its own.");
+            var removed = fake.Calls.FindIndex(call => call.StartsWith("podman rm --force --volumes "));
+            Assert.IsTrue(removed > 0 && removed < fake.Calls.IndexOf(creates[1]), "The first container is removed before the second is made.");
+            Assert.IsTrue(fake.Calls.FindIndex(call => call.EndsWith(" phpunit", StringComparison.Ordinal)) > fake.Calls.IndexOf(creates[1]));
+            StringAssert.Contains(messages, others == null ? "A container that podman cannot list (no ps here) still uses" : "other-server still uses the build volume rac-build-test.");
+            Assert.AreEqual(others == null ? 1 : 3, fake.Calls.Count(call => call.StartsWith("podman ps ")), "An engine that cannot list is not asked again.");
+            AssertRemoved(fake, "rac-rac-");
+        }
+    }
+
+    [TestMethod]
+    public async Task OnlyATargetWithABuildFolderKeepsItsBuild()
+    {
+        using var workspace = new TestWorkspace();
+        var php = Php(workspace);
+        var runner = new ToolchainRunner(await ContainerEngine.ConnectAsync(new FakeEngine(), Podman, default), TextWriter.Null);
+        await Assert.ThrowsExactlyAsync<ArgumentException>(() => runner.RunAsync(php, php.Default.Value, OneCheck, [], default, buildVolume: "rac-build-php"));
+    }
+
+    [TestMethod]
+    public void EachWorkspaceTargetAndVersionKeepsItsOwnBuild()
+    {
+        using var first = new TestWorkspace();
+        using var second = new TestWorkspace();
+        Toolchain Rac(TestWorkspace workspace)
+        {
+            workspace.Write("rac.toolchain.json", """{ "target": "rac", "versions": { "net11.0": { "image": "example.org/sdk:11" } } }""");
+            return Toolchain.Resolve(workspace.Root, null, null, new());
+        }
+        var rac = Rac(first);
+        var volume = ToolchainRunner.BuildVolume(rac, "net11.0");
+        StringAssert.Matches(volume, new(@"^rac-build-rac-net11\.0-[0-9a-f]{12}$"));
+        Assert.AreNotEqual(volume, ToolchainRunner.BuildVolume(Rac(second), "net11.0"));
+        Assert.AreNotEqual(volume, ToolchainRunner.BuildVolume(rac, "net10.0"));
+        Assert.AreNotEqual(volume, ToolchainRunner.BuildVolume(rac with { Target = "csharp" }, "net11.0"));
+        Assert.AreEqual(volume, ToolchainRunner.BuildVolume(rac with { Workspace = rac.Workspace + Path.DirectorySeparatorChar }, "net11.0"));
+        if (OperatingSystem.IsWindows())
+            Assert.AreEqual(volume, ToolchainRunner.BuildVolume(rac with { Workspace = char.ToLowerInvariant(rac.Workspace[0]) + rac.Workspace[1..] }, "net11.0"));
     }
 
     [TestMethod]

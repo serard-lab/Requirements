@@ -2,16 +2,29 @@
 const vscode = require('vscode');
 const {execFile} = require('node:child_process');
 const path = require('node:path');
+const fs = require('node:fs');
 const crypto = require('node:crypto');
 const {diagram, verification} = require('./diagram');
 const graph = require('./trace');
 const {workspace, window, languages, Uri, Location, Position} = vscode;
 
-async function resolve(document, position) {
+// The folder whose RaC server starts with VS Code: the first trusted local folder that holds RaC.slnx or a trace, unless
+// rac.startServer waits for a diagram. Tests start their own server, with their own settings.
+function startupFolder(context) {
+  if (context.extensionMode === vscode.ExtensionMode.Test || !workspace.isTrusted) return;
+  return workspace.workspaceFolders?.find(folder => {
+    if (folder.uri.scheme !== 'file') return false;
+    if (workspace.getConfiguration('rac', folder.uri).get('startServer', 'onStartup') !== 'onStartup') return false;
+    if (fs.existsSync(path.join(folder.uri.fsPath, 'RaC.slnx'))) return true;
+    try {
+      return fs.readdirSync(path.join(folder.uri.fsPath, '.rac')).some(name => /^trace\.net[\w.]*\.json$/.test(name));
+    } catch { return false; }
+  });
+}
+
+async function locate(document, position) {
   const folder = workspace.getWorkspaceFolder(document.uri);
-  const range = document.getWordRangeAtPosition(position);
-  if (!folder || !range) return;
-  const word = document.getText(range);
+  if (!folder) return;
   const file = workspace.asRelativePath(document.uri, false).replaceAll('\\', '/');
   if (!file.startsWith('examples/') && !file.startsWith('tests/')) return;
   const traces = await workspace.findFiles(new vscode.RelativePattern(folder, '.rac/trace.net*.json'), null);
@@ -21,9 +34,20 @@ async function resolve(document, position) {
   }));
   const latest = all.filter(t => t.trace.schema === 2).sort((a, b) => b.trace.started.localeCompare(a.trace.started))[0];
   if (!latest) return;
-  const {uri, raw, trace} = latest;
-  const id = graph.at(trace, file, position.line, position.character);
-  if (!id) return;
+  const read = relative => workspace.fs.readFile(Uri.joinPath(folder.uri, relative)).then(data => Buffer.from(data).toString('utf8'));
+  const id = document.languageId === 'php'
+    ? await graph.phpLocate(latest.trace, file, document.getText().split(/\r?\n/), position.line, read)
+    : graph.at(latest.trace, file, position.line, position.character);
+  if (id) return {...latest, folder, id};
+}
+
+async function resolve(document, position) {
+  const range = document.getWordRangeAtPosition(position);
+  if (!range) return;
+  const word = document.getText(range);
+  const concept = await locate(document, position);
+  if (!concept) return;
+  const {uri, raw, trace, folder, id} = concept;
   const files = await currentFiles(folder, trace);
   const stale = !files;
   const offsets = [];
@@ -88,7 +112,9 @@ async function preview(context, result) {
 function activate(context) {
   const output = window.createOutputChannel('RaC', {log: true});
   context.subscriptions.push(output, vscode.commands.registerCommand('rac.showOutput', () => output.show(true)));
-  output.info('RaC Links ' + context.extension.packageJSON.version + ' activated. Open a diagram to start the RaC server.');
+  const startup = startupFolder(context);
+  output.info('RaC Links ' + context.extension.packageJSON.version + ' activated. ' +
+    (startup ? 'Starting the RaC server of ' + startup.name + '.' : 'Open a diagram to start the RaC server.'));
   const selector = {language: 'csharp', scheme: 'file'};
   context.subscriptions.push(languages.registerHoverProvider(selector, {
     async provideHover(document, position, token) {
@@ -125,16 +151,15 @@ function activate(context) {
     const folder = source && workspace.getWorkspaceFolder(source.document.uri) || workspace.workspaceFolders?.[0];
     if (!folder) return window.showInformationMessage('Open the folder that holds the RaC trace.');
     const position = target ? new Position(target.line, target.column) : source?.selection.active;
-    const result = source && position && await resolve(source.document, position);
+    const result = source && position && await locate(source.document, position);
     return diagrams().open(folder, result?.id, source?.viewColumn);
   }));
   // From the editor's context menu: draw the concept under the cursor, opening the diagram when needed.
   context.subscriptions.push(vscode.commands.registerCommand('rac.show', async () => {
     const source = window.activeTextEditor;
-    const folder = source && workspace.getWorkspaceFolder(source.document.uri);
-    const result = folder && await resolve(source.document, source.selection.active);
+    const result = source && await locate(source.document, source.selection.active);
     if (!result) return window.showInformationMessage('This symbol is not in the RaC trace. Run the RaC checks first if it is new.');
-    return diagrams().open(folder, result.id, source.viewColumn);
+    return diagrams().open(result.folder, result.id, source.viewColumn);
   }));
   // RaC: Rename Concept: rac lsp renames the symbol and its references, and says what happens to the stable ID.
   context.subscriptions.push(vscode.commands.registerCommand('rac.rename', async () => {
@@ -185,6 +210,9 @@ function activate(context) {
     await window.showTextDocument(preview, {viewColumn: vscode.ViewColumn.Beside, preview: true});
   }));
   if (context.extensionMode === vscode.ExtensionMode.Test) return {get diagrams() { return diagrams(); }};
+  // A start in the container restores and builds first, which takes minutes: it runs while the user works, and the
+  // first diagram waits for the same start.
+  if (startup) diagrams().prepare(startup).catch(error => output.error('Cannot start the RaC server. ' + String(error)));
   if (context.extensionMode === vscode.ExtensionMode.Development && ['retry', 'spec'].includes(process.env.RAC_DEMO)) {
     const symbol = process.env.RAC_DEMO === 'spec' ? 'SagaSpecification : Specification' : 'FEAT_PAYMENT_RETRY';
     const uri = Uri.joinPath(workspace.workspaceFolders[0].uri, 'examples/Saga/Saga.Rac/Saga.Specification.cs');

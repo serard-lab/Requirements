@@ -46,13 +46,18 @@ public sealed record Step(bool IsCheck, params string[] Command)
 /// The folders that <paramref name="Install"/> fills, such as node_modules. rac install writes them to the workspace on
 /// the host, where editors read them. The other commands do not see them, as they are also <paramref name="Excluded"/>.
 /// </param>
+/// <param name="BuildOutput">
+/// The folder of the workspace that the build writes to in the container, also <paramref name="Excluded"/>. A run can keep
+/// it in a named volume, so that the next run builds only what changed.
+/// </param>
 public sealed record Target(string Name, string[] Excluded, PackageCache[] Caches, ToolProbe[] Tools, Step[] Install,
     Func<string?, Step[]>? Test = null, string[]? Variables = null, string[]? Scratch = null, RegistrySpec? Registry = null,
-    string[]? Installed = null)
+    string[]? Installed = null, string? BuildOutput = null)
 {
-    private static readonly string[] DotNet = ["bin", "obj", "artifacts"];
+    private const string Artifacts = "artifacts";
+    private static readonly string[] DotNet = ["bin", "obj", Artifacts];
     // Sources are read-only, so .NET puts bin and obj of every project in one folder of the container.
-    private static readonly string[] DotNetOutput = ["UseArtifactsOutput=true", $"ArtifactsPath={WorkspaceMounts.Folder}/artifacts"];
+    private static readonly string[] DotNetOutput = ["UseArtifactsOutput=true", $"ArtifactsPath={WorkspaceMounts.Folder}/{Artifacts}"];
     private static readonly string[] NodeFolders = ["node_modules", "dist", "coverage"];
     // Sources are read-only, so a package is built in folders of the container. The script gets the product's name as $1.
     private static Step Pack(string product, string script) => new(true, "sh", "-ec", script, "pack", product);
@@ -80,7 +85,8 @@ public sealed record Target(string Name, string[] Excluded, PackageCache[] Cache
             ],
             DotNetOutput,
             // The build publishes products there, such as Result.CSharp, for the products that use them.
-            ["Registries/.nuget/feed"]),
+            ["Registries/.nuget/feed"],
+            BuildOutput: Artifacts),
         // The workspace's Directory.Build.props says where dotnet test writes its TRX report.
         new("csharp", DotNet, [NuGet], [new("dotnet", ["dotnet", "--version"], VersionOfTarget: true)],
             [new(false, "dotnet", "restore", "--nologo", "-v", "quiet")],

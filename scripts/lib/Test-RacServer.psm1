@@ -16,6 +16,14 @@ function Test-RacServer {
     The command that runs rac: an executable, or rac.dll, which runs with dotnet. Defaults to the solution's build.
     .PARAMETER Target
     rac to run the server in the rac container, with the workspace mounted read-only. Empty runs it on this computer.
+    .PARAMETER DiscardBuild
+    With Target rac, the container builds from the start instead of reusing the build kept in its named volume.
+    .PARAMETER Changed
+    A file of the workspace, relative to its root, that is reported as changed on disk once the edits are measured, as
+    the editor's file watcher does, without writing it. The server runs with --rebuild-on-change and builds the file's
+    projects again; the result gives them, the failed ones and the time.
+    .PARAMETER LogPath
+    A file to write the server's log to, which the extension shows in its RaC output channel.
     #>
     [CmdletBinding(SupportsShouldProcess)]
     param(
@@ -24,6 +32,9 @@ function Test-RacServer {
         [string]$Framework = 'net10.0',
         [string]$Configuration = 'Release',
         [string]$Target,
+        [switch]$DiscardBuild,
+        [string]$Changed,
+        [string]$LogPath,
         [int]$Repeat = 3,
         [TimeSpan]$Timeout = [TimeSpan]::FromMinutes(10)
     )
@@ -31,11 +42,16 @@ function Test-RacServer {
     if (-not $Rac) { $Rac = [IO.Path]::Combine($WorkspaceRoot, 'src', 'RaC.Cli', 'bin', $Configuration, 'net11.0', 'rac.dll') }
     $Rac = [IO.Path]::GetFullPath($Rac, $WorkspaceRoot)
     if (-not (Test-Path -LiteralPath $Rac)) { throw "No rac at $Rac. Build the solution first: dotnet build RaC.slnx -c $Configuration." }
-    $arguments = @('lsp', '--workspace', $WorkspaceRoot, '--framework', $Framework, '--configuration', $Configuration) + @(if ($Target) { '--target', $Target })
+    if ($DiscardBuild -and -not $Target) { throw 'DiscardBuild needs Target rac: on this computer, the server reads the workspace''s own build.' }
+    if ($Changed -and -not (Test-Path -LiteralPath ([IO.Path]::Combine($WorkspaceRoot, $Changed)))) { throw "No file $Changed in $WorkspaceRoot." }
+    $arguments = @('lsp', '--workspace', $WorkspaceRoot, '--framework', $Framework, '--configuration', $Configuration) +
+        @(if ($Target) { '--target', $Target }) + @(if ($DiscardBuild) { '--discard-build' }) + @(if ($Changed) { '--rebuild-on-change' })
     $start = [Diagnostics.ProcessStartInfo]::new($(if ($Rac.EndsWith('.dll')) { 'dotnet' } else { $Rac }))
     if ($Rac.EndsWith('.dll')) { $start.ArgumentList.Add($Rac) }
     foreach ($argument in $arguments) { $start.ArgumentList.Add($argument) }
     $start.UseShellExecute = $false
+    # Without a console window, as the extension starts it: rac then starts podman without one too, through its pipes.
+    $start.CreateNoWindow = $true
     $start.RedirectStandardInput = $true
     $start.RedirectStandardOutput = $true
     $start.RedirectStandardError = $true
@@ -58,7 +74,7 @@ function Test-RacServer {
         $text = [IO.File]::ReadAllText($path)
         $anchor = 'IControlledBy<RetrySwitch>,'
         if (-not $text.Contains($anchor)) { throw "$path no longer declares FEAT_PAYMENT_RETRY with $anchor." }
-        $changed = $text.Replace($anchor, "$anchor ISatisfies<REQ_004_Cancel_Unanswered_Payments>,")
+        $edited = $text.Replace($anchor, "$anchor ISatisfies<REQ_004_Cancel_Unanswered_Payments>,")
         $client.Notify('textDocument/didOpen', @{ textDocument = @{ uri = $uri; languageId = 'csharp'; version = 1; text = $text } })
         $hasEdge = {
             param($g)
@@ -71,11 +87,26 @@ function Test-RacServer {
         $version = 1
         for ($i = 0; $i -lt $Repeat; $i++) {
             $clock.Restart()
-            $client.Notify('textDocument/didChange', @{ textDocument = @{ uri = $uri; version = ++$version }; contentChanges = @(@{ text = $changed }) })
+            $client.Notify('textDocument/didChange', @{ textDocument = @{ uri = $uri; version = ++$version }; contentChanges = @(@{ text = $edited }) })
             $drawn = $client.WaitFor('rac/graphChanged', $hasEdge, [TimeSpan]::FromMinutes(2))
             $times += [Math]::Round($clock.Elapsed.TotalMilliseconds)
             $client.Notify('textDocument/didChange', @{ textDocument = @{ uri = $uri; version = ++$version }; contentChanges = @(@{ text = $text }) })
             $client.WaitFor('rac/graphChanged', { param($g) -not (& $hasEdge $g) }, [TimeSpan]::FromMinutes(2)) | Out-Null
+        }
+        $rebuild = $null
+        if ($Changed) {
+            $clock.Restart()
+            $changedUri = "$rootUri/$($Changed.Replace('\', '/'))"
+            $client.Notify('workspace/didChangeWatchedFiles', @{ changes = @(@{ uri = $changedUri; type = 2 }) })
+            $started = $client.WaitFor('rac/building', { param($b) @($b.projects).Count -gt 0 }, [TimeSpan]::FromMinutes(1))
+            $ended = $client.WaitFor('rac/building', { param($b) @($b.projects).Count -eq 0 }, $Timeout)
+            $rebuild = [pscustomobject]@{
+                Projects = @($started.projects) -join ', '
+                Failed = @($ended.failed) -join ', '
+                Reloaded = $ended.reloaded
+                BuildSeconds = $ended.seconds
+                TotalSeconds = [Math]::Round($clock.Elapsed.TotalSeconds, 1)
+            }
         }
         $memory = $client.Request('rac/memory', $null, [TimeSpan]::FromSeconds(30))
         if ([IO.File]::ReadAllText($path) -cne $text) { throw "The server wrote $path." }
@@ -83,9 +114,10 @@ function Test-RacServer {
         $client.Notify('exit', $null)
         $process.StandardInput.Close()
         if (-not $process.WaitForExit(30000)) { throw 'The server did not stop after exit.' }
+        if ($LogPath) { [IO.File]::WriteAllText([IO.Path]::GetFullPath($LogPath, $WorkspaceRoot), $errors.Result) }
         if ($process.ExitCode -ne 0) { throw "The server exited with $($process.ExitCode)." }
         [pscustomobject]@{
-            Mode = if ($Target) { "container ($Target)" } else { 'host' }
+            Mode = if ($Target) { "container ($Target, $(if ($DiscardBuild) { 'build discarded' } else { 'build kept' }))" } else { 'host' }
             Framework = $Framework
             FirstGraphSeconds = [Math]::Round($first.TotalSeconds, 1)
             Nodes = @($drawn.nodes).Count
@@ -94,6 +126,7 @@ function Test-RacServer {
             Diagnostics = @($drawn.diagnostics).Count
             EdgeMilliseconds = $times
             WorkingSetMiB = [Math]::Round($memory.workingSetBytes / 1MB)
+            Rebuild = $rebuild
         }
     }
     catch {
@@ -159,7 +192,8 @@ class RacServerClient {
                 $this.Pending.RemoveRange(0, $this.Pending.IndexOf($found) + 1)
                 return $found.params
             }
-            $this.Pending.Add($this.Read($deadline))
+            try { $this.Pending.Add($this.Read($deadline)) }
+            catch { throw "Waiting for $method after $([Math]::Round($timeout.TotalSeconds)) s: $($_.Exception.Message)" }
         }
         return $null
     }

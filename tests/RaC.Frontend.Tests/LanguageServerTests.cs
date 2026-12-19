@@ -19,11 +19,15 @@ internal sealed class TestClient : IAsyncDisposable
     private readonly List<JsonObject> seen = [];
     private int next;
 
-    public TestClient(string root)
+    /// <param name="dotnet">With it, the server builds again what changes on disk, and this runs its builds.</param>
+    public TestClient(string root, Func<IReadOnlyList<string>, Task<int>>? dotnet = null)
     {
         input = new(PipeDirection.In, fromServer.ClientSafePipeHandle);
         var server = new LanguageServer(new AnonymousPipeClientStream(PipeDirection.In, toServer.ClientSafePipeHandle), fromServer, TextWriter.Null,
-            root, "Release", "net10.0", build: false) { Delay = TimeSpan.FromMilliseconds(50) };
+            root, "Release", "net10.0", build: dotnet != null)
+        {
+            Delay = TimeSpan.FromMilliseconds(50), RebuildOnChange = dotnet != null, RebuildDelay = TimeSpan.FromMilliseconds(50), Dotnet = dotnet
+        };
         serving = server.RunAsync();
         reading = Task.Run(ReadAsync);
     }
@@ -173,9 +177,9 @@ public sealed class LanguageServerTests
         return text;
     }
 
-    private static async Task<(TestClient Client, JsonNode Graph)> StartAsync(Fixture fixture)
+    private static async Task<(TestClient Client, JsonNode Graph)> StartAsync(Fixture fixture, Func<IReadOnlyList<string>, Task<int>>? dotnet = null)
     {
-        var client = new TestClient(fixture.Root);
+        var client = new TestClient(fixture.Root, dotnet);
         await client.RequestAsync("initialize", new { processId = (int?)null, rootUri = new Uri(fixture.Root).AbsoluteUri, capabilities = new { } });
         await client.NotifyAsync("initialized", new { });
         var graph = (await client.WaitAsync("rac/graphChanged", Ready))["params"]!;
@@ -249,6 +253,64 @@ public sealed class LanguageServerTests
         var undo = (await client.RequestAsync("rac/edit", new { operation = response["inverse"] }))["result"]!;
         Assert.AreEqual(Specification, Apply(text, undo["edit"]!));
         Assert.AreEqual("addRelation", undo["inverse"]!["operation"]!.GetValue<string>());
+    }
+
+    [TestMethod]
+    public async Task BuildsAgainTheProjectOfAChangeOnDiskAndReadsWhatTheBuildAdded()
+    {
+        using var fixture = new Fixture(("Fixture.Specification.cs", Specification));
+        var project = fixture.PathOf("Fixture.Rac.csproj");
+        File.WriteAllText(project, "<Project Sdk=\"Microsoft.NET.Sdk\" />");
+        // Older than its manifest, as after a build: the server starts without building.
+        File.SetLastWriteTimeUtc(project, DateTime.UtcNow.AddDays(-1));
+        var manifest = Path.Combine(Path.GetDirectoryName(project)!, "obj", "Release", "net10.0", Manifest.FileName);
+        var added = fixture.PathOf("Fly.cs");
+        var builds = new List<string[]>();
+        var exitCode = 0;
+        // The build records the new file in the manifest, as RecordSemanticInputs does.
+        Task<int> Dotnet(IReadOnlyList<string> arguments)
+        {
+            lock (builds) builds.Add([.. arguments]);
+            var lines = File.ReadAllLines(manifest).ToList();
+            if (exitCode == 0 && !lines.Any(line => line.EndsWith(added, StringComparison.Ordinal)))
+                File.WriteAllLines(manifest, lines.Append($"S|{Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(File.ReadAllBytes(added)))}|{added}"));
+            return Task.FromResult(exitCode);
+        }
+        var (client, _) = await StartAsync(fixture, Dotnet);
+        await using var __ = client;
+        Assert.AreEqual(0, builds.Count, "The manifest is current: the first load builds nothing.");
+
+        File.WriteAllText(added, Fixture.Usings + "namespace Fixture.Rac;\npublic sealed class FEAT_FLY : Feature, ISatisfies<REQ_002_Walk> { public override string Title => \"Fly\"; }\n");
+        await client.NotifyAsync("workspace/didChangeWatchedFiles", new { changes = new[] { new { uri = new Uri(added).AbsoluteUri, type = 1 } } });
+        var building = (await client.WaitAsync("rac/building", b => b["projects"]!.AsArray().Count > 0))["params"]!;
+        Assert.AreEqual("Fixture.Rac", building["projects"]![0]!.GetValue<string>());
+        Assert.IsTrue((await client.WaitAsync("rac/building", b => b["projects"]!.AsArray().Count == 0))["params"]!["reloaded"]!.GetValue<bool>(),
+            "The build added a source to the manifest: the workspace is loaded again.");
+        var read = (await client.WaitAsync("rac/graphChanged", g => Ready(g) && HasEdge(g, "FIXTURE:FEAT-FLY", "satisfies", "FIXTURE:REQ-002")))["params"]!;
+        // Only the framework that the server reads, and no restore for a source.
+        CollectionAssert.AreEqual(new[] { "build", project, "-c", "Release", "-p:RacFramework=net10.0", "--no-restore", "--nologo", "-v", "quiet" }, builds.Single());
+
+        // A project file can change the packages: its build restores. A build that changes no manifest leaves the workspace
+        // as it is, and so does a failed one, which says which project failed.
+        client.Clear();
+        var uri = new Uri(project).AbsoluteUri;
+        await client.NotifyAsync("workspace/didChangeWatchedFiles", new { changes = new[] { new { uri, type = 2 } } });
+        var unchanged = (await client.WaitAsync("rac/building", b => b["projects"]!.AsArray().Count == 0 && b["failed"]!.AsArray().Count == 0))["params"]!;
+        Assert.IsFalse(unchanged["reloaded"]!.GetValue<bool>());
+        Assert.IsFalse(builds[^1].Contains("--no-restore"));
+        exitCode = 1;
+        await client.NotifyAsync("workspace/didChangeWatchedFiles", new { changes = new[] { new { uri, type = 2 } } });
+        var failed = (await client.WaitAsync("rac/building", b => b["failed"]!.AsArray().Count > 0))["params"]!;
+        Assert.AreEqual("Fixture.Rac", failed["failed"]![0]!.GetValue<string>());
+        // A file that a build wrote builds nothing.
+        await client.NotifyAsync("workspace/didChangeWatchedFiles", new { changes = new[]
+        {
+            new { uri = new Uri(Path.Combine(Path.GetDirectoryName(manifest)!, "Fixture.Rac.AssemblyInfo.cs")).AbsoluteUri, type = 2 }
+        } });
+        await Task.Delay(500);
+        Assert.AreEqual(3, builds.Count);
+        Assert.AreEqual(read["version"]!.GetValue<int>(), (await client.RequestAsync("rac/graph", null))["result"]!["version"]!.GetValue<int>(),
+            "No build changed a manifest after the one that added Fly.cs: the workspace was not loaded again.");
     }
 
     [TestMethod]
