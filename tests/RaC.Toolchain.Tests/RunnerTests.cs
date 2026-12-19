@@ -344,6 +344,18 @@ public sealed class RunnerTests
     }
 
     [TestMethod]
+    public async Task AFailedStepIsNamedAfterItsOutput()
+    {
+        using var workspace = new TestWorkspace();
+        var fake = new FakeEngine { OnStep = arguments => arguments[^1] switch { "Analyze" => 1, "check" => 3, _ => 0 } };
+        Step[] steps = [new(true, "build.ps1", "-Task", "Analyze"), new(true, "build.ps1", "-Task", "Test"), new(true, "check") { Label = "Check the files" }];
+        var messages = (await Run(fake, Php(workspace), steps)).Messages;
+        StringAssert.Matches(messages, new(@"^> build\.ps1 -Task Analyze\r?\n  \d+[.,]\d s\r?\nFailed with exit code 1: build\.ps1 -Task Analyze\r?\n> build\.ps1 -Task Test\r?$", RegexOptions.Multiline));
+        StringAssert.Contains(messages, "Failed with exit code 3: Check the files", "A step with a label is named by it, as above its output.");
+        Assert.AreEqual(2, Regex.Count(messages, "^Failed with exit code", RegexOptions.Multiline), "A step that succeeds is not reported.");
+    }
+
+    [TestMethod]
     public async Task AnEngineThatFailsDuringTheRunLeavesNoContainer()
     {
         using var workspace = new TestWorkspace();

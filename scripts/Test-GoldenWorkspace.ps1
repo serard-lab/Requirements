@@ -4,8 +4,9 @@
 Installs, compiles and runs each golden workspace of the template packs in its container.
 .DESCRIPTION
 The golden workspaces are the reviewed output of each profile, in src/RaC.Templates.<Target>/<version>/<profile>/Golden/<fixture>. Each one is
-copied to .rac/golden and tested with rac test, which needs only Docker or Podman. Every acceptance test must fail
-with its qualified ID and its reason, as a new scaffold does, and the linters of the language must accept the files.
+copied to .rac/golden and tested with rac test, which needs only Docker or Podman. Every step of rac test but the
+last, the tests, must succeed. Every acceptance test must fail with its qualified ID and its reason, as a new
+scaffold does, and the linters of the language must accept the files.
 The product that a golden workspace uses is first published to a registry of the test. Returns one object per workspace, and stops with the
 problems when one of them does not behave like that.
 .PARAMETER Name

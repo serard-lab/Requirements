@@ -128,13 +128,16 @@ public sealed class ToolchainRunner(ContainerEngine engine, TextWriter messages)
                     keep = false;
                     if (outcome.ExitCode == 0) await KeepAsync(container, file, compared!, cancel);
                 }
-                messages.WriteLine($"> {step.Label ?? string.Join(' ', step.Command)}");
+                var shown = step.Label ?? string.Join(' ', step.Command);
+                messages.WriteLine($"> {shown}");
                 clock.Restart();
                 string[] command = step.Interactive ? ["sh", "-c", $"\"$@\"; code=$?; touch {Ended}; exit $code", "sh", .. step.Command] : step.Command;
                 var exitCode = await engine.ShowAsync(cancel, ["exec", .. (step.Interactive ? new[] { Interactive } : []), "--workdir", WorkspaceMounts.Folder, container, .. command]);
                 // A language server's step lasts as long as the editor, so only the others are timed.
-                if (!step.Interactive) messages.WriteLine($"  {Seconds(clock)}{(exitCode == 0 ? "" : $", exit code {exitCode}")}");
+                if (!step.Interactive) messages.WriteLine($"  {Seconds(clock)}");
                 if (exitCode == 0) continue;
+                // The step's own output can be long, so this line says which one failed, for a reader and for scripts.
+                messages.WriteLine($"Failed with exit code {exitCode}: {shown}");
                 // 137 is 128 + SIGKILL. Nothing here sends that signal, so the system most likely ran out of memory.
                 if (exitCode == 137) messages.WriteLine($"The command was killed. The engine has {Machine.Size(engine.Memory)} of memory, which may be too little.");
                 if (outcome.ExitCode == 0) outcome = new(exitCode, step.IsCheck);
