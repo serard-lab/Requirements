@@ -1,11 +1,18 @@
 # Runs what needs a container engine, through rac: the examples in Rust, TypeScript, Python and PHP, the local
 # registries and the golden workspaces of the template packs. Each step runs a script of scripts/. These runs build the
-# toolchain images and take long, so they run on main, every night and on request, not on each pull request.
+# toolchain images and take long. They run on main, every night and on request. A pull request runs the examples and the
+# golden workspaces, so that each example in each language and the scaffolding are tested before a merge, unless it
+# changes only documentation, the VS Code extension or ci.yml. The registries run on main, every night and on request.
 name: Container tests
 
 on:
   push:
     branches: [main]
+  pull_request:
+    paths-ignore:
+      - '**.md'
+      - 'tools/vscode-rac/**'
+      - '.github/workflows/ci.yml'
   schedule:
     - cron: '0 3 * * *'
   workflow_dispatch:
@@ -81,6 +88,7 @@ jobs:
   registries:
     name: Registry (${{ matrix.target }})
     needs: rac
+    if: github.event_name != 'pull_request'
     runs-on: ubuntu-latest
     timeout-minutes: 90
     strategy:
