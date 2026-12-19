@@ -22,12 +22,23 @@ function startupFolder(context) {
   });
 }
 
+// The traces of the folder, .rac/trace.net*.json, read from .rac itself: a search of the workspace would walk the whole
+// tree, which takes seconds while VS Code starts.
+async function traceFiles(folder) {
+  const directory = Uri.joinPath(folder.uri, '.rac');
+  try {
+    return (await workspace.fs.readDirectory(directory))
+      .filter(([name, type]) => type === vscode.FileType.File && /^trace\.net[\w.]*\.json$/.test(name))
+      .map(([name]) => Uri.joinPath(directory, name));
+  } catch { return []; }
+}
+
 async function locate(document, position) {
   const folder = workspace.getWorkspaceFolder(document.uri);
   if (!folder) return;
   const file = workspace.asRelativePath(document.uri, false).replaceAll('\\', '/');
   if (!file.startsWith('examples/') && !file.startsWith('tests/')) return;
-  const traces = await workspace.findFiles(new vscode.RelativePattern(folder, '.rac/trace.net*.json'), null);
+  const traces = await traceFiles(folder);
   const all = await Promise.all(traces.map(async uri => {
     const raw = Buffer.from(await workspace.fs.readFile(uri)).toString('utf8');
     return {uri, raw, trace: JSON.parse(raw)};

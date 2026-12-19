@@ -92,7 +92,16 @@ export class Workspace {
 
   // Read the newest trace, for its evidence. Without a server, it is the whole diagram.
   async load(): Promise<void> {
-    const uris = await vscode.workspace.findFiles(new vscode.RelativePattern(this.folder, '.rac/trace.net*.json'), null);
+    const started = Date.now();
+    // Read from .rac itself: a search of the workspace walks the whole tree, which takes seconds while VS Code starts,
+    // and the server waits for the trace's framework.
+    const directory = vscode.Uri.joinPath(this.folder.uri, '.rac');
+    let uris: vscode.Uri[] = [];
+    try {
+      uris = (await vscode.workspace.fs.readDirectory(directory))
+        .filter(([name, type]) => type === vscode.FileType.File && /^trace\.net[\w.]*\.json$/.test(name))
+        .map(([name]) => vscode.Uri.joinPath(directory, name));
+    } catch { /* No .rac folder: no trace. */ }
     const traces: Trace[] = [];
     for (const uri of uris) {
       try {
@@ -119,7 +128,8 @@ export class Workspace {
     }));
     this.stale = !graph.current(latest, files);
     this.output.info('Loaded ' + latest.framework + ' trace from ' + latest.started + ' (' + latest.nodes.length +
-      ' nodes, ' + latest.edges.length + ' relations, ' + (this.stale ? 'stale' : 'current') + ').');
+      ' nodes, ' + latest.edges.length + ' relations, ' + (this.stale ? 'stale' : 'current') + ') in ' +
+      ((Date.now() - started) / 1000).toFixed(1) + ' s.');
     this.changed.fire();
   }
 
