@@ -1,6 +1,7 @@
 <Solution>
   <Project Path="src/RaC.Graph/RaC.Graph.csproj" />
   <Project Path="src/RaC.Frontend/RaC.Frontend.csproj" />
+  <Project Path="src/RaC.Frontend.Exchange/RaC.Frontend.Exchange.csproj" />
   <Project Path="src/RaC.Compiler/RaC.Compiler.csproj" />
   <Project Path="src/RaC.Toolchain/RaC.Toolchain.csproj" />
   <Project Path="src/RaC.Scaffold.Files/RaC.Scaffold.Files.csproj" />
@@ -12,6 +13,12 @@
   <Project Path="src/RaC.Templates.Rust/RaC.Templates.Rust.csproj" />
   <Project Path="src/RaC.Templates.TypeScript/RaC.Templates.TypeScript.csproj" />
   <Project Path="src/RaC.Modeling/RaC.Modeling.csproj" />
+  <Project Path="src/RaC.Interchange.Sysml/RaC.Interchange.Sysml.csproj" />
+  <Project Path="src/RaC.Interchange.Uml/RaC.Interchange.Uml.csproj" />
+  <Project Path="src/RaC.Interchange.CSharp/RaC.Interchange.CSharp.csproj" />
+  <Project Path="src/RaC.Interchange.ReqIF/RaC.Interchange.ReqIF.csproj" />
+  <Project Path="src/RaC.Modeling.Transformations/RaC.Modeling.Transformations.csproj" />
+  <Project Path="src/RaC.Modeling.Design/RaC.Modeling.Design.csproj" />
   <Project Path="src/RaC.Cli/RaC.Cli.csproj" />
   <Project Path="src/RaC.Sdk/RaC.Sdk.csproj" />
   <Folder Name="/examples/Result/">
@@ -37,5 +44,7 @@
   <Project Path="tests/RaC.Toolchain.Tests/RaC.Toolchain.Tests.csproj" />
   <Project Path="tests/RaC.Scaffold.Tests/RaC.Scaffold.Tests.csproj" />
   <Project Path="tests/RaC.Frontend.Tests/RaC.Frontend.Tests.csproj" />
+  <Project Path="tests/RaC.Frontend.Exchange.Tests/RaC.Frontend.Exchange.Tests.csproj" />
+  <Project Path="tests/RaC.Modeling.Tests/RaC.Modeling.Tests.csproj" />
   <Project Path="tests/RaC.Checks/RaC.Checks.csproj" />
 </Solution>

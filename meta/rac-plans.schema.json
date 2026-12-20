@@ -1,0 +1,76 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:rac:schema:plans:1",
+  "title": "RaC plans",
+  "description": "models/plans.yaml says which part usages of a system written in SysML are which software, what is outside, and who owns what the plans share. The allocations themselves stay in SysML: this file only groups their targets, by persistent ID. rac design reads it.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["schema", "system"],
+  "properties": {
+    "schema": { "const": 1, "description": "The version of this file's format." },
+    "system": {
+      "type": "string",
+      "pattern": "^(?!/)(?!.*(^|/)\\.\\.(/|$))[^\\\\]+\\.sysml$",
+      "description": "The first file of the system, relative to the folder of this file, with / between folders, such as system/Saga.sysml. Every .sysml file of its folder belongs to the system."
+    },
+    "libraries": {
+      "type": "array",
+      "description": "The libraries that the system imports, each pinned by the digest of its bytes. A file that is not the one that was pinned blocks everything.",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["path", "sha256"],
+        "properties": {
+          "path": { "type": "string", "description": "Relative to the folder of this file, with / between folders, such as lib/Rac.sysml." },
+          "sha256": { "type": "string", "pattern": "^[0-9a-f]{64}$", "description": "The SHA-256 of the file as UTF-8 with LF line ends, in lower case." }
+        }
+      }
+    },
+    "external": { "$ref": "#/$defs/ids", "description": "The part usages that are not software of this workspace: another team's system, a device, a person. The designs show the boundary, and no project is generated." },
+    "deferred": { "$ref": "#/$defs/ids", "description": "The part usages that are left for later, on purpose." },
+    "packages": {
+      "type": "array",
+      "description": "The UML packages that several plans import. Each owns each of its items once.",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["id", "name"],
+        "properties": {
+          "id": { "$ref": "#/$defs/unitId" },
+          "name": { "$ref": "#/$defs/unitName" },
+          "items": { "$ref": "#/$defs/ids", "description": "The definitions that the package owns, such as item-request-payment." }
+        }
+      }
+    },
+    "plans": {
+      "type": "array",
+      "description": "The software designs. Each is one unit that is built and released on its own.",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["id", "name"],
+        "oneOf": [{ "required": ["usage"] }, { "required": ["usages"] }],
+        "properties": {
+          "id": { "$ref": "#/$defs/unitId" },
+          "name": { "$ref": "#/$defs/unitName" },
+          "usage": { "$ref": "#/$defs/id", "description": "The part usage of the system that this software is, such as part-orders." },
+          "usages": { "$ref": "#/$defs/ids", "minItems": 1, "description": "The part usages, when the software is several of them." },
+          "imports": { "type": "array", "uniqueItems": true, "items": { "$ref": "#/$defs/id" }, "description": "The shared packages that the plan uses, by their id." },
+          "targets": {
+            "type": "array",
+            "uniqueItems": true,
+            "items": { "enum": ["csharp", "php", "powershell", "python", "rust", "typescript"] },
+            "description": "The languages that the plan is written in. None is a design without a build. rac design generate writes csharp only for now."
+          },
+          "realization": { "enum": ["component"], "description": "How the operations of a component get a class. component: the component is its own class, which implements what its ports provide and is given what they require. Without it, the plan has a design and nothing that a language can write." }
+        }
+      }
+    }
+  },
+  "$defs": {
+    "id": { "type": "string", "pattern": "^[A-Za-z][A-Za-z0-9_-]*(:[A-Za-z0-9][A-Za-z0-9_-]*)*$", "description": "A persistent ID that the system gives with @Rac::Id, such as part-orders or SAGA:REQ-006." },
+    "ids": { "type": "array", "uniqueItems": true, "items": { "$ref": "#/$defs/id" } },
+    "unitId": { "type": "string", "pattern": "^[a-z][a-z0-9-]*$", "description": "Never changes: the IDs of the derived elements start with it. Lower case words with - between them, such as orders." },
+    "unitName": { "type": "string", "pattern": "^[A-Z][A-Za-z0-9]*$", "description": "The name of the UML resource and of the product, in Pascal case, such as Orders. It can change." }
+  }
+}

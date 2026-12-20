@@ -1,0 +1,385 @@
+using System.Text;
+using System.Text.Encodings.Web;
+using System.Text.Json;
+using RaC.Interchange.Sysml;
+using RaC.Interchange.Uml;
+
+namespace RaC.Modeling.Transformations;
+
+/// <summary>A change of a design, with who owns what changed and who else uses it.</summary>
+/// <param name="Unit">The ID of the plan or of the shared package whose resource holds the element.</param>
+/// <param name="Consumers">The IDs of the other plans and packages that point to the element, or to the type that holds it.</param>
+public sealed record ImpactedChange(UmlChange Change, string Unit, IReadOnlyList<string> Consumers);
+
+/// <summary>Finds who a change concerns. The selection of a plan never limits it: a change of a shared type names every consumer.</summary>
+public static class ChangeImpact
+{
+    /// <param name="before">The facts that were accepted, as <see cref="UmlFacts.Of"/> gives them.</param>
+    /// <param name="after">The facts that are proposed.</param>
+    public static IReadOnlyList<ImpactedChange> Of(SortedDictionary<string, SortedDictionary<string, string>> before, SortedDictionary<string, SortedDictionary<string, string>> after)
+    {
+        var changes = UmlFacts.Compare(before, after);
+        var impacted = new List<ImpactedChange>();
+        foreach (var change in changes)
+        {
+            var resource = Resource(change.Element);
+            // An element that was removed is only in the facts of before, and its consumers may be on either side.
+            var group = new HashSet<string>(StringComparer.Ordinal);
+            var consumers = new SortedSet<string>(StringComparer.Ordinal);
+            foreach (var facts in new[] { before, after })
+            {
+                if (!facts.ContainsKey(change.Element)) continue;
+                var top = Top(facts, change.Element);
+                foreach (var key in facts.Keys.Where(key => Resource(key) == resource && (key == top || Top(facts, key) == top))) group.Add(key);
+            }
+            foreach (var facts in new[] { before, after })
+                foreach (var (key, fields) in facts)
+                    if (Resource(key) != resource && fields.Any(field => field.Key[0] != '@' && field.Value.Split(' ').Any(group.Contains)) && Unit(facts, Resource(key)) is { } consumer)
+                        consumers.Add(consumer);
+            impacted.Add(new(change, Unit(after, resource) ?? Unit(before, resource) ?? resource, [.. consumers]));
+        }
+        return impacted;
+    }
+
+    private static string Resource(string key) => key[..key.LastIndexOf('#')];
+
+    // The member of the root package that holds an element, or the element when it is one, or the root.
+    private static string Top(SortedDictionary<string, SortedDictionary<string, string>> facts, string key)
+    {
+        var resource = Resource(key);
+        while (facts[key].TryGetValue(UmlFacts.Owner, out var owner) && facts.TryGetValue($"{resource}#{owner}", out var fields) && fields.ContainsKey(UmlFacts.Owner)) key = $"{resource}#{owner}";
+        return key;
+    }
+
+    // The ID of the root package of a resource, which is the ID of its plan or of its shared package.
+    private static string? Unit(SortedDictionary<string, SortedDictionary<string, string>> facts, string resource) =>
+        facts.FirstOrDefault(element => Resource(element.Key) == resource && !element.Value.ContainsKey(UmlFacts.Owner)).Key is { } root ? root[(root.LastIndexOf('#') + 1)..] : null;
+}
+
+/// <summary>
+/// Views of the designs, as Mermaid text. A view shows elements of the UML resources and owns none: making another
+/// view never makes another program.
+/// </summary>
+public static class DesignViews
+{
+    /// <summary>The components of every plan, what is outside, and the messages between them.</summary>
+    public static string Components(IReadOnlyList<UmlResource> resources)
+    {
+        var text = new StringBuilder("flowchart LR\n");
+        var plans = resources.Where(resource => resource.Root.Metaclass == "Model").ToArray();
+        // A part of the system is known by the last part of the derived IDs: the same in the model that owns it and in the context of its peers.
+        var owned = new Dictionary<string, string>(StringComparer.Ordinal);
+        foreach (var plan in plans)
+        {
+            text.Append($"    subgraph {Node(plan.Root.Id)}[\"{plan.Root.Name}\"]\n");
+            foreach (var component in plan.Root.Owned("packagedElement").Where(element => element.Metaclass == "Component"))
+            {
+                owned[Part(plan.Root.Id, "component", component.Id)] = Node(component.Id);
+                text.Append($"        {Node(component.Id)}[\"{component.Name}\"]\n");
+            }
+            text.Append("    end\n");
+        }
+        var outside = new SortedDictionary<string, string>(StringComparer.Ordinal);
+        var edges = new SortedDictionary<string, string>(StringComparer.Ordinal);
+        foreach (var plan in plans)
+        {
+            var elements = plan.Elements();
+            string End(UmlReference reference)
+            {
+                var element = elements[reference.Id];
+                if (element.Metaclass == "Port") return Node(element.Owner!.Id);
+                var part = Part(plan.Root.Id, "context", element.Id);
+                if (owned.TryGetValue(part, out var node)) return node;
+                outside[part] = element.Metaclass == "Actor" ? $"([\"{element.Name}\"])" : $"[\"{element.Name}\"]";
+                return Node($"outside.{part}");
+            }
+            foreach (var flow in plan.Root.Owned("packagedElement").Where(element => element.Metaclass == "InformationFlow"))
+            {
+                var conveyed = string.Join(", ", flow.Targets("conveyed").Select(type => Name(resources, plan, type)));
+                edges[Part(plan.Root.Id, "flow", flow.Id)] = $"    {End(flow.Targets("informationSource").First())} -->|\"{flow.Name}: {conveyed}\"| {End(flow.Targets("informationTarget").First())}\n";
+            }
+        }
+        foreach (var (part, shape) in outside) text.Append($"    {Node($"outside.{part}")}{shape}\n");
+        foreach (var edge in edges.Values) text.Append(edge);
+        return text.ToString();
+    }
+
+    /// <summary>The types, the interfaces and the components of one resource, with their members.</summary>
+    /// <param name="resources">Every resource of the set, where the names of imported types are found.</param>
+    public static string Classes(IReadOnlyList<UmlResource> resources, UmlResource resource)
+    {
+        var text = new StringBuilder("classDiagram\n");
+        var links = new List<string>();
+        var elements = resource.Elements();
+        string Signature(UmlElement operation)
+        {
+            var parameters = operation.Owned("ownedParameter").ToArray();
+            var returned = parameters.FirstOrDefault(parameter => parameter["direction"] == "return");
+            return $"+{operation.Name}({string.Join(", ", parameters.Where(parameter => parameter != returned).Select(parameter => $"{Typed(parameter)} {parameter.Name}"))}){(returned == null ? "" : $" {Typed(returned)}")}";
+        }
+        string Typed(UmlElement element)
+        {
+            var (lower, upper) = Uml.BoundsOf(element);
+            var name = element.Targets("type").Select(type => Name(resources, resource, type)).FirstOrDefault() ?? "?";
+            return (lower, upper) switch { (1, 1) => name, (0, 1) => $"{name}?", _ => $"{name}[{lower}..{upper?.ToString(System.Globalization.CultureInfo.InvariantCulture) ?? "*"}]" };
+        }
+        foreach (var element in resource.Root.Owned("packagedElement"))
+        {
+            var kind = element.Metaclass switch { "DataType" => "dataType", "Enumeration" => "enumeration", "Interface" => "interface", "Component" => "component", _ => null };
+            if (kind == null) continue;
+            text.Append($"    class {element.Name} {{\n        <<{kind}>>\n");
+            foreach (var literal in element.Owned("ownedLiteral")) text.Append($"        {literal.Name}\n");
+            foreach (var attribute in element.Owned("ownedAttribute").Where(attribute => attribute.Metaclass == "Property")) text.Append($"        +{Typed(attribute)} {attribute.Name}\n");
+            foreach (var operation in element.Owned("ownedOperation")) text.Append($"        {Signature(operation)}\n");
+            text.Append("    }\n");
+            foreach (var general in element.Owned("generalization").SelectMany(generalization => generalization.Targets("general")))
+                links.Add($"    {Name(resources, resource, general)} <|-- {element.Name}\n");
+            foreach (var port in element.Owned("ownedAttribute").Where(attribute => attribute.Metaclass == "Port"))
+            {
+                // A port provides its type and requires what that type uses, or the reverse when it is conjugated.
+                var type = elements[port.Targets("type").First().Id];
+                var used = resource.Root.Owned("packagedElement").Where(usage => usage.Metaclass == "Usage" && usage.Targets("client").Any(client => client.Id == type.Id))
+                    .SelectMany(usage => usage.Targets("supplier")).Select(supplier => elements[supplier.Id]);
+                var conjugated = port["isConjugated"] == "true";
+                links.Add($"    {type.Name} {(conjugated ? "<.." : "<|..")} {element.Name} : {port.Name}\n");
+                foreach (var other in used) links.Add($"    {other.Name} {(conjugated ? "<|.." : "<..")} {element.Name} : {port.Name}\n");
+            }
+        }
+        foreach (var link in links) text.Append(link);
+        return text.ToString();
+    }
+
+    // The name of what a reference points to: a primitive of UML, or an element of the set.
+    private static string Name(IReadOnlyList<UmlResource> resources, UmlResource from, UmlReference reference) =>
+        reference.Resource == Uml.PrimitiveTypes ? reference.Id
+        : resources.FirstOrDefault(resource => resource.Name == (reference.Resource ?? from.Name))?.Elements().GetValueOrDefault(reference.Id)?.Name ?? reference.Id;
+
+    // The part of a derived ID after the unit and the role, such as part-orders in orders.component.part-orders.
+    private static string Part(string unit, string role, string id) => id[$"{unit}.{role}.".Length..];
+
+    private static string Node(string id) => string.Concat(id.Select(letter => char.IsAsciiLetterOrDigit(letter) ? letter : '_'));
+}
+
+/// <summary>What a derivation did, for a person and for a program: the units, the trace of every requirement, every correspondence and every diagnostic.</summary>
+public static class TraceReport
+{
+    /// <summary>The report as JSON, with LF line ends. The same designs give the same bytes.</summary>
+    public static string Json(DesignSet set)
+    {
+        using var stream = new MemoryStream();
+        using (var json = new Utf8JsonWriter(stream, new() { Indented = true, NewLine = "\n", Encoder = JavaScriptEncoder.UnsafeRelaxedJsonEscaping }))
+        {
+            json.WriteStartObject();
+            json.WriteNumber("schema", 1);
+            json.WriteString("rules", Rules.Version);
+            json.WriteString("sysmlReader", SysmlReader.Version);
+            json.WriteString("xmiWriter", Xmi.Version);
+            json.WriteBoolean("blocked", set.IsBlocked);
+            json.WriteStartArray("units");
+            foreach (var unit in set.Allocation.BuildOrder)
+            {
+                var plan = set.Allocation.Plans.FirstOrDefault(plan => plan.Plan.Id == unit);
+                var package = set.Allocation.Packages.FirstOrDefault(package => package.Package.Id == unit);
+                json.WriteStartObject();
+                json.WriteString("id", unit);
+                json.WriteString("kind", plan == null ? "package" : "plan");
+                json.WriteString("name", plan?.Plan.Name ?? package!.Package.Name);
+                json.WriteString("resource", DesignSet.FileOf(plan?.Plan.Name ?? package!.Package.Name));
+                Strings(json, "imports", (plan?.Imports ?? package!.Imports).Select(import => import.Package.Id));
+                if (plan != null)
+                {
+                    Strings(json, "usages", plan.Usages.Select(usage => usage.Identity));
+                    Strings(json, "targets", plan.Plan.Targets);
+                }
+                json.WriteEndObject();
+            }
+            json.WriteEndArray();
+            json.WriteStartArray("requirements");
+            foreach (var requirement in set.Requirements)
+            {
+                json.WriteStartObject();
+                json.WriteString("id", requirement.Id);
+                Optional(json, "shortName", requirement.ShortName);
+                Optional(json, "name", requirement.Name);
+                Optional(json, "text", requirement.Text);
+                Optional(json, "subject", requirement.Subject);
+                json.WriteString("location", requirement.Location);
+                json.WriteStartArray("realizations");
+                foreach (var realization in requirement.Realizations)
+                {
+                    json.WriteStartObject();
+                    json.WriteString("action", realization.Action);
+                    json.WriteString("usage", realization.Usage);
+                    json.WriteString("plan", realization.Plan);
+                    json.WriteString("target", realization.Target);
+                    Optional(json, "operation", realization.Operation);
+                    json.WriteEndObject();
+                }
+                json.WriteEndArray();
+                Strings(json, "unrealized", requirement.Unrealized);
+                json.WriteStartArray("verifications");
+                foreach (var verification in requirement.Verifications)
+                {
+                    json.WriteStartObject();
+                    json.WriteString("id", verification.Id);
+                    Optional(json, "name", verification.Name);
+                    Optional(json, "text", verification.Text);
+                    json.WriteString("verdict", "pending");
+                    json.WriteString("location", verification.Location);
+                    json.WriteEndObject();
+                }
+                json.WriteEndArray();
+                json.WriteEndObject();
+            }
+            json.WriteEndArray();
+            json.WriteStartArray("correspondences");
+            foreach (var correspondence in set.Correspondences)
+            {
+                json.WriteStartObject();
+                json.WriteString("source", correspondence.Source);
+                if (correspondence.Path.Count > 0) Strings(json, "path", correspondence.Path);
+                json.WriteString("role", correspondence.Role);
+                json.WriteString("outcome", Shown(correspondence.Outcome));
+                json.WriteString("rule", correspondence.Rule);
+                Optional(json, "unit", correspondence.Unit);
+                Optional(json, "target", correspondence.Target);
+                Optional(json, "binding", correspondence.Binding);
+                Optional(json, "location", correspondence.Location);
+                Optional(json, "note", correspondence.Note);
+                json.WriteEndObject();
+            }
+            json.WriteEndArray();
+            json.WriteStartArray("diagnostics");
+            foreach (var diagnostic in set.Diagnostics)
+            {
+                json.WriteStartObject();
+                json.WriteString("code", diagnostic.Code);
+                json.WriteString("severity", diagnostic.Severity.ToString().ToLowerInvariant());
+                json.WriteString("message", diagnostic.Message);
+                Optional(json, "location", diagnostic.Location);
+                Optional(json, "rule", diagnostic.Rule);
+                if (diagnostic.Plans.Count > 0) Strings(json, "plans", diagnostic.Plans);
+                Optional(json, "resolution", diagnostic.Resolution);
+                json.WriteEndObject();
+            }
+            json.WriteEndArray();
+            json.WriteEndObject();
+        }
+        return Encoding.UTF8.GetString(stream.ToArray()) + "\n";
+    }
+
+    /// <summary>The report as Markdown, for a review.</summary>
+    public static string Markdown(DesignSet set)
+    {
+        var text = new StringBuilder("# Design trace\n\n");
+        text.Append($"Rules {Rules.Version}, SysML reader {SysmlReader.Version}, XMI writer {Xmi.Version}.{(set.IsBlocked ? " **Blocked: an error below stops every write.**" : "")}\n\n");
+        text.Append("## Units, in build order\n\n| Unit | Kind | Resource | Imports | Usages | Targets |\n| --- | --- | --- | --- | --- | --- |\n");
+        foreach (var unit in set.Allocation.BuildOrder)
+        {
+            var plan = set.Allocation.Plans.FirstOrDefault(plan => plan.Plan.Id == unit);
+            var package = set.Allocation.Packages.FirstOrDefault(package => package.Package.Id == unit);
+            text.Append($"| {unit} | {(plan == null ? "package" : "plan")} | {DesignSet.FileOf(plan?.Plan.Name ?? package!.Package.Name)} | {string.Join(", ", (plan?.Imports ?? package!.Imports).Select(import => import.Package.Id))} | " +
+                $"{string.Join(", ", plan?.Usages.Select(usage => usage.Identity) ?? [])} | {string.Join(", ", plan?.Plan.Targets ?? [])} |\n");
+        }
+        var outside = set.Allocation.Dispositions.Where(pair => pair.Value != Disposition.Software).ToArray();
+        if (outside.Length > 0)
+        {
+            text.Append("\n## Outside the designs\n\n");
+            foreach (var (part, disposition) in outside) text.Append($"- `{part.Identity}` ({part.QualifiedName}) is {disposition.ToString().ToLowerInvariant()}.\n");
+            foreach (var exclusion in set.Allocation.Exclusions) text.Append($"- `{exclusion.Element}` is not realized: {exclusion.Reason}.\n");
+        }
+        text.Append("\n## Requirements\n\n");
+        foreach (var requirement in set.Requirements)
+        {
+            text.Append($"### {requirement.Id}{(requirement.Name == null ? "" : $" · {requirement.Name}")}\n\n");
+            if (requirement.Text != null) text.Append($"> {requirement.Text.ReplaceLineEndings(" ")}\n\n");
+            foreach (var realization in requirement.Realizations)
+                text.Append($"- Satisfied by `{realization.Action}`, allocated to `{realization.Usage}` of plan {realization.Plan}, realized by `{realization.Target}`{(realization.Operation == null ? "" : $", bound to `{realization.Operation}`")}.\n");
+            foreach (var unrealized in requirement.Unrealized) text.Append($"- Satisfied without an operation: {unrealized}.\n");
+            if (requirement.Realizations.Count == 0 && requirement.Unrealized.Count == 0) text.Append("- Nothing satisfies it in the system.\n");
+            foreach (var verification in requirement.Verifications) text.Append($"- Verified by `{verification.Id}`: **pending**. Only a run against a build gives a verdict.\n");
+            text.Append('\n');
+        }
+        text.Append("## Correspondences\n\n| Source | Path | Role | Outcome | Target | Rule |\n| --- | --- | --- | --- | --- | --- |\n");
+        foreach (var correspondence in set.Correspondences)
+            text.Append($"| `{correspondence.Source}` | {string.Join(" / ", correspondence.Path)} | {correspondence.Role} | {Shown(correspondence.Outcome)} | " +
+                $"{(correspondence.Target == null ? correspondence.Note : $"`{correspondence.Target}`{(correspondence.Binding == null ? "" : $" = `{correspondence.Binding}`")}")} | {correspondence.Rule} |\n");
+        if (set.Diagnostics.Count > 0)
+        {
+            text.Append("\n## Diagnostics\n\n");
+            foreach (var diagnostic in set.Diagnostics) text.Append($"- {diagnostic}\n");
+        }
+        return text.ToString();
+    }
+
+    private static string Shown(Outcome outcome) => outcome switch { Outcome.SourceOnly => "source only", _ => outcome.ToString().ToLowerInvariant() };
+
+    private static void Optional(Utf8JsonWriter json, string name, string? value)
+    {
+        if (value != null) json.WriteString(name, value);
+    }
+
+    private static void Strings(Utf8JsonWriter json, string name, IEnumerable<string> values)
+    {
+        json.WriteStartArray(name);
+        foreach (var value in values) json.WriteStringValue(value);
+        json.WriteEndArray();
+    }
+}
+
+/// <summary>
+/// What is compared from one derivation to the next: the facts of the UML resources, the source and the binding of
+/// each element, and what realizes and verifies each requirement. A baseline holds these and nothing else.
+/// </summary>
+public static class DesignFacts
+{
+    /// <summary>The resource that stands for the system in the keys, for what stays there: the requirements.</summary>
+    public const string System = "(system)";
+
+    /// <summary>The fields that a correspondence adds to its target: the identity of the source after its path, and the RaC operation that it binds.</summary>
+    public const string Source = "@source", Binding = "@binding";
+
+    public static SortedDictionary<string, SortedDictionary<string, string>> Of(DesignSet set)
+    {
+        var facts = UmlFacts.Of(set.Resources);
+        foreach (var correspondence in set.Correspondences.Where(correspondence => correspondence.Target != null && facts.ContainsKey(correspondence.Target)))
+        {
+            var fields = facts[correspondence.Target!];
+            var source = string.Join('/', correspondence.Path.Append(correspondence.Source));
+            fields[Source] = fields.TryGetValue(Source, out var other) ? $"{other} {source}" : source;
+            if (correspondence.Binding != null) fields[Binding] = correspondence.Binding;
+        }
+        facts[$"{System}#system"] = new(StringComparer.Ordinal) { [UmlFacts.Metaclass] = "System" };
+        foreach (var requirement in set.Requirements)
+        {
+            var fields = new SortedDictionary<string, string>(StringComparer.Ordinal)
+            {
+                [UmlFacts.Metaclass] = "Requirement", [UmlFacts.Owner] = "system", [UmlFacts.Role] = "requirement",
+                ["realizedBy"] = string.Join(' ', requirement.Realizations.Select(realization => realization.Target)),
+                ["verifiedBy"] = string.Join(' ', requirement.Verifications.Select(verification => verification.Id))
+            };
+            if (requirement.Name != null) fields["name"] = requirement.Name;
+            if (requirement.ShortName != null) fields["shortName"] = requirement.ShortName;
+            if (requirement.Text != null) fields["text"] = requirement.Text;
+            if (requirement.SatisfiedBy.Count > 0) fields["satisfiedBy"] = string.Join(' ', requirement.SatisfiedBy.Select(satisfier => satisfier.Id).Distinct().Order(StringComparer.Ordinal));
+            foreach (var (attribute, value) in requirement.Classification) fields[attribute] = value;
+            facts[$"{System}#{requirement.Id}"] = fields;
+        }
+        // The verification cases stay in the system too, with what they verify.
+        foreach (var verification in set.Requirements.SelectMany(requirement => requirement.Verifications.Select(verification => (Requirement: requirement.Id, Verification: verification)))
+                     .GroupBy(pair => pair.Verification.Id, StringComparer.Ordinal))
+        {
+            var first = verification.First().Verification;
+            var fields = new SortedDictionary<string, string>(StringComparer.Ordinal)
+            {
+                [UmlFacts.Metaclass] = "Verification", [UmlFacts.Owner] = "system", [UmlFacts.Role] = "verification",
+                ["verifies"] = string.Join(' ', verification.Select(pair => pair.Requirement).Distinct().Order(StringComparer.Ordinal))
+            };
+            if (first.Name != null) fields["name"] = first.Name;
+            if (first.ShortName != null) fields["shortName"] = first.ShortName;
+            if (first.Text != null) fields["text"] = first.Text;
+            facts[$"{System}#{verification.Key}"] = fields;
+        }
+        return facts;
+    }
+}

@@ -1,0 +1,9 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- Reads SysML v2 text: the subset that RaC maps, with the place of every name, so that an error is located and an
+       edit changes only what it must. It references nothing else of RaC, and no parser library: SUPPORT.md says what
+       it reads, and scripts/Test-ModelInterchange.ps1 compares what it resolves with an independent tool. -->
+  <ItemGroup>
+    <EmbeddedResource Include="Library/*.sysml" LogicalName="library/%(Filename)%(Extension)" />
+    <InternalsVisibleTo Include="RaC.Modeling.Tests" />
+  </ItemGroup>
+</Project>

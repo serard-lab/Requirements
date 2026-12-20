@@ -118,6 +118,122 @@ Each refuses a product that it cannot write, such as a Rust trait with a generic
 
 TypeScript has no value equality. Vitest's `toEqual` compares the enumerable properties of two objects, and `#private` fields are not among them, so two different objects whose state is private compare equal. Give such a type an `equals` method and compare with it, as [Result](examples/Result/Result.TypeScript/packages/result/src/validated-result.ts) does.
 
+## Design a system before its programs
+
+`rac design` starts from a system that exists only in SysML v2 text. It splits the system into software plans, derives one UML design per plan, and generates a product from an accepted design. It needs no specification and no code: [PLAN.RAC.MODELING.md](PLAN.RAC.MODELING.md) describes the whole path, and this section says what exists today.
+
+A system workspace holds a manifest next to the system, as [the Saga fixture](tests/RaC.Modeling.Tests/Fixtures/Saga/models/plans.yaml) does:
+
+```yaml
+schema: 1
+system: system/Saga.sysml
+libraries:
+  - path: lib/Rac.sysml
+    sha256: 8f7f19db8138947db6985d9b0406ca9aecded854681239f3e0a51c4690a76768
+external: [part-inventory]            # another team's: a boundary in the designs, and no project
+packages:
+  - id: contracts
+    name: Contracts
+    items: [item-request-payment, item-payment-rejected]
+plans:
+  - id: orders
+    name: Orders
+    usage: part-orders
+    imports: [contracts]
+    targets: [csharp, rust]
+    realization: component            # the component is its own class
+```
+
+Every ID is a persistent ID that the system gives with `@Id { id = "part-orders"; }`, the metadata of the [Rac library](src/RaC.Interchange.Sysml/Library/Rac.sysml). A name can change, an ID cannot. The allocations themselves stay in SysML: the manifest only groups their targets. [rac-plans.schema.json](meta/rac-plans.schema.json) describes the file.
+
+```powershell
+rac design check models/plans.yaml                       # reads, allocates and derives in memory; says what blocks
+rac design derive models/plans.yaml --diff               # what the designs change since the accepted baseline, and a token
+rac design apply models/plans.yaml --proposal <token>    # writes .rac/models and models/baseline.json
+rac design generate models/plans.yaml --plan Orders --target csharp --diff
+rac design apply models/plans.yaml --proposal <token>    # writes Contracts.CSharp and Orders.CSharp
+rac design inspect models/plans.yaml --from csharp --plan Orders --diff
+rac design apply models/plans.yaml --proposal <token>    # changes the system text or the refinement of Orders, derives and accepts
+```
+
+Every command but `apply` only reads files. A preview ends with a token that names the operation, the selection and a digest of the inputs and of what is proposed. `apply` computes the proposal again and writes nothing when it is no longer the one that was reviewed. The exit code is 0 for a clean result, 1 for pending changes, 2 for invalid inputs and 3 for conflicts. `--json` gives the same answer to a program.
+
+| Step | What it does |
+| --- | --- |
+| Read | [RaC.Interchange.Sysml](src/RaC.Interchange.Sysml/SUPPORT.md) reads a subset of SysML v2 text and locates every error. What is outside the subset stays in the source and is reported. |
+| Allocate | Each part usage is software of one plan, external or deferred. Each flow needs exactly one provider, each allocated action a binding (`Rac::Call` or `Rac::Message`), and each item that two plans exchange one owner, which both import. A missing or a competing owner blocks everything, and an output that nothing consumes is a warning. |
+| Derive | One [UML resource](src/RaC.Interchange.Uml/SUPPORT.md) per plan and per shared package, under `.rac/models`, with `trace.json`, `trace.md` and Mermaid views. Git ignores that folder: RaC makes it again from what is committed. |
+| Accept | `models/baseline.json` holds the facts that were accepted, the digests of the inputs and the IDs that were removed. Commit it. Without it, every element is a first binding to review. |
+| Generate | The plan and each shared package that it imports become C# workspaces: the types of the design without their bodies, and one failing test per verification case of the requirements that the plan realizes. A file of yours is never changed. |
+| Inspect | The C# of the plan and of its packages is read as text, without a build, and compared with its design and with what it last agreed with. A difference that a tested rule can take back is a proposal for the owner of the fact. Every other difference is a finding that names the decision. |
+
+A rename with the ID intact is one changed `name`, with the plans that use the element in the impact. Requirements stay in SysML: the trace names what realizes and what verifies each one. The operation that the system binds, such as `SAGA:OP-HANDLE`, is the one that the generated method throws with until someone writes it.
+
+`rac design generate` writes C# only. The plan binds version 0.1.0 of each package that it imports, and its `nuget.config` reads that package from `.rac/registry` of its workspace. Nothing fills that folder yet: `rac publish` does not pack C#. Pack the package there yourself, as [the script](scripts/Test-DesignGeneration.ps1) does:
+
+```powershell
+dotnet pack Contracts.CSharp/Contracts.CSharp -c Release -o Orders.CSharp/.rac/registry
+dotnet test Orders.CSharp/Orders.slnx          # SAGA:AC-RETRY-001 fails until someone writes it
+```
+
+### Take a change of the code back
+
+Once the code exists, people change it. `rac design inspect --from csharp --plan Orders` reads the sources of Orders and of the packages that it imports, and tells what they ask of the design. Only public declarations are read: a private cache or the body of a method is not part of a design. Each difference is one finding, with the file and the line of the declaration:
+
+| Finding | When | What `apply` does |
+| --- | --- | --- |
+| `proposal` | Only the code changed, and a rule takes the change to the owner of the fact. | Writes it there. |
+| `out-of-sync` | The system changed, and the code still has what it agreed with before. | Nothing. The finding shows the change to make in the code: RaC has no patcher for a file of yours. |
+| `conflict` | The system and the code both changed the same field, each its own way. | Nothing, for any finding, until one side gives way. Exit code 3. |
+| `ambiguous` | The difference has two readings, such as a field that is gone and another that is new. RaC never matches by name. | Nothing. The finding names the decision. |
+| `unmapped` | No rule takes the difference back: a new type, a changed signature of an operation that the system allocates, a public field. | Nothing. The finding says where to make the change. |
+
+Two rules write, and each is tested on the Saga fixture:
+
+- **A public method added to the component class** becomes an operation in `models/design/Orders.design.uml`, the refinement file of the plan. It stays local to Orders. Nothing of it becomes an obligation of the system: only an explicit binding in SysML does that.
+- **A changed type of a field of a value** goes through the UML property to the SysML attribute that owns it. The type name is the only text that changes in the system file: the line ends, a byte order mark and the comments of its author keep their bytes. The finding lists every plan that uses the field with its languages, whichever plan was selected, and the verification cases to run again.
+
+`rac design apply` with the token of the inspection writes the inputs, derives the designs again and accepts them as the baseline, in that order and under a journal. When a write fails, every file gets its bytes back and the baseline does not move. When the process dies, the next `apply` restores the files before it reads them. A proposal is refused when the designs have changes that nobody accepted yet, so that the review of one change never carries another.
+
+Each C# workspace holds `.rac-design.json` next to `.rac-scaffold.json`: the name and the type that each declaration last agreed with. It is what tells code that changed from code that did not follow a change of the system. `rac design generate` writes it for the types that it creates, and an applied inspection updates it. Commit it with the code. A workspace without one is compared with the baseline alone.
+
+`rac design inspect --from uml --plan Payments --in <dir>` reads UML files that another tool may have changed, such as those that `rac design derive --out <dir>` wrote. A changed `name` or `type` of an element that one SysML element owns goes back to the system text, and an operation added to a component goes to the refinement file. An export that nobody changed gives no finding.
+
+Three scripts check this path with tools that RaC did not write. `scripts/Test-ModelInterchange.ps1` reads the system with RaC and with SysML2Tools, and compares what each resolved. `scripts/Test-DesignGeneration.ps1` generates Orders from a copy of the fixture that holds no code, builds it against the package of Contracts with the installed .NET SDK, checks that the pending test fails with its ID and its reason, and that a second generation changes no file. `scripts/Test-DesignInspection.ps1` then changes that C#, builds it, inspects it, applies the proposals and checks that the system text differs by one type name and that inspect, derive and generate are clean afterwards. The tests of [RaC.Modeling.Tests](tests/RaC.Modeling.Tests) read the UML files with uml4net, and read the compiled C# back as the model that it was written from.
+
+Not there yet: inspecting the other languages, a patcher that updates code after a change of the system, reverse rules beyond the two above (a new type or field, a rename in code, multiplicities), behavior, and the editor. A UML file has no record of what it agreed with: one that was exported before a later change of the system reads as asking to undo that change, which the review of the proposal must catch. A ReqIF file has one: see the next section.
+
+## Exchange requirements with ReqIF
+
+A requirements management tool such as DOORS, Polarion or ReqIF Studio reads and writes [ReqIF](https://www.omg.org/spec/ReqIF/). RaC writes the requirements of a C# specification or of a SysML system as a ReqIF file with [ReqIFSharp](https://www.nuget.org/packages/ReqIFSharp), and takes back what the tool changed as reviewed proposals, as it does for code:
+
+```powershell
+rac reqif export --spec SAGA --out saga.reqif                    # the C# specification of Saga.Rac, from its last build
+rac reqif inspect --spec SAGA --in saga.reqif --diff             # what the tool changed: findings, edits and a token
+rac reqif apply --spec SAGA --in saga.reqif --proposal <token>   # writes the characters of each value, nothing else
+
+rac design export models/plans.yaml --reqif saga.reqif           # the requirements of the system, once accepted
+rac design inspect models/plans.yaml --from reqif --in saga.reqif --diff
+rac design apply models/plans.yaml --proposal <token> --in saga.reqif
+```
+
+Both paths write the same file for the same requirement. Its ID, such as `SAGA:REQ-006`, is its `ReqIF.ForeignID`: RaC finds an object by it, and a type or an attribute by its `LONG-NAME`, never by an identifier, which a tool may regenerate when it saves. The classification uses the names of RaC.Sdk on both paths: a C# requirement states it with `Classification => new(Level.Software, Priority.Could)`, a SysML one with `@Requirement { kind = Kind::Functional; level = Level::Software; priority = Priority::Could; }`, the metadata that the [Rac library](src/RaC.Interchange.Sysml/Library/Rac.sysml) defines. What verifies a requirement and what satisfies it go with it, as objects of the file with their relations.
+
+The export also writes `.rac-reqif.json`: beside the specification project for C#, in `models/` for a system. It is what the file and RaC last agreed on, and the first of the three sides that an inspection compares, with RaC as it is and with the file. Commit it. A change that only the tool made is a proposal, one that only RaC made since the export is `out-of-sync` (export again), and one that both made is a `conflict`, which blocks every write.
+
+| What the tool changed | C# specification | SysML system |
+| --- | --- | --- |
+| The text of a requirement | The string literal of `Statement` | The `doc` of the requirement |
+| Its name | The string literal of `Title`, when the class overrides it | The name of the requirement, wherever the system uses it |
+| Its kind, level, priority or status | The enumeration member that the class writes | Its `@Requirement` metadata, added when it has none |
+| The text of what verifies it | The `How` of the criterion | The `doc` of the verification case |
+| A relation, such as `satisfies` or `verifies` | Added to or removed from the base list, as the diagram does | A finding: an allocation is a decision of the system |
+| A new or a removed object | A finding, with the class to paste for a new requirement | A finding, with the SysML to paste |
+
+Everything else is a finding that says where to make the change, such as a title that the class does not override: its name after the ID is its title. RaC never deletes what a tool removed. `apply` writes under a journal, so that a failure gives every file its bytes back, and keeps the line ends and the byte order mark of each file. What ReqIF keeps and loses is in [RaC.Interchange.ReqIF](src/RaC.Interchange.ReqIF/SUPPORT.md): formatted text becomes plain text, and the attributes, relation groups and attachments of a tool are not read.
+
+`scripts/Test-ReqifExchange.ps1` exports Saga from both paths, checks that they agree on `SAGA:REQ-006`, saves each file as a tool would (a new text, a new priority and a new identifier for every element), then inspects, applies and checks that only those lines changed and that a second inspection is clean. No other ReqIF tool has read these files yet.
+
 ## Package registries
 
 A product takes another product of this repository as a package, as it would outside the repository. [Registries](Registries) holds one local registry per language. Each is a folder that the language's package manager reads by itself, so there is no server to run. Git ignores the packages.

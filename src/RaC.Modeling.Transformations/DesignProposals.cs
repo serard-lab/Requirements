@@ -1,0 +1,479 @@
+using RaC.Interchange.Sysml;
+using RaC.Interchange.Uml;
+using RaC.Scaffold.Model;
+using Facts = System.Collections.Generic.SortedDictionary<string, System.Collections.Generic.SortedDictionary<string, string>>;
+
+namespace RaC.Modeling.Transformations;
+
+/// <summary>What an inspection found about one declaration.</summary>
+public enum FindingKind
+{
+    /// <summary>A change that only the observed side made, and that a rule can take to its owner. Applying the proposal writes it there.</summary>
+    Proposal,
+    /// <summary>The owner changed, and the observed side still has what was accepted before. The required change is shown, and nothing is written.</summary>
+    OutOfSync,
+    /// <summary>Both sides changed the same field, each its own way. Nothing can be applied until one of them gives way.</summary>
+    Conflict,
+    /// <summary>The difference has two readings, such as a rename or a replacement. RaC never matches by name: someone must decide.</summary>
+    Ambiguous,
+    /// <summary>The observed side differs from the design in a way that no rule takes back. It stays where it is, and it is reported.</summary>
+    Unmapped
+}
+
+/// <param name="Unit">The ID of the plan or of the shared package.</param>
+/// <param name="Subject">What the finding is about, as its side names it, such as RequestPayment.Attempt.</param>
+public sealed record InspectionFinding(FindingKind Kind, string Unit, string Subject, string Message)
+{
+    /// <summary>The UML element, as resource#id, when there is one.</summary>
+    public string? Element { get; init; }
+
+    /// <summary>Who owns the fact, and so who must accept the change: a file of the system, or the refinement file of a plan.</summary>
+    public string? Owner { get; init; }
+
+    /// <summary>The reverse rule, with its version, for a proposal.</summary>
+    public string? Rule { get; init; }
+
+    public string? Resolution { get; init; }
+
+    /// <summary>Where the observed declaration is written.</summary>
+    public string? Location { get; init; }
+
+    /// <summary>Who else the change concerns: the plans that use the element, their targets and the checks of what they realize.</summary>
+    public IReadOnlyList<string> Impact { get; init; } = [];
+
+    /// <summary>The kind as the commands show it: proposal, out-of-sync, conflict, ambiguous or unmapped.</summary>
+    public string KindName => Kind == FindingKind.OutOfSync ? "out-of-sync" : Kind.ToString().ToLowerInvariant();
+
+    public override string ToString() =>
+        $"{(Location == null ? "" : $"{Location}: ")}{KindName}: {Subject}: {Message}{(Owner == null ? "" : $" Owner: {Owner}.")}{(Resolution == null ? "" : $" {Resolution}")}";
+}
+
+/// <summary>A change of a UML design that an observed side asks for. It names the element by ID, never by name.</summary>
+/// <param name="Unit">The unit whose observed side asks.</param>
+/// <param name="Element">The UML element, as resource#id.</param>
+/// <param name="Subject">The declaration on the observed side.</param>
+public abstract record UmlProposal(string Unit, string Element, string Subject, string? Location);
+
+/// <param name="Type">What the element would be typed by, as the facts write a pointer.</param>
+public sealed record RetypeProposal(string Unit, string Element, string Subject, string? Location, string Type) : UmlProposal(Unit, Element, Subject, Location);
+
+public sealed record RenameProposal(string Unit, string Element, string Subject, string? Location, string Name) : UmlProposal(Unit, Element, Subject, Location);
+
+/// <summary>An operation of a component that the system does not ask for. The element is the component.</summary>
+public sealed record OperationProposal(string Unit, string Element, string Subject, string? Location, RefinedOperation Operation) : UmlProposal(Unit, Element, Subject, Location);
+
+/// <summary>The public declarations of a product as its sources have them, read without running or building them.</summary>
+/// <param name="Locations">Where each declaration is written, by Type or Type.Member.</param>
+/// <param name="Unreadable">The public declarations that the reader cannot express, each with its place and the reason.</param>
+public sealed record ObservedProduct(ProductModel Model, IReadOnlyDictionary<string, string> Locations, IReadOnlyList<(string Location, string Subject, string Reason)> Unreadable);
+
+/// <summary>The first boundary, from code to UML: what the sources of a product ask of its design.</summary>
+public static class ProductComparison
+{
+    /// <summary>
+    /// Compares the product that the design gives with the one that the sources have, declaration by declaration. A private
+    /// member is not a declaration of the product: the reader never gave it.
+    /// </summary>
+    /// <param name="projections">The projection of each unit in scope, by the name of its product: the types of one may be mentioned by another.</param>
+    /// <param name="baseline">The facts that were accepted last, to tell a change of the code from a change of the system that the code has not followed.</param>
+    public static (IReadOnlyList<UmlProposal> Proposals, IReadOnlyList<InspectionFinding> Findings) Compare(string unit, ProductProjection expected, ObservedProduct observed,
+        IReadOnlyDictionary<string, ProductProjection> projections, DesignSet designs, Facts baseline)
+    {
+        var proposals = new List<UmlProposal>();
+        var findings = new List<InspectionFinding>();
+        var model = expected.Model!.Product!;
+        var refined = designs.Correspondences.Where(Refinements.IsRefinement).Select(correspondence => correspondence.Target!).ToHashSet(StringComparer.Ordinal);
+        string? Place(string subject) => observed.Locations.GetValueOrDefault(subject);
+        string? Element(string kind, string type, string? member) => expected.Symbols.FirstOrDefault(symbol => symbol.Kind == kind && symbol.Type == type && symbol.Member == member)?.Element;
+        void Find(FindingKind kind, string subject, string message, string? element = null, string? resolution = null) =>
+            findings.Add(new(kind, unit, subject, message) { Element = element, Resolution = resolution, Location = Place(subject) ?? Place(subject.Split('.')[0]) });
+
+        // The name that a member had when the design was last accepted, when the owner renamed it since.
+        string? Before(string? element) => element != null && baseline.TryGetValue(element, out var fields) && fields.TryGetValue("name", out var name) ? Pascal(name) : null;
+
+        // Members that one side has and the other lacks. One that the owner renamed is not a change of the code.
+        void Members(ProductType type, string kind, IReadOnlyList<string> wanted, IReadOnlyList<string> found, string what)
+        {
+            var missing = wanted.Except(found).ToList();
+            var extra = found.Except(wanted).ToList();
+            foreach (var name in missing.ToArray())
+            {
+                var element = Element(kind, type.Name, name);
+                if (Before(element) is { } old && old != name && extra.Remove(old))
+                {
+                    missing.Remove(name);
+                    Find(FindingKind.OutOfSync, $"{type.Name}.{old}", $"The system renamed this {what} to {name}, and the code still has {old}.", element, $"Rename {type.Name}.{old} to {name} in the code.");
+                }
+            }
+            if (missing.Count > 0 && extra.Count > 0)
+            {
+                Find(FindingKind.Ambiguous, $"{type.Name}.{extra[0]}", $"{string.Join(", ", missing)} of the design {(missing.Count == 1 ? "is" : "are")} gone, and {string.Join(", ", extra)} {(extra.Count == 1 ? "is" : "are")} new: " +
+                    $"a rename, or another {what}? RaC never matches by name.", Element(kind, type.Name, missing[0]),
+                    $"For a rename, change the name in the owner of {type.Name}, whose ID stays, and accept it: the code then agrees. Otherwise restore {string.Join(", ", missing)}.");
+                return;
+            }
+            foreach (var name in missing)
+                Find(FindingKind.Unmapped, $"{type.Name}.{name}", $"The design has this {what}, and the code does not.", Element(kind, type.Name, name), "Restore it, or remove it where the design gets it from.");
+            foreach (var name in extra)
+                Find(FindingKind.Unmapped, $"{type.Name}.{name}", $"The code has this {what}, and the design does not. No rule proposes a new {what} yet.", null, "Add it where the design gets its own from, or keep it out of the public declarations.");
+        }
+
+        // A type of a member, as the facts of UML write a pointer to it. Null when UML has no plain type for it.
+        string? Pointer(TypeRef type) => type switch
+        {
+            BasicRef { Type: BasicType.Bool } => Uml.Primitive("Boolean").ToString(),
+            BasicRef { Type: BasicType.Int32 } => Uml.Primitive("Integer").ToString(),
+            BasicRef { Type: BasicType.Float64 } => Uml.Primitive("Real").ToString(),
+            BasicRef { Type: BasicType.Text } => Uml.Primitive("String").ToString(),
+            DeclaredRef { Arguments.Count: 0 } declared when projections.TryGetValue(declared.Component, out var owner) =>
+                owner.Symbols.FirstOrDefault(symbol => symbol.Kind == "type" && symbol.Type == declared.Name)?.Element,
+            _ => null
+        };
+        UmlReference? Reference(TypeRef type) => Pointer(type) is { } pointer ? new(pointer[..pointer.LastIndexOf('#')], pointer[(pointer.LastIndexOf('#') + 1)..]) : null;
+
+        void Retype(string subject, string? element, TypeRef wanted, TypeRef found)
+        {
+            if (Text(wanted) == Text(found)) return;
+            if (element != null && Pointer(wanted) != null && Pointer(found) is { } pointer) proposals.Add(new RetypeProposal(unit, element, subject, Place(subject), pointer));
+            else Find(FindingKind.Unmapped, subject, $"The design types it by {wanted}, and the code by {found}. No rule takes an optional value, a list or a type outside the designs back to UML.", element,
+                "Change the multiplicity or the type where the design gets it from.");
+        }
+
+        foreach (var type in model.Types)
+        {
+            var element = Element("type", type.Name, null);
+            if (observed.Model.Types.FirstOrDefault(candidate => candidate.Name == type.Name) is not { } found)
+            {
+                if (Before(element) is { } old && old != type.Name && observed.Model.Types.Any(candidate => candidate.Name == old))
+                    Find(FindingKind.OutOfSync, old, $"The system renamed this type to {type.Name}, and the code still has {old}.", element, $"Rename {old} to {type.Name} in the code.");
+                else Find(FindingKind.Unmapped, type.Name, "The design has this type, and the code does not.", element, "Restore it, or remove it where the design gets it from.");
+                continue;
+            }
+            if (found.Shape != type.Shape)
+            {
+                Find(FindingKind.Unmapped, type.Name, $"The design makes it {Shape(type.Shape)}, and the code {Shape(found.Shape)}.", element);
+                continue;
+            }
+            switch (type.Shape)
+            {
+                case TypeShape.Enum:
+                    Members(type, "case", type.Cases, found.Cases, "value");
+                    break;
+                case TypeShape.Record:
+                    Members(type, "field", [.. type.Fields.Select(field => field.Name)], [.. found.Fields.Select(field => field.Name)], "field");
+                    foreach (var field in type.Fields)
+                        if (found.Fields.FirstOrDefault(candidate => candidate.Name == field.Name) is { } other)
+                            Retype($"{type.Name}.{field.Name}", Element("field", type.Name, field.Name), field.Type, other.Type);
+                    // A value is its fields. What else a record shows is its own, and the design does not have it.
+                    foreach (var member in found.Properties.Select(property => property.Name).Concat(found.Methods.Select(method => method.Name)).Distinct())
+                        Find(FindingKind.Unmapped, $"{type.Name}.{member}", "The code gives this value a public member besides its fields. A value of the system has fields only.", null,
+                            "Keep it out of the public declarations, or make it an attribute of the item in the system.");
+                    break;
+                case TypeShape.Interface:
+                    // What a port carries belongs to the system, and to both of its ends.
+                    foreach (var method in type.Methods)
+                        if (found.Methods.Where(candidate => candidate.Name == method.Name).ToArray() is not [var same] || Signature(same) != Signature(method))
+                            Find(FindingKind.Unmapped, $"{type.Name}.{method.Name}", $"The design declares {Signature(method)}, and the code {(found.Methods.Any(candidate => candidate.Name == method.Name) ? "another signature" : "nothing")}. " +
+                                "The contract of a port belongs to the system and to both of its ends.", Element("method", type.Name, method.Name), "Change the port definition or the message in the system.");
+                    foreach (var method in found.Methods.Where(method => type.Methods.All(known => known.Name != method.Name)))
+                        Find(FindingKind.Unmapped, $"{type.Name}.{method.Name}", "The code adds an operation to the contract of a port, which belongs to the system and to both of its ends.", null,
+                            "Add the message to the port definition in the system, or move the operation to the class.");
+                    break;
+                case TypeShape.Class:
+                    Class(type, found);
+                    break;
+            }
+        }
+        foreach (var type in observed.Model.Types.Where(type => model.Types.All(known => known.Name != type.Name) && findings.All(finding => finding.Subject != type.Name)))
+            Find(FindingKind.Unmapped, type.Name, $"The code has this public {Shape(type.Shape)[(Shape(type.Shape).IndexOf(' ') + 1)..]}, and the design does not. No rule proposes a new type yet.", null,
+                "Make it internal, or add it where the design gets its types from.");
+        foreach (var (location, subject, reason) in observed.Unreadable)
+            findings.Add(new(FindingKind.Unmapped, unit, subject, reason) { Location = location });
+        return (proposals, findings);
+
+        void Class(ProductType type, ProductType found)
+        {
+            var component = Element("type", type.Name, null);
+            Members(type, "property", [.. type.Properties.Select(property => property.Name)], [.. found.Properties.Select(property => property.Name)], "property");
+            foreach (var property in type.Properties)
+                if (found.Properties.FirstOrDefault(candidate => candidate.Name == property.Name) is { } other)
+                {
+                    Retype($"{type.Name}.{property.Name}", Element("property", type.Name, property.Name), property.Type, other.Type);
+                    if (other.Access != property.Access)
+                        Find(FindingKind.Unmapped, $"{type.Name}.{property.Name}", "The code lets other code set this property. The design gives the value once, when the component is made.",
+                            Element("property", type.Name, property.Name), "Make the setter private.");
+                }
+            if (string.Join("|", type.Implements.Select(Text)) != string.Join("|", found.Implements.Select(Text)))
+                Find(FindingKind.Unmapped, type.Name, $"The design makes it implement {Shown(type.Implements)}, and the code {Shown(found.Implements)}. What a component provides comes from its ports.", component,
+                    "Change the ports of the part in the system.");
+            if (string.Join("|", type.Constructors.Select(Parameters)) != string.Join("|", found.Constructors.Select(Parameters)))
+                Find(FindingKind.Unmapped, type.Name, $"The design constructs it with ({string.Join(") or (", type.Constructors.Select(Parameters))}), and the code with ({string.Join(") or (", found.Constructors.Select(Parameters))}). " +
+                    "A component is given its attributes and what its ports require.", component, "Keep the constructor of the design, and take what else the class needs another way.");
+
+            foreach (var method in type.Methods)
+            {
+                var subject = $"{type.Name}.{method.Name}";
+                var operation = Element("method", type.Name, method.Name) ?? Element("implementation", type.Name, method.Name);
+                var local = operation != null && refined.Contains(operation);
+                var same = found.Methods.Where(candidate => candidate.Name == method.Name).ToArray();
+                if (same.Length == 1 && Signature(same[0]) == Signature(method)) continue;
+                if (same.Length == 1 && local && Operation(type, same[0], subject) is { } changed) proposals.Add(new OperationProposal(unit, component!, subject, Place(subject), changed));
+                else if (same.Length == 0 && local)
+                    Find(FindingKind.OutOfSync, subject, "The refinement of the plan has this operation, and the code does not.", operation, "Write it in the code, or remove it from the refinement file.");
+                else if (same.Length == 0) Find(FindingKind.Unmapped, subject, "The design has this operation, and the code does not.", operation, "Restore it: an action of the system is allocated to it.");
+                else if (!local)
+                    Find(FindingKind.Unmapped, subject, $"The design declares {Signature(method)}, and the code {string.Join(" and ", same.Select(Signature))}. Only the action in the system changes a signature that it is traced to.", operation,
+                        "Change the parameters of the action in the system, or restore the signature.");
+            }
+            foreach (var same in found.Methods.Where(method => type.Methods.All(known => known.Name != method.Name)).GroupBy(method => method.Name))
+            {
+                var subject = $"{type.Name}.{same.Key}";
+                if (same.Count() > 1) Find(FindingKind.Unmapped, subject, $"The code has {same.Count()} public methods of this name. UML tells operations apart by name here, so no rule proposes overloads.", null, "Give each its own name.");
+                else if (component != null && Operation(type, same.First(), subject) is { } added) proposals.Add(new OperationProposal(unit, component, subject, Place(subject), added));
+            }
+        }
+
+        // A public method of a component class as an operation of a refinement. Null, with a finding, when UML of the subset cannot say it.
+        RefinedOperation? Operation(ProductType type, ProductMethod method, string subject)
+        {
+            string? reason = method.IsStatic ? "it is static" : method.TypeParameters.Count > 0 ? "it has type parameters"
+                : method.Parameters.Any(parameter => parameter.Direction != ParameterDirection.In || parameter.HasDefault) ? "a parameter is out, or has a default value"
+                : method.Parameters.Select(parameter => parameter.Type).Concat(method.Returns is { } returned ? [returned] : []).FirstOrDefault(each => Reference(each) == null) is { } unknown ? $"{unknown} has no plain type in UML" : null;
+            if (reason != null)
+            {
+                Find(FindingKind.Unmapped, subject, $"The code has this public method, and the design does not. No rule proposes it as an operation of the plan: {reason}.", null, "Keep it out of the public declarations, or give it plain types of the designs.");
+                return null;
+            }
+            var component = Element("type", type.Name, null)!;
+            return new(component[(component.LastIndexOf('#') + 1)..], Camel(method.Name),
+                [.. method.Parameters.Select(parameter => new RefinedParameter(parameter.Name, "in", Reference(parameter.Type)!)), .. method.Returns is { } returns ? [new RefinedParameter("result", "return", Reference(returns)!)] : Array.Empty<RefinedParameter>()]);
+        }
+    }
+
+    private static string Text(TypeRef type) => type switch
+    {
+        DeclaredRef declared => $"{declared.Component}::{declared}",
+        OptionalRef optional => $"{Text(optional.Value)}?",
+        ListRef list => $"list<{Text(list.Item)}>",
+        _ => type.ToString()
+    };
+
+    private static string Shown(IReadOnlyList<TypeRef> types) => types.Count == 0 ? "nothing" : string.Join(", ", types);
+    private static string Parameters(IReadOnlyList<Parameter> parameters) => string.Join(", ", parameters.Select(parameter => $"{parameter.Name}: {Text(parameter.Type)}"));
+    private static string Signature(ProductMethod method) => $"{(method.IsStatic ? "static " : "")}{method.Name}({Parameters(method.Parameters)}){(method.Returns == null ? "" : $": {Text(method.Returns)}")}";
+    private static string Shape(TypeShape shape) => shape switch { TypeShape.Enum => "an enumeration", TypeShape.Interface => "an interface", TypeShape.Record => "a record", TypeShape.Class => "a class", _ => $"a {shape.ToString().ToLowerInvariant()}" };
+    private static string Pascal(string name) => name.Length == 0 ? name : char.ToUpperInvariant(name[0]) + name[1..];
+    private static string Camel(string name) => name.Length == 0 ? name : char.ToLowerInvariant(name[0]) + name[1..];
+}
+
+/// <summary>The same boundary for a UML file that another tool changed: what the file asks of the design that RaC derives.</summary>
+public static class UmlComparison
+{
+    /// <summary>Compares the design of a unit with a file of the same resource, field by field. A file that RaC wrote and nobody changed gives nothing.</summary>
+    public static (IReadOnlyList<UmlProposal> Proposals, IReadOnlyList<InspectionFinding> Findings) Compare(string unit, UmlResource design, UmlResource observed, string location)
+    {
+        var proposals = new List<UmlProposal>();
+        var findings = new List<InspectionFinding>();
+        var (before, after) = (UmlFacts.Of([design]), UmlFacts.Of([observed]));
+        var known = design.Elements();
+        var read = observed.Elements();
+        var changes = UmlFacts.Compare(before, after);
+        var consumed = new HashSet<string>(StringComparer.Ordinal);
+        string Id(string key) => key[(key.LastIndexOf('#') + 1)..];
+
+        // An operation that the file adds to a component, with what it owns.
+        foreach (var change in changes.Where(change => change.Kind == UmlChangeKind.Added && change.Metaclass == "Operation"))
+        {
+            var operation = read[Id(change.Element)];
+            if (operation.Owner is not { Metaclass: "Component" } owner || !known.ContainsKey(owner.Id)) continue;
+            foreach (var part in operation.Descendants()) consumed.Add($"{observed.Name}#{part.Id}");
+            var parameters = operation.Owned("ownedParameter").ToArray();
+            var subject = $"{owner.Name}.{operation.Name}";
+            if (operation.Name == null || parameters.Any(parameter => parameter.Name == null || parameter["direction"] is not (null or "in" or "return") || parameter.Targets("type").FirstOrDefault() == null
+                || Uml.BoundsOf(parameter) != (1, 1)))
+            {
+                findings.Add(new(FindingKind.Unmapped, unit, subject, "The file adds this operation, and RaC takes back only operations whose parameters are in or return, typed and exactly one.") { Location = location, Element = change.Element });
+                continue;
+            }
+            // The IDs of the file are kept, so that the design that is derived afterwards has the elements that the file has.
+            proposals.Add(new OperationProposal(unit, $"{design.Name}#{owner.Id}", subject, location, new(owner.Id, operation.Name,
+                [.. parameters.Select(parameter => new RefinedParameter(parameter.Name!, parameter["direction"] ?? "in", parameter.Targets("type").First() is { Resource: null } inside ? new(design.Name, inside.Id) : parameter.Targets("type").First())
+                    { Id = parameter.Id })]) { Id = operation.Id }));
+        }
+        foreach (var change in changes.Where(change => !consumed.Contains(change.Element)))
+        {
+            var subject = known.GetValueOrDefault(Id(change.Element))?.ToString() ?? change.Element;
+            if (change is { Kind: UmlChangeKind.Changed, Field: "name", After: not null }) proposals.Add(new RenameProposal(unit, change.Element, subject, location, change.After));
+            else if (change is { Kind: UmlChangeKind.Changed, Field: "type", After: not null }) proposals.Add(new RetypeProposal(unit, change.Element, subject, location, change.After));
+            else findings.Add(new(FindingKind.Unmapped, unit, subject, $"The file has {change}. No rule takes this back to the owner of the element.")
+                { Location = location, Element = change.Element, Resolution = "Make the change where the design gets the element from, then derive." });
+        }
+        return (proposals, findings);
+    }
+}
+
+/// <summary>The edits of the system text that a proposal needs, written two ways: with the short name of a type, and with its qualified name.</summary>
+public sealed record RoutedEdit(IReadOnlyList<SysmlEdit> Short, IReadOnlyList<SysmlEdit> Qualified);
+
+/// <summary>What a proposed input must give once the designs are derived again from it: the change survives, or it is not applied.</summary>
+public sealed record Expectation(InspectionFinding Finding, string Description, Func<Facts, bool> Holds);
+
+/// <param name="Operations">The operations to write in the refinement file of each plan, with the name of the component.</param>
+public sealed record Routing(IReadOnlyList<InspectionFinding> Findings, IReadOnlyList<RoutedEdit> Edits,
+    IReadOnlyList<(string Plan, string ComponentName, RefinedOperation Operation)> Operations, IReadOnlyList<Expectation> Expectations);
+
+/// <summary>
+/// The second boundary, from UML to the owner of each fact: a field that the system gave goes back to the text of the
+/// system, and what a plan added goes to its refinement file. Each field is compared three ways: what was accepted,
+/// what the owner has now, and what the observed side asks for.
+/// </summary>
+public static class DesignRouter
+{
+    // The forward rules that copy a name or a type as it is, so that the change of one is the change of the other.
+    private static readonly string[] Renamed = ["item-to-data-type", "enumeration-to-enumeration", "attribute-to-property", "call-to-operation"];
+    private static readonly string[] Retyped = ["attribute-to-property", "call-to-operation"];
+
+    private static readonly Dictionary<string, string> Scalars = new(StringComparer.Ordinal) { ["Boolean"] = "Boolean", ["String"] = "String", ["Integer"] = "Integer", ["Real"] = "Real" };
+
+    /// <param name="baseline">The facts that were accepted last.</param>
+    /// <param name="refinements">The folder of the refinement files from the root of the workspace, to name the owner of an operation.</param>
+    public static Routing Route(DesignSet designs, Facts baseline, IReadOnlyList<UmlProposal> proposals, string refinements = Refinements.Folder)
+    {
+        var findings = new List<InspectionFinding>();
+        var edits = new List<RoutedEdit>();
+        var operations = new List<(string, string, RefinedOperation)>();
+        var expectations = new List<Expectation>();
+        var current = DesignFacts.Of(designs);
+        var model = designs.Allocation.Model;
+        var files = designs.Resources.ToDictionary(resource => resource.Name, resource => resource, StringComparer.Ordinal);
+
+        foreach (var proposal in proposals)
+        {
+            InspectionFinding Found(FindingKind kind, string message, string? owner = null, string? rule = null, string? resolution = null) =>
+                new(kind, proposal.Unit, proposal.Subject, message) { Element = proposal.Element, Owner = owner, Rule = rule, Resolution = resolution, Location = proposal.Location };
+
+            if (proposal is OperationProposal added)
+            {
+                var resource = proposal.Element[..proposal.Element.LastIndexOf('#')];
+                var plan = designs.Allocation.Plans.FirstOrDefault(plan => DesignSet.FileOf(plan.Plan.Name) == resource);
+                var component = plan == null ? null : files[resource].Elements().GetValueOrDefault(added.Operation.Component);
+                if (plan == null || component is not { Metaclass: "Component" })
+                {
+                    findings.Add(Found(FindingKind.Unmapped, "Only a component of a plan takes an operation of its own. A shared package holds values, which the system owns."));
+                    continue;
+                }
+                var finding = Found(FindingKind.Proposal, $"A public operation that the system does not ask for: {added.Operation.Name}({string.Join(", ", added.Operation.Parameters.Where(parameter => parameter.Direction == "in").Select(parameter => parameter.Name))}). " +
+                    "It stays local to the design of the plan. Only an explicit binding in the system makes it an obligation.", $"{refinements}/{Refinements.FileOf(plan.Plan.Name)}", Rules.Named("operation-to-refinement"));
+                findings.Add(finding);
+                operations.Add((plan.Plan.Id, component.Name!, added.Operation));
+                expectations.Add(new(finding, $"{component.Name} has the operation {added.Operation.Name}", facts => facts.Any(element =>
+                    element.Key.StartsWith(resource + "#", StringComparison.Ordinal) && element.Value.GetValueOrDefault(UmlFacts.Owner) == component.Id
+                    && element.Value[UmlFacts.Metaclass] == "Operation" && element.Value.GetValueOrDefault("name") == added.Operation.Name)));
+                continue;
+            }
+
+            var (field, wanted) = proposal is RetypeProposal retype ? ("type", retype.Type) : ("name", ((RenameProposal)proposal).Name);
+            if (!current.TryGetValue(proposal.Element, out var fields))
+            {
+                findings.Add(Found(FindingKind.Unmapped, "The design no longer has this element."));
+                continue;
+            }
+            var has = fields.GetValueOrDefault(field);
+            var had = baseline.TryGetValue(proposal.Element, out var accepted) ? accepted.GetValueOrDefault(field) : has;
+            if (wanted == has) continue;
+            if (has != had)
+            {
+                findings.Add(wanted == had
+                    ? Found(FindingKind.OutOfSync, $"The owner changed its {field} from {Short(had)} to {Short(has)}, and this side still has {Short(had)}.", resolution: $"Change it to {Short(has)} here.")
+                    : Found(FindingKind.Conflict, $"Both sides changed its {field}: {Short(had)} was accepted, the owner now has {Short(has)}, and this side has {Short(wanted)}.",
+                        resolution: "Decide which one holds, and undo the other. Nothing is written while both stand."));
+                continue;
+            }
+
+            // The owner: the one element of the system that a rule copied this field from.
+            var sources = designs.Correspondences.Where(correspondence => correspondence.Target == proposal.Element).ToArray();
+            if (sources.Any(Refinements.IsRefinement) || sources.Length == 0 && Owned(designs, proposal.Element))
+            {
+                findings.Add(Found(FindingKind.Unmapped, $"A refinement of the plan owns this element. RaC writes whole operations there, not a change of one {field}.", resolution: "Change it in the refinement file of the plan."));
+                continue;
+            }
+            var allowed = field == "name" ? Renamed : Retyped;
+            if (sources is not [{ Outcome: Outcome.Exact } source] || !allowed.Any(rule => source.Rule == Rules.Named(rule)) || Element(model, source.Source) is not { IsLibrary: false } element)
+            {
+                findings.Add(Found(FindingKind.Unmapped, sources.Length > 1 ? $"{sources.Length} elements of the system give this element, so its {field} has no single owner."
+                    : $"A convention of RaC gives this element its {field}, not a {field} of the system: no rule takes the change back.", resolution: "Make the change in the system, then derive."));
+                continue;
+            }
+            var owner = element.NameSpan.File;
+            try
+            {
+                if (field == "name")
+                {
+                    var renamed = SysmlEdits.Rename(model, element, wanted);
+                    edits.Add(new(renamed, renamed));
+                }
+                else
+                {
+                    var (name, qualified) = Spelling(designs, wanted) ?? throw new ArgumentException($"{Short(wanted)} is not a type that the system declares or a scalar that RaC maps.");
+                    edits.Add(new(SysmlEdits.Retype(element, name), SysmlEdits.Retype(element, qualified)));
+                }
+            }
+            catch (ArgumentException error)
+            {
+                findings.Add(Found(FindingKind.Unmapped, error.Message, owner));
+                continue;
+            }
+            var proposed = Found(FindingKind.Proposal, $"Its {field} was {Short(had)}, and this side has {Short(wanted)}. The system owns it: {element} at {element.NameSpan}.", owner,
+                Rules.Named(field == "name" ? "name-to-name" : "type-to-type"));
+            findings.Add(proposed);
+            expectations.Add(new(proposed, $"{proposal.Element} has the {field} {Short(wanted)}", facts => facts.TryGetValue(proposal.Element, out var after) && after.GetValueOrDefault(field) == wanted));
+        }
+        return new(findings, edits, operations, expectations);
+    }
+
+    /// <summary>
+    /// Who a change of an element concerns besides its owner: the plans that use it, the languages that each is written in,
+    /// and the verification cases of what they realize. The selection of a plan never shortens this list.
+    /// </summary>
+    public static IReadOnlyList<string> Impact(DesignSet designs, string unit, IEnumerable<string> consumers)
+    {
+        var lines = new List<string>();
+        // The requirements of the system also point to what realizes them. They are named by their checks, below.
+        var concerned = consumers.Prepend(unit).Distinct().Where(id => designs.Allocation.Plans.Any(plan => plan.Plan.Id == id) || designs.Allocation.Packages.Any(package => package.Package.Id == id)).ToArray();
+        foreach (var id in concerned)
+        {
+            var plan = designs.Allocation.Plans.FirstOrDefault(plan => plan.Plan.Id == id);
+            var package = designs.Allocation.Packages.FirstOrDefault(package => package.Package.Id == id);
+            var name = plan?.Plan.Name ?? package?.Package.Name ?? id;
+            lines.Add($"{(id == unit ? "owner" : "uses it")}: {name}{(plan == null ? " (shared package)" : $" ({(plan.Plan.Targets.Count == 0 ? "no target" : string.Join(", ", plan.Plan.Targets))})")}");
+        }
+        var checks = designs.Requirements.Where(requirement => requirement.Realizations.Any(realization => concerned.Contains(realization.Plan)))
+            .SelectMany(requirement => requirement.Verifications.Select(verification => $"{verification.Id} of {requirement.Id}")).Distinct().ToArray();
+        if (checks.Length > 0) lines.Add($"checks to run again: {string.Join(", ", checks)}");
+        return lines;
+    }
+
+    // Whether an element is an operation that a refinement added, or a part of one.
+    private static bool Owned(DesignSet designs, string element)
+    {
+        var at = element.LastIndexOf('#');
+        var resource = designs.Resources.FirstOrDefault(resource => resource.Name == element[..at]);
+        var refined = designs.Correspondences.Where(Refinements.IsRefinement).Select(correspondence => correspondence.Target).ToHashSet(StringComparer.Ordinal);
+        for (var each = resource?.Elements().GetValueOrDefault(element[(at + 1)..]); each != null; each = each.Owner)
+            if (refined.Contains($"{resource!.Name}#{each.Id}")) return true;
+        return false;
+    }
+
+    private static SysmlElement? Element(SysmlModel model, string identity) => model.Ids.GetValueOrDefault(identity) ?? model.Find(identity);
+
+    // How the system writes a type that a pointer of UML names: its name alone, and its qualified name.
+    private static (string Name, string Qualified)? Spelling(DesignSet designs, string pointer)
+    {
+        var at = pointer.LastIndexOf('#');
+        if (pointer[..at] == Uml.PrimitiveTypes) return Scalars.TryGetValue(pointer[(at + 1)..], out var scalar) ? (scalar, $"ScalarValues::{scalar}") : null;
+        var source = designs.Correspondences.FirstOrDefault(correspondence => correspondence.Target == pointer && correspondence.Role is "data type" or "enumeration");
+        return source != null && Element(designs.Allocation.Model, source.Source) is { Name: { } name, QualifiedName: { } qualified } ? (name, qualified) : null;
+    }
+
+    private static string Short(string? pointer) => pointer == null ? "nothing" : pointer.StartsWith(Uml.PrimitiveTypes, StringComparison.Ordinal) ? pointer[(pointer.LastIndexOf('#') + 1)..] : pointer;
+}

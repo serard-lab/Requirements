@@ -1,0 +1,5 @@
+<Solution>
+  <Project Path="Result.CSharp/Result.CSharp.csproj" />
+  <Project Path="Result.Requirements/Result.Requirements.csproj" />
+  <Project Path="Result.Tests/Result.Tests.csproj" />
+</Solution>

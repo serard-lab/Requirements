@@ -1,0 +1,25 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup><IsTestProject>true</IsTestProject></PropertyGroup>
+  <ItemGroup>
+    <PackageReference Include="Microsoft.NET.Test.Sdk" />
+    <PackageReference Include="MSTest.TestAdapter" PrivateAssets="all" />
+    <PackageReference Include="MSTest.TestFramework" />
+    <!-- A UML reader that RaC did not write: it reads what RaC wrote, so that a bug shared by RaC's own writer and reader
+         does not pass for an exchange. Only the tests use it. -->
+    <PackageReference Include="uml4net.xmi" />
+    <ProjectReference Include="../../src/RaC.Interchange.Sysml/RaC.Interchange.Sysml.csproj" />
+    <ProjectReference Include="../../src/RaC.Interchange.Uml/RaC.Interchange.Uml.csproj" />
+    <ProjectReference Include="../../src/RaC.Modeling.Transformations/RaC.Modeling.Transformations.csproj" />
+    <ProjectReference Include="../../src/RaC.Modeling.Design/RaC.Modeling.Design.csproj" />
+    <!-- The C# pack writes the products that the designs give, and the C# compiler compiles what it wrote: no C# of a
+         product is an input of these tests. -->
+    <PackageReference Include="Microsoft.CodeAnalysis.CSharp" />
+    <ProjectReference Include="../../src/RaC.Templates.CSharp/RaC.Templates.CSharp.csproj" />
+    <!-- The reverse direction reads the C# that was generated and then changed, as text. -->
+    <ProjectReference Include="../../src/RaC.Interchange.CSharp/RaC.Interchange.CSharp.csproj" />
+    <!-- Requirements as ReqIF. The tests check what it writes with System.Xml.Linq too, not only with ReqIFSharp. -->
+    <ProjectReference Include="../../src/RaC.Interchange.ReqIF/RaC.Interchange.ReqIF.csproj" />
+    <!-- The system models that the tests read. They need no product project: a system exists before its programs. -->
+    <None Include="Fixtures/**" CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
+</Project>

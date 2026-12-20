@@ -1,0 +1,3 @@
+<Project>
+  <!-- MSBuild stops at this file: the workspace builds the same way inside another repository as it does alone. -->
+</Project>

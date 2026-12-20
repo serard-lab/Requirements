@@ -1,0 +1,26 @@
+# Which parts of the Saga system are which software. The allocations themselves are in system/Saga.sysml: this file
+# only groups their targets, by persistent ID.
+schema: 1
+system: system/Saga.sysml
+libraries:
+  - path: lib/Rac.sysml
+    sha256: 8f7f19db8138947db6985d9b0406ca9aecded854681239f3e0a51c4690a76768
+# Another team runs the inventory: the designs show the boundary, and no project is generated for it.
+external: [part-inventory]
+packages:
+  - id: contracts
+    name: Contracts
+    items: [item-request-payment, item-payment-rejected]
+plans:
+  - id: orders
+    name: Orders
+    usage: part-orders
+    imports: [contracts]
+    targets: [csharp, rust]
+    realization: component
+  - id: payments
+    name: Payments
+    usage: part-payments
+    imports: [contracts]
+    targets: [php, powershell]
+    realization: component

@@ -1,0 +1,10 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- The requirements of a C# specification as ReqIF, read from its sources without running them, and what a
+       requirements tool changed back into those sources as reviewed proposals. Only the characters of a value change. -->
+  <ItemGroup>
+    <ProjectReference Include="../RaC.Frontend/RaC.Frontend.csproj" />
+    <ProjectReference Include="../RaC.Interchange.ReqIF/RaC.Interchange.ReqIF.csproj" />
+    <!-- The journaled writes and the patch of the bytes of a file, shared with rac design. -->
+    <ProjectReference Include="../RaC.Scaffold.Files/RaC.Scaffold.Files.csproj" />
+  </ItemGroup>
+</Project>

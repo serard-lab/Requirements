@@ -7,8 +7,10 @@
   </PropertyGroup>
   <ItemGroup>
     <ProjectReference Include="../RaC.Frontend/RaC.Frontend.csproj" />
+    <ProjectReference Include="../RaC.Frontend.Exchange/RaC.Frontend.Exchange.csproj" />
     <ProjectReference Include="../RaC.Graph/RaC.Graph.csproj" />
     <ProjectReference Include="../RaC.Modeling/RaC.Modeling.csproj" />
+    <ProjectReference Include="../RaC.Modeling.Design/RaC.Modeling.Design.csproj" />
     <ProjectReference Include="../RaC.Templates.CSharp/RaC.Templates.CSharp.csproj" />
     <ProjectReference Include="../RaC.Templates.PHP/RaC.Templates.PHP.csproj" />
     <ProjectReference Include="../RaC.Templates.PowerShell/RaC.Templates.PowerShell.csproj" />

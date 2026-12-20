@@ -1,0 +1,11 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- From a resolved system to the software designs that it allocates, and from a design to the product model that
+       the transformers write. Everything here is a function of its arguments: no file is read or written, no editor
+       is known, and no compiled specification is loaded. -->
+  <ItemGroup>
+    <PackageReference Include="YamlDotNet" />
+    <ProjectReference Include="../RaC.Interchange.Sysml/RaC.Interchange.Sysml.csproj" />
+    <ProjectReference Include="../RaC.Interchange.Uml/RaC.Interchange.Uml.csproj" />
+    <ProjectReference Include="../RaC.Scaffold/RaC.Scaffold.csproj" />
+  </ItemGroup>
+</Project>

@@ -1,0 +1,484 @@
+using RaC.Interchange.Sysml;
+using RaC.Interchange.Uml;
+
+namespace RaC.Modeling.Transformations;
+
+/// <summary>What became of a fact of the system in the designs.</summary>
+public enum Outcome
+{
+    /// <summary>UML says the same thing.</summary>
+    Exact,
+    /// <summary>UML says it through a convention of RaC, which the rule names.</summary>
+    Convention,
+    /// <summary>It stays in the system, and the designs only point to it.</summary>
+    SourceOnly,
+    /// <summary>No rule can say it, and what depends on it is not written.</summary>
+    Blocked
+}
+
+/// <summary>
+/// One fact of the system and the UML element that stands for it in one design: what a later derivation compares,
+/// and what a change of either side is traced through.
+/// </summary>
+/// <param name="Source">The identity of the SysML element.</param>
+/// <param name="Role">What the target is for the source, such as component, port, handler or operation.</param>
+/// <param name="Rule">The rule that made the target, with its version.</param>
+public sealed record Correspondence(string Source, string Role, Outcome Outcome, string Rule)
+{
+    /// <summary>The identities of the usages that lead to the source, outermost first: what tells two uses of one definition apart.</summary>
+    public IReadOnlyList<string> Path { get; init; } = [];
+
+    /// <summary>The ID of the plan or of the shared package. Null for a fact of the whole system.</summary>
+    public string? Unit { get; init; }
+
+    /// <summary>The UML element, as resource#id. Null when nothing was made.</summary>
+    public string? Target { get; init; }
+
+    /// <summary>The qualified ID of the RaC operation that the source binds, such as SAGA:OP-HANDLE, or null.</summary>
+    public string? Binding { get; init; }
+
+    /// <summary>Where the source is written, as file(line,column).</summary>
+    public string? Location { get; init; }
+
+    /// <summary>Why, for a fact that stays in the system or is blocked.</summary>
+    public string? Note { get; init; }
+}
+
+/// <summary>An action that satisfies a requirement, and the UML operation that realizes the action.</summary>
+/// <param name="Action">The identity of the action usage.</param>
+/// <param name="Usage">The identity of the part usage that the action is allocated to.</param>
+/// <param name="Target">The UML operation, as resource#id.</param>
+/// <param name="Operation">The qualified ID of the RaC operation that the action binds, or null.</param>
+public sealed record Realization(string Action, string Usage, string Plan, string Target, string? Operation);
+
+/// <summary>A verification case of the system. It has no verdict: only a run against a build gives one.</summary>
+public sealed record PendingVerification(string Id, string? Name, string? Text, string Location)
+{
+    public string? ShortName { get; init; }
+
+    /// <summary>The qualified name of the package that declares the verification case.</summary>
+    public string? Package { get; init; }
+}
+
+/// <summary>What satisfies a requirement in the system, such as an action usage.</summary>
+public sealed record Satisfier(string Id, string? Name, string Keyword)
+{
+    /// <summary>Where it is declared, as file(line,column).</summary>
+    public string? Location { get; init; }
+
+    /// <summary>The qualified name of the package that declares it.</summary>
+    public string? Package { get; init; }
+}
+
+/// <summary>
+/// A requirement, which stays in the system with its statement, and what the designs hold for it: from the
+/// requirement through its satisfaction and the allocation of the action to an operation.
+/// </summary>
+/// <param name="Unrealized">The identities of what satisfies the requirement without an operation in a plan, each with the reason.</param>
+public sealed record RequirementTrace(string Id, string? ShortName, string? Name, string? Text, string? Subject, string Location,
+    IReadOnlyList<Realization> Realizations, IReadOnlyList<string> Unrealized, IReadOnlyList<PendingVerification> Verifications)
+{
+    /// <summary>
+    /// What Rac::Requirement says of the requirement, by attribute: kind, quality, level, priority, status, version
+    /// and rationale, each only when it is given. An enumeration gives the name of its literal, such as Could.
+    /// </summary>
+    public IReadOnlyDictionary<string, string> Classification { get; init; } = new SortedDictionary<string, string>(StringComparer.Ordinal);
+
+    /// <summary>Everything that satisfies the requirement in the system, realized by an operation or not.</summary>
+    public IReadOnlyList<Satisfier> SatisfiedBy { get; init; } = [];
+
+    /// <summary>The qualified name of the package that declares the requirement.</summary>
+    public string? Package { get; init; }
+}
+
+/// <summary>The designs of one system: a UML resource for each shared package and each plan, and how they came about.</summary>
+public sealed class DesignSet
+{
+    internal DesignSet(SystemAllocation allocation)
+    {
+        Allocation = allocation;
+    }
+
+    public SystemAllocation Allocation { get; }
+
+    /// <summary>The shared packages and the plans, each after what it imports. Empty when the allocation is blocked.</summary>
+    public IReadOnlyList<UmlResource> Resources { get; internal set; } = [];
+
+    public IReadOnlyList<Correspondence> Correspondences { get; internal set; } = [];
+    public IReadOnlyList<RequirementTrace> Requirements { get; internal set; } = [];
+
+    /// <summary>Those of the allocation, then those of the derivation.</summary>
+    public IReadOnlyList<ModelDiagnostic> Diagnostics { get; internal set; } = [];
+
+    public bool IsBlocked => Diagnostics.Any(diagnostic => diagnostic.Severity == DiagnosticSeverity.Error);
+
+    /// <summary>The file of the resource of a plan or of a shared package, from its name.</summary>
+    public static string FileOf(string name) => $"{name}.uml";
+
+    /// <summary>The resource of a plan or of a shared package, by ID, or null.</summary>
+    public UmlResource? Resource(string unit) => Resources.FirstOrDefault(resource => resource.Root.Id == unit);
+}
+
+/// <summary>Derives the UML designs of a system that was split into software (§3 of PLAN.RAC.MODELING.md).</summary>
+public static class SysmlToUml
+{
+    private static readonly Dictionary<string, string> Primitives = new(StringComparer.Ordinal)
+    {
+        ["ScalarValues::Boolean"] = "Boolean",
+        ["ScalarValues::String"] = "String",
+        ["ScalarValues::Integer"] = "Integer",
+        ["ScalarValues::Real"] = "Real"
+    };
+
+    public static DesignSet Derive(SystemAllocation allocation) =>
+        allocation.IsBlocked ? new(allocation) { Diagnostics = allocation.Diagnostics } : new Run(allocation).Derive();
+
+    /// <summary>
+    /// The part of a derived ID that stands for a SysML element: its persistent ID, or else its qualified name. In both,
+    /// what an XML ID cannot hold is replaced.
+    /// </summary>
+    public static string Token(SysmlElement element) =>
+        string.Concat((element.Id ?? element.QualifiedName ?? element.Identity).Replace("::", ".", StringComparison.Ordinal)
+            .Select(letter => char.IsAsciiLetterOrDigit(letter) || letter is '.' or '-' or '_' ? letter : letter == ':' ? '.' : '_'));
+
+    private sealed class Run(SystemAllocation allocation)
+    {
+        private readonly List<ModelDiagnostic> diagnostics = [];
+        private readonly List<Correspondence> correspondences = [];
+        private readonly HashSet<SysmlElement> nameBound = [];
+        private readonly Dictionary<string, string> files = allocation.Manifest.Packages.Select(package => (package.Id, package.Name))
+            .Concat(allocation.Manifest.Plans.Select(plan => (plan.Id, plan.Name))).ToDictionary(unit => unit.Id, unit => DesignSet.FileOf(unit.Name), StringComparer.Ordinal);
+
+        // The UML operation that realizes each obligation, as resource#id.
+        private readonly Dictionary<SysmlElement, string> operations = [];
+
+        public DesignSet Derive()
+        {
+            var resources = new Dictionary<string, UmlResource>(StringComparer.Ordinal);
+            foreach (var package in allocation.Packages) resources[package.Package.Id] = Package(package);
+            foreach (var plan in allocation.Plans) resources[plan.Plan.Id] = Plan(plan);
+            foreach (var (part, disposition) in allocation.Dispositions.Where(pair => pair.Value != Disposition.Software))
+                Record(part, "boundary", Outcome.SourceOnly, "boundary", note: $"{disposition.ToString().ToLowerInvariant()}: no design is derived for it");
+            foreach (var exclusion in allocation.Exclusions)
+                correspondences.Add(new(exclusion.Element, "responsibility", Outcome.SourceOnly, Rules.Named("allocated-action")) { Note = exclusion.Reason });
+            var requirements = Requirements();
+
+            var ordered = allocation.BuildOrder.Select(unit => resources[unit]).ToArray();
+            foreach (var problem in UmlFacts.Problems(ordered))
+                diagnostics.Add(new("uml-invalid", DiagnosticSeverity.Error, problem) { Resolution = "Two elements of the system give one UML element: give each a persistent ID, or another name." });
+            return new(allocation)
+            {
+                Resources = ordered,
+                Correspondences = correspondences,
+                Requirements = requirements,
+                Diagnostics = [.. allocation.Diagnostics, .. diagnostics]
+            };
+        }
+
+        // ---- Shared packages ----
+
+        private UmlResource Package(PackageUnit unit)
+        {
+            var id = unit.Package.Id;
+            var package = Uml.Package(id, unit.Package.Name);
+            foreach (var import in unit.Imports) package.Add("packageImport", Uml.PackageImport($"{id}.import.{import.Package.Id}", new(files[import.Package.Id], import.Package.Id)));
+            foreach (var item in unit.Items) package.Add("packagedElement", Classifier(id, item));
+            return new(files[id], package);
+        }
+
+        // An item, an attribute definition or an enumeration, in the unit that owns it.
+        private UmlElement Classifier(string unit, SysmlElement definition)
+        {
+            var id = $"{unit}.type.{Token(definition)}";
+            if (definition.Keyword == "enum def")
+            {
+                var enumeration = Uml.Enumeration(id, definition.Name!).Document(definition.Documentation);
+                Record(definition, "enumeration", Outcome.Exact, "enumeration-to-enumeration", unit, id);
+                foreach (var literal in definition.Members.Where(member => member.Keyword == "enum" && member.Name != null))
+                {
+                    var made = Uml.Literal($"{unit}.literal.{Token(literal)}", literal.Name!).Document(literal.Documentation);
+                    enumeration.Add("ownedLiteral", made);
+                    Record(literal, "literal", Outcome.Exact, "enumeration-to-enumeration", unit, made.Id);
+                }
+                return enumeration;
+            }
+            var type = Uml.DataType(id, definition.Name!).Set("isAbstract", definition.IsAbstract ? "true" : null).Document(definition.Documentation);
+            Record(definition, "data type", Outcome.Exact, "item-to-data-type", unit, id);
+            foreach (var general in definition.Specializes)
+                if (Type(unit, general, definition) is { } reference) type.Add("generalization", Uml.Generalization($"{id}.general.{Token(general)}", reference));
+            foreach (var attribute in definition.Members.Where(member => member.Keyword is "attribute" or "item" && member.Name != null))
+            {
+                if (Type(unit, attribute.Type, attribute) is not { } reference) continue;
+                var property = Typed(Uml.Property($"{unit}.property.{Token(attribute)}", attribute.Name!, reference), attribute);
+                type.Add("ownedAttribute", property);
+                Record(attribute, "property", Outcome.Exact, "attribute-to-property", unit, property.Id);
+            }
+            return type;
+        }
+
+        // The bounds and the documentation that a property or a parameter takes from a feature.
+        private static UmlElement Typed(UmlElement element, SysmlElement feature) =>
+            element.Bounds(feature.Multiplicity.Lower, feature.Multiplicity.Upper, feature.Multiplicity.IsOrdered, feature.Multiplicity.IsUnique)
+                .Set("isReadOnly", feature.IsReadOnly ? "true" : null).Set("isDerived", feature.IsDerived ? "true" : null).Document(feature.Documentation);
+
+        // What a feature of a unit is typed by: a primitive of UML, or a type of this unit or of a package that it imports.
+        private UmlReference? Type(string unit, SysmlElement? type, SysmlElement feature)
+        {
+            if (type == null)
+            {
+                Block(feature, "unsupported-type", $"{Shown(feature)} has no type, so no UML element can be typed by it.", unit, "Give it a type after a colon.");
+                return null;
+            }
+            if (type.IsLibrary)
+            {
+                if (Primitives.TryGetValue(type.QualifiedName ?? "", out var primitive)) return Uml.Primitive(primitive);
+                Block(feature, "unsupported-type", $"{Shown(feature)} is typed by {type.QualifiedName}, which has no primitive type in UML that keeps its bounds.", unit,
+                    $"Use one of {string.Join(", ", Primitives.Keys)}, or an attribute definition of the system.");
+                return null;
+            }
+            if (allocation.Owners.TryGetValue(type, out var owner)) return new(owner == unit ? null : files[owner], $"{owner}.type.{Token(type)}");
+            Block(feature, "unsupported-type", $"{Shown(feature)} is typed by {type.QualifiedName}, a {type.Keyword}. Only an item, an attribute definition or an enumeration becomes a UML type.", unit);
+            return null;
+        }
+
+        // ---- Plans ----
+
+        private UmlResource Plan(PlanUnit plan)
+        {
+            var unit = plan.Plan.Id;
+            var model = Uml.Model(unit, plan.Plan.Name);
+            foreach (var import in plan.Imports) model.Add("packageImport", Uml.PackageImport($"{unit}.import.{import.Package.Id}", new(files[import.Package.Id], import.Package.Id)));
+            foreach (var type in plan.Types) model.Add("packagedElement", Classifier(unit, type));
+
+            // A component takes the name of its definition, unless two usages of the plan share it.
+            var names = plan.Usages.ToDictionary(usage => usage, usage => usage.Type?.Name is { } name && plan.Usages.Count(other => other.Type == usage.Type) == 1 ? name : Pascal(usage.Name!));
+            // An interface takes the name of the port's definition, unless two ports of the plan share it.
+            var ports = plan.Usages.SelectMany(usage => usage.Features().Where(feature => feature.Keyword == "port").Select(port => (Usage: usage, Port: port))).ToArray();
+            foreach (var usage in plan.Usages)
+                Component(model, plan, usage, names[usage], port => port.Type?.Name is { } name && ports.Count(other => other.Port.Type == port.Type) == 1 ? name : names[usage] + Pascal(port.Name!));
+
+            var flows = allocation.Flows.Where(flow => plan.Usages.Contains(flow.Source.Part) || plan.Usages.Contains(flow.Target.Part)).ToArray();
+            var peers = flows.SelectMany(flow => new[] { flow.Source.Part, flow.Target.Part }).Where(part => !plan.Usages.Contains(part)).Distinct().ToArray();
+            if (peers.Length > 0)
+            {
+                // What the plan talks to stands in its own model, so that two designs never need each other to be read.
+                var context = Uml.Package($"{unit}.context", "Context");
+                foreach (var peer in peers)
+                {
+                    var id = $"{unit}.context.{Token(peer)}";
+                    context.Add("packagedElement", allocation.Dispositions.GetValueOrDefault(peer) == Disposition.Software ? Uml.Component(id, Pascal(peer.Name!)) : Uml.Actor(id, Pascal(peer.Name!)));
+                    Record(peer, "context", Outcome.Convention, "peer-to-context", unit, id);
+                }
+                model.Add("packagedElement", context);
+            }
+            foreach (var flow in flows)
+            {
+                UmlReference End(FlowEnd end) => new(null, plan.Usages.Contains(end.Part) ? $"{unit}.port.{Token(end.Part)}.{Token(end.Port)}" : $"{unit}.context.{Token(end.Part)}");
+                if (Type(unit, flow.Payload, flow.Flow) is not { } conveyed) continue;
+                var made = Uml.InformationFlow($"{unit}.flow.{Token(flow.Flow)}", flow.Flow.Name, conveyed, End(flow.Source), End(flow.Target)).Document(flow.Flow.Documentation);
+                model.Add("packagedElement", made);
+                Record(flow.Flow, "flow", Outcome.Convention, "flow-to-information-flow", unit, made.Id);
+            }
+            return new(files[unit], model);
+        }
+
+        private void Component(UmlElement model, PlanUnit plan, SysmlElement usage, string name, Func<SysmlElement, string> stem)
+        {
+            var unit = plan.Plan.Id;
+            var component = Uml.Component($"{unit}.component.{Token(usage)}", name).Document(usage.Documentation ?? usage.Type?.Documentation);
+            Record(usage, "component", Outcome.Convention, "part-to-component", unit, component.Id);
+            var features = usage.Features();
+
+            foreach (var attribute in features.Where(feature => feature.Keyword == "attribute"))
+            {
+                if (Type(unit, attribute.Type, attribute) is not { } reference) continue;
+                var property = Typed(Uml.Property($"{unit}.property.{Token(usage)}.{Token(attribute)}", attribute.Name!, reference), attribute);
+                component.Add("ownedAttribute", property);
+                Record(attribute, "property", Outcome.Exact, "attribute-to-property", unit, property.Id, [usage]);
+            }
+
+            foreach (var port in features.Where(feature => feature.Keyword == "port"))
+            {
+                var scope = $"{Token(usage)}.{Token(port)}";
+                UmlElement? input = null, output = null;
+                foreach (var feature in port.Type?.Features().Where(feature => feature.Direction != null) ?? [])
+                {
+                    if (Type(unit, feature.Type, feature) is not { } message) continue;
+                    switch (SystemAllocation.Direction(port, feature))
+                    {
+                        case "in":
+                            // What the part receives: an operation that the component provides, and that an allocated handler names.
+                            input ??= Uml.Interface($"{unit}.provided.{scope}", $"{stem(port)}Input");
+                            var handlers = plan.Obligations.Where(obligation => obligation.Flow != null && allocation.Flows.Any(flow =>
+                                flow.Flow == obligation.Flow && flow.Target.Part == usage && flow.Target.Port == port && flow.Target.Feature == feature)).ToArray();
+                            if (handlers.Length > 1)
+                            {
+                                Block(handlers[1].Action, "multiple-handlers", $"{string.Join(" and ", handlers.Select(handler => handler.Action.Name))} both handle what {usage.Name}.{port.Name}.{feature.Name} receives.", unit,
+                                    "One action handles a message. It may call others.");
+                                continue;
+                            }
+                            var handler = handlers.FirstOrDefault()?.Action;
+                            var parameter = handler?.Features().FirstOrDefault(each => each.Direction == "in");
+                            var handling = Uml.Operation($"{unit}.handler.{scope}.{Token(feature)}", handler?.Name ?? feature.Name!).Document(handler?.Documentation ?? handler?.Type?.Documentation ?? feature.Documentation);
+                            handling.Add("ownedParameter", Typed(Uml.Parameter($"{handling.Id}.message", parameter?.Name ?? "message", "in", message), feature));
+                            input.Add("ownedOperation", handling);
+                            Record(feature, "handler", Outcome.Convention, "port-feature-to-operation", unit, handling.Id, [usage, port]);
+                            if (handler != null)
+                            {
+                                operations[handler] = $"{files[unit]}#{handling.Id}";
+                                Record(handler, "handler", Outcome.Convention, "message-to-handler", unit, handling.Id, [usage]);
+                            }
+                            break;
+                        case "out":
+                            // What the part sends: an operation that the component requires of whoever carries the message.
+                            output ??= Uml.Interface($"{unit}.required.{scope}", $"{stem(port)}Output");
+                            var sending = Uml.Operation($"{unit}.sender.{scope}.{Token(feature)}", feature.Name!).Document(feature.Documentation);
+                            sending.Add("ownedParameter", Typed(Uml.Parameter($"{sending.Id}.message", "message", "in", message), feature));
+                            output.Add("ownedOperation", sending);
+                            Record(feature, "sender", Outcome.Convention, "port-feature-to-operation", unit, sending.Id, [usage, port]);
+                            break;
+                        default:
+                            Block(feature, "unsupported-direction", $"{port.Type!.Name}.{feature.Name} is {feature.Direction}. A message is sent or received, not both.", unit, "Declare one feature for each direction.");
+                            break;
+                    }
+                }
+                if (input == null && output == null)
+                {
+                    Record(port, "port", Outcome.SourceOnly, "port-to-port", unit, path: [usage], note: "the port carries no message that RaC maps");
+                    continue;
+                }
+                if (input != null) model.Add("packagedElement", input);
+                if (output != null) model.Add("packagedElement", output);
+                // A port is typed by what it provides. When it also sends, that interface uses the one that it requires.
+                if (input != null && output != null) model.Add("packagedElement", Uml.Usage($"{unit}.requires.{scope}", new(null, input.Id), new(null, output.Id)));
+                var made = Uml.Port($"{unit}.port.{scope}", port.Name!, new(null, (input ?? output)!.Id), conjugated: input == null).Document(port.Documentation);
+                component.Add("ownedAttribute", made);
+                Record(port, "port", Outcome.Convention, "port-to-port", unit, made.Id, [usage]);
+            }
+
+            foreach (var obligation in plan.Obligations.Where(obligation => obligation.Usage == usage && obligation.Flow == null))
+            {
+                var action = obligation.Action;
+                var parameters = action.Features().Where(feature => feature.Direction != null).ToArray();
+                if (parameters.Count(parameter => parameter.Direction == "out") > 1)
+                {
+                    Block(action, "multiple-outputs", $"The action {action.QualifiedName} has {parameters.Count(parameter => parameter.Direction == "out")} outputs, and an operation returns one value.", unit,
+                        "Group the outputs in one item definition. RaC has no policy yet for several outputs.");
+                    continue;
+                }
+                var operation = Uml.Operation($"{unit}.operation.{Token(action)}", action.Name!).Document(action.Documentation ?? action.Type?.Documentation);
+                var typed = true;
+                foreach (var parameter in parameters)
+                {
+                    if (Type(unit, parameter.Type, parameter) is not { } reference)
+                    {
+                        typed = false;
+                        continue;
+                    }
+                    var made = Typed(Uml.Parameter($"{unit}.parameter.{Token(action)}.{Token(parameter)}", parameter.Name!, parameter.Direction == "out" ? "return" : parameter.Direction!, reference), parameter);
+                    operation.Add("ownedParameter", made);
+                    Record(parameter, "parameter", Outcome.Exact, "call-to-operation", unit, made.Id, [usage, action]);
+                }
+                if (!typed) continue;
+                component.Add("ownedOperation", operation);
+                operations[action] = $"{files[unit]}#{operation.Id}";
+                Record(action, "operation", Outcome.Exact, "call-to-operation", unit, operation.Id, [usage], binding: obligation.Operation);
+            }
+            model.Add("packagedElement", component);
+        }
+
+        // ---- Requirements ----
+
+        // A requirement stays in the system. The designs hold what satisfies it: an operation, through the action and its allocation.
+        private RequirementTrace[] Requirements()
+        {
+            var model = allocation.Model;
+            var elements = model.Elements().Where(element => !element.IsLibrary).ToArray();
+            var obligations = allocation.Plans.SelectMany(plan => plan.Obligations.Select(obligation => (Plan: plan, Obligation: obligation))).ToArray();
+            var traces = new List<RequirementTrace>();
+            foreach (var requirement in elements.Where(element => element.Keyword == "requirement"))
+            {
+                var realizations = new List<Realization>();
+                var unrealized = new List<string>();
+                var satisfiers = new List<Satisfier>();
+                foreach (var satisfaction in elements.Where(element => element.Keyword == "satisfy" && element.Source?.Last == requirement && element.Target != null))
+                {
+                    var by = satisfaction.Target!.Last;
+                    satisfiers.Add(new(by.Identity, by.Name, by.Keyword) { Location = by.NameSpan.ToString(), Package = PackageOf(by) });
+                    var held = obligations.FirstOrDefault(pair => pair.Obligation.Action == by);
+                    if (held.Obligation != null && operations.TryGetValue(by, out var operation))
+                        realizations.Add(new(by.Identity, held.Obligation.Usage.Identity, held.Plan.Plan.Id, operation, held.Obligation.Operation));
+                    else
+                    {
+                        var reason = allocation.Exclusions.FirstOrDefault(exclusion => exclusion.Element == by.Identity)?.Reason ?? (by.Keyword == "action" ? "no plan realizes it" : $"a {by.Keyword} has no operation");
+                        unrealized.Add($"{by.Identity}: {reason}");
+                    }
+                    Record(satisfaction, "satisfaction", Outcome.SourceOnly, "requirement-trace", note: $"{requirement.Identity} by {by.Identity}");
+                }
+                var verifications = elements.Where(element => element.Keyword == "verify" && element.Source?.Last == requirement).Select(Verification).OfType<SysmlElement>().Distinct()
+                    .Select(verification => new PendingVerification(verification.Identity, verification.Name, verification.Documentation, verification.NameSpan.ToString())
+                    {
+                        ShortName = verification.ShortName, Package = PackageOf(verification)
+                    }).ToArray();
+                var classification = new SortedDictionary<string, string>(StringComparer.Ordinal);
+                foreach (var value in requirement.Metadata.Where(usage => usage.Type?.QualifiedName == SysmlReader.RequirementMetadata).SelectMany(usage => usage.Values))
+                    if (value.Target is { Keyword: "enum", Name: { } literal }) classification[value.Name] = literal;
+                    else if (value.Kind == SysmlValueKind.String) classification[value.Name] = value.Text;
+                traces.Add(new(requirement.Identity, requirement.ShortName, requirement.Name, requirement.Documentation,
+                    requirement.Members.FirstOrDefault(member => member.Keyword == "subject")?.Type?.QualifiedName, requirement.NameSpan.ToString(), realizations, unrealized, verifications)
+                {
+                    Classification = classification, SatisfiedBy = satisfiers, Package = PackageOf(requirement)
+                });
+                Record(requirement, "requirement", Outcome.SourceOnly, "requirement-trace", note: realizations.Count == 0 ? "no operation of a plan realizes it" : $"realized by {string.Join(", ", realizations.Select(realization => realization.Target))}");
+            }
+            foreach (var verification in elements.Where(element => element.Keyword == "verification"))
+                Record(verification, "verification", Outcome.SourceOnly, "requirement-trace", note: "pending: only a run against a build gives a verdict");
+            return [.. traces];
+        }
+
+        // The nearest package that holds an element.
+        private static string? PackageOf(SysmlElement element)
+        {
+            var package = element.Owner;
+            while (package != null && package.Keyword != "package") package = package.Owner;
+            return package?.QualifiedName;
+        }
+
+        private static SysmlElement? Verification(SysmlElement verify)
+        {
+            for (var owner = verify.Owner; owner != null; owner = owner.Owner)
+                if (owner.Keyword == "verification") return owner;
+            return null;
+        }
+
+        // ---- Records ----
+
+        private void Record(SysmlElement source, string role, Outcome outcome, string rule, string? unit = null, string? target = null, IReadOnlyList<SysmlElement>? path = null, string? note = null, string? binding = null)
+        {
+            if (target != null && source.Id == null && nameBound.Add(source))
+                diagnostics.Add(new("name-bound-identity", DiagnosticSeverity.Warning, $"{Shown(source)} has no persistent ID, so the UML elements derived from it follow its name: a rename removes them and adds others.")
+                {
+                    Location = source.NameSpan.ToString(), Plans = unit == null ? [] : [unit], Rule = Rules.Named(rule), Resolution = "Give it a Rac::Id."
+                });
+            correspondences.Add(new(source.Identity, role, outcome, Rules.Named(rule))
+            {
+                Path = [.. (path ?? []).Select(step => step.Identity)],
+                Unit = unit,
+                Target = target == null ? null : $"{files[unit!]}#{target}",
+                Binding = binding,
+                Location = source.NameSpan.ToString(),
+                Note = note
+            });
+        }
+
+        private void Block(SysmlElement source, string code, string message, string unit, string? resolution = null)
+        {
+            diagnostics.Add(new(code, DiagnosticSeverity.Error, message) { Location = source.NameSpan.ToString(), Plans = [unit], Resolution = resolution });
+            correspondences.Add(new(source.Identity, "blocked", Outcome.Blocked, Rules.Named(code)) { Unit = unit, Location = source.NameSpan.ToString(), Note = message });
+        }
+
+        private static string Shown(SysmlElement element) => element.QualifiedName ?? element.Name ?? element.Identity;
+
+        private static string Pascal(string name) => name.Length == 0 ? name : char.ToUpperInvariant(name[0]) + name[1..];
+    }
+}
