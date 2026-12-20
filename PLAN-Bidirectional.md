@@ -291,7 +291,7 @@ With the other checks finished, `./scripts/Test-RacServer.ps1 -Repeat 4` on the 
 
 **Editor tests**
 
-Run `./scripts/Test-Extension.ps1 -ServerMode host,container` after the solution checks. The CI workflow runs the host test on each build and the Docker test on main and on manual runs. Each test uses its own profile and layout under `.claude_tmp/`.
+Run `./scripts/Test-Extension.ps1 -ServerMode host,container` after the solution checks. The CI workflow runs the host test and the Docker test on each build, pull requests included. Each test uses its own profile and layout under `.claude_tmp/`.
 
 The VS Code tests passed on Windows with both the host and the Podman server. They exercised unsaved typing, diagnostics on the host file, relation edits, both undo paths, stale edit refusal, rename, stale test boxes and changes to the layout file. The host test also closed and reopened the diagram and verified the saved position. Podman removed the test container on exit. The Linux CI workflow and Docker remain unverified locally.
 
