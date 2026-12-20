@@ -94,8 +94,8 @@ jobs:
         run: ./scripts/Test-Solution.ps1 -Project RaC.Frontend.Tests -Framework net11.0
       - name: Test the diagram in VS Code Insiders on the host
         run: xvfb-run -a pwsh -NoProfile -File ./scripts/Test-Extension.ps1 -Step editor -ServerMode host -DownloadCode
+      # On every run, pull requests included: the server then runs in the rac container, which rac builds first.
       - name: Test the diagram in VS Code Insiders with Docker
-        if: github.ref == 'refs/heads/main' || github.event_name == 'workflow_dispatch'
         env:
           RAC_ENGINE: docker
         run: xvfb-run -a pwsh -NoProfile -File ./scripts/Test-Extension.ps1 -Step editor -ServerMode container -DownloadCode
