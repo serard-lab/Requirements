@@ -17,6 +17,8 @@ C# product is the FrenchExDev library, and the specification describes it for ev
 | [Builder.Python.breakages.json](Builder.Python.breakages.json) | Deliberate breakages of Builder.Python, and the criteria that must catch each. |
 | [Builder.PHP](Builder.PHP) | The product in PHP, the Composer packages `rac-local/builder` and `rac-local/builder-gen`, written from the C# product and checked by the 46 criteria. Version 0.2.0, published to `Registries/.composer` with `rac publish`. It takes Result.PHP from there. |
 | [Builder.PHP.breakages.json](Builder.PHP.breakages.json) | Deliberate breakages of Builder.PHP, and the criteria that must catch each. |
+| [Builder.PowerShell](Builder.PowerShell) | The product in PowerShell, the modules `Builder`, whose types are the C# product's, compiled by the module, and `BuilderGen`, which writes builders in PowerShell. Checked by the 46 criteria. Version 0.2.0, published to `Registries/.powershell` with `rac publish`. It takes Result.PowerShell from there. |
+| [Builder.PowerShell.breakages.json](Builder.PowerShell.breakages.json) | Deliberate breakages of Builder.PowerShell, and the criteria that must catch each. |
 
 ## In Rust
 
@@ -166,6 +168,56 @@ changes, and when it cannot write, it fails and gives the command that writes th
 generator's breakages give `Test-Breakage` the same command as their `Prepare`.
 
 To publish both packages again, run `rac publish --workspace examples/Builder/Builder.PHP`.
+
+## In PowerShell
+
+As in Result.PowerShell, every type of the module `Builder` is C#, in its `Types` folder, under the namespace
+`Builder.PowerShell`, and keeps the C# names and overloads: `ListBuilder<T, TBuilder>` is
+`[Builder.PowerShell.ListBuilder[Item, ItemBuilder]]`. The module compiles them with `Add-Type`, in a cache per user,
+and takes Result's types from the module `Result`, which its manifest requires. A builder is a PowerShell class that
+derives from them. Where C# has what PowerShell lacks:
+
+- A PowerShell class can override the protected members of a C# class, but cannot call those that are static. It
+  writes the hooks `ValidateAsync`, `Instantiate` and `BuildException` as `hidden` methods, the nearest that
+  PowerShell has to protected ones.
+- PowerShell has no abstract class, and cannot make a class that leaves an abstract member of its C# base
+  unimplemented. A builder that C# leaves abstract implements the member with a `NotImplementedException`, and its
+  constructor refuses to make the class itself: only a subclass can be made.
+- PowerShell resolves the types of a module's classes when it reads the module. A module whose classes derive from
+  Builder's has a manifest that requires `Builder`, so that the C# types are loaded first. A class that is the type
+  argument of a base, as `Item` is in `AbstractBuilder[Item]`, comes from another module than its builder.
+- C# may call a hook on any thread. A method of a PowerShell class runs there through a runspace, but a script block
+  needs a runspace on its own thread. The tests that build from several threads at once use
+  `ForEach-Object -Parallel`, whose threads have one.
+- PowerShell gives a `[string]` parameter an empty string for `$null`: a hook reads a missing string as an empty one,
+  and a test passes `[NullString]::Value` where C# passes `null`.
+- PowerShell's index operator gives nothing when an indexer throws, so a test calls the indexer itself, as
+  `$list.get_Item(1)`.
+
+The source generator is the module `BuilderGen`, with the command `Update-Builder`. The attribute is C#'s
+`BuilderAttribute`, whose options are named arguments:
+
+```powershell
+[Builder(Instantiation = 'factory:Of', Exception = [InvalidOperationException])]
+class Money { ... }
+```
+
+`Instantiation` is `'init'` by default: `[X]::new()`, then the properties. It can be `'ctor'`, `'factory:<method>'`
+or `'custom'`, which leaves `CreateInstance` to a subclass. `Exception` makes a typed builder, whose
+`InstantiateAsync` a subclass writes. The generator reads the classes with PowerShell's parser, without loading them.
+Their fields are the properties that are neither static nor hidden, and a `List[T]` or a `Dictionary[K, V]` gives the
+items of a collection. For each `X.psm1`, it writes the module `X.Builders.g.psm1` and its manifest
+`X.Builders.g.psd1`, with `XBuilder`, its `WithX` methods and hidden `ValidateX` hooks, and the builders of the
+collections whose items have a builder. It formats them with `Invoke-Formatter` and the workspace's settings, so that
+the analyzer accepts them. Run it with `Update-Builder <files or folders>`.
+
+Builder.PowerShell runs it from `build.ps1`, whose `Test` task generates the builders first. The sources are read-only
+in rac's containers, so the generated files are committed. The generator writes only when its output changes, and
+when it cannot write, it fails and gives the command that writes the files:
+`rac run --workspace examples/Builder/Builder.PowerShell --write tests/Targets -- pwsh -NoProfile -File build.ps1 -Task Generate`.
+The generator's breakages give `Test-Breakage` the same command as their `Prepare`.
+
+To publish both modules again, run `rac publish --workspace examples/Builder/Builder.PowerShell`.
 
 ## Where the product comes from
 

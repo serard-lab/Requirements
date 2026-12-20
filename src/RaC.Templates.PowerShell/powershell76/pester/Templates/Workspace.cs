@@ -6,9 +6,11 @@ namespace RaC.Templates.PowerShell.PowerShell76.Pester.Templates;
 
 /// <summary>
 /// build.ps1: the analyzer and the tests, which rac test runs as two checks, -Task Analyze then -Task Test. It imports
-/// both modules at their exact versions, so that an older Pester of the computer is never used. It writes the JUnit report
-/// where rac test reads it, and exits with 1 when a check fails: Pester's own exit code is the number of failures, which
-/// Linux cuts to 8 bits, so 256 failures would pass.
+/// both modules at their exact versions, so that an older Pester of the computer is never used. PowerShell finds the
+/// workspace's modules first, then those of the local registry. The analyzer reads files without loading modules, so it
+/// reports a type that a class names and a module loads, such as a C# type of the product, as information, which is left
+/// out. It writes the JUnit report where rac test reads it, and exits with 1 when a check fails: Pester's own exit code is
+/// the number of failures, which Linux cuts to 8 bits, so 256 failures would pass.
 /// </summary>
 public class BuildScript : PowerShellTemplate
 {
@@ -35,11 +37,20 @@ public class BuildScript : PowerShellTemplate
         Import-Module Pester -RequiredVersion {{VersionNumber(workspace.Version.Pester)}}
         Import-Module PSScriptAnalyzer -RequiredVersion {{VersionNumber(workspace.Version.ScriptAnalyzer)}}
 
+        # PowerShell looks for modules here first: those of this workspace, then those of the local registry, which rac copies
+        # to .rac/registry before each run.
+        $folders = @((Join-Path $PSScriptRoot 'modules'), (Join-Path $PSScriptRoot '.rac/registry'))
+        $env:PSModulePath = ($folders + $env:PSModulePath) -join [IO.Path]::PathSeparator
+
         if ('Analyze' -in $Task) {
             $settings = Join-Path $PSScriptRoot 'PSScriptAnalyzerSettings.psd1'
             # Names that begin with a dot are left out: .rac holds reports and copies, which are not sources of this workspace.
             $sources = Get-ChildItem -LiteralPath $PSScriptRoot | Where-Object Name -NotLike '.*'
-            $findings = @(foreach ($source in $sources) { Invoke-ScriptAnalyzer -Path $source.FullName -Recurse -Settings $settings })
+            # The analyzer loads no module, so a type that a class names and a module loads, such as a C# type of a product,
+            # is unknown to it. It says so as information, which is left out.
+            $findings = @(foreach ($source in $sources) {
+                    Invoke-ScriptAnalyzer -Path $source.FullName -Recurse -Settings $settings | Where-Object Severity -NE 'Information'
+                })
             $findings | Format-Table -AutoSize -Wrap | Out-Host
             if ($findings.Count) { exit 1 }
         }

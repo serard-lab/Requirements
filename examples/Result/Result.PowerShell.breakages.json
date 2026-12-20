@@ -1,0 +1,93 @@
+[
+  {
+    "Name": "never-recover",
+    "File": "modules/Result/Types/ValidatedResult.cs",
+    "Old": "        => IsFailure && ValidationResults.Count > 0\n            ? Success(recovery(ValidationResults))",
+    "New": "        => IsSuccess && ValidationResults.Count > 0\n            ? Success(recovery(ValidationResults))",
+    "Expect": [
+      "RESULT:AC-RECOVER-001"
+    ]
+  },
+  {
+    "Name": "never-tap",
+    "File": "modules/Result/Types/ValidatedResult.cs",
+    "Old": "        if (IsSuccess) action(Value!);",
+    "New": "        if (IsFailure) action(Value!);",
+    "Expect": [
+      "RESULT:AC-TAP-001"
+    ]
+  },
+  {
+    "Name": "ensure-the-opposite",
+    "File": "modules/Result/Types/ValidatedResult.cs",
+    "Old": "        => IsSuccess && !predicate(Value!)\n            ? Failure(errorFactory())",
+    "New": "        => IsSuccess && predicate(Value!)\n            ? Failure(errorFactory())",
+    "Expect": [
+      "RESULT:AC-ENSURE-001"
+    ]
+  },
+  {
+    "Name": "always-fall-back",
+    "File": "modules/Result/Types/ValidatedResult.cs",
+    "Old": "=> IsSuccess ? Value! : fallback;",
+    "New": "=> fallback;",
+    "Expect": [
+      "RESULT:AC-VALUE-002"
+    ]
+  },
+  {
+    "Name": "combine-keeps-the-first-error",
+    "File": "modules/Result/Types/Result.cs",
+    "Old": "foreach (var list in lists) all.AddRange(list);",
+    "New": "foreach (var list in lists) if (all.Count == 0) all.AddRange(list);",
+    "Expect": [
+      "RESULT:AC-COMBINE-002"
+    ]
+  },
+  {
+    "Name": "catch-no-error",
+    "File": "modules/Result/Types/Result.cs",
+    "Old": "        exception as TError ?? (exception is RuntimeException { InnerException: { } inner } ? Expected<TError>(inner) : null);",
+    "New": "        exception is RuntimeException { InnerException: { } inner } ? Expected<TError>(inner) : null;",
+    "Expect": [
+      "RESULT:AC-TRY-002",
+      "RESULT:AC-TRY-004"
+    ]
+  },
+  {
+    "Name": "miss-what-powershell-wraps",
+    "File": "modules/Result/Types/Result.cs",
+    "Old": "        exception as TError ?? (exception is RuntimeException { InnerException: { } inner } ? Expected<TError>(inner) : null);",
+    "New": "        exception as TError;",
+    "Expect": [
+      "RESULT:AC-TRY-002"
+    ]
+  },
+  {
+    "Name": "match-the-wrong-branch",
+    "File": "modules/Result/Types/Result.cs",
+    "Old": "    public TMatch Match<TMatch>(Func<TMatch> onSuccess, Func<TMatch> onFailure)\n        => IsSuccess ? onSuccess() : onFailure();",
+    "New": "    public TMatch Match<TMatch>(Func<TMatch> onSuccess, Func<TMatch> onFailure)\n        => IsFailure ? onSuccess() : onFailure();",
+    "Expect": [
+      "RESULT:AC-MATCH-001"
+    ]
+  },
+  {
+    "Name": "recover-a-typed-success",
+    "File": "modules/Result/Types/TypedResult.cs",
+    "Old": "        => IsFailure\n            ? Success(recovery(Error!))\n            : this;",
+    "New": "        => Success(recovery(Error!));",
+    "Expect": [
+      "RESULT:AC-RECOVER-001"
+    ]
+  },
+  {
+    "Name": "pending-tap-does-nothing",
+    "File": "modules/Result/Types/PendingValidatedResult.cs",
+    "Old": "async Task<Result<TResult>> Run() => (await value.ConfigureAwait(false)).Tap(action);",
+    "New": "async Task<Result<TResult>> Run() => await value.ConfigureAwait(false);",
+    "Expect": [
+      "RESULT:AC-PIPE-001"
+    ]
+  }
+]

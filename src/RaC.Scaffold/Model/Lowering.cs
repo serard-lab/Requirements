@@ -53,8 +53,9 @@ public static class Lowering
     /// <summary>The name of the type that holds a pending value of a type, such as PendingValidatedResult.</summary>
     public static string Pending(string type) => $"Pending{type}";
 
-    /// <summary>A type of a product with its own type parameters, as its members mention it.</summary>
-    public static DeclaredRef Own(string component, ProductType type) => new(component, type.Name, [.. type.TypeParameters.Select(parameter => new ParameterRef(parameter))]);
+    /// <summary>A type of a product with its own type parameters, as its members mention it, and its name in C#.</summary>
+    public static DeclaredRef Own(string component, ProductType type) =>
+        new(component, type.Name, [.. type.TypeParameters.Select(parameter => new ParameterRef(parameter))]) { CSharpName = type.CSharpName };
 
     /// <summary>A type with the type parameters that <paramref name="arguments"/> names replaced.</summary>
     public static TypeRef Substitute(TypeRef type, IReadOnlyDictionary<string, TypeRef> arguments) => type switch

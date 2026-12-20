@@ -23,6 +23,10 @@ $script:linters = @{
     php = @(
         ('sh', '-c', "$script:phpTools && /tmp/rac-php-tools/vendor/bin/phpstan analyse --no-progress --memory-limit=1G"),
         ('sh', '-c', "$script:phpTools && /tmp/rac-php-tools/vendor/bin/php-cs-fixer check --diff --using-cache=no"))
+    # build.ps1 -Task Analyze runs PSScriptAnalyzer, which reads PowerShell only. The C# types of a module compile without
+    # warnings when it is imported; dotnet format, which the image's .NET SDK holds, checks their layout without a project.
+    # A workspace without a product has no modules folder.
+    powershell = @(, @('sh', '-c', 'test ! -d modules || dotnet format whitespace modules --folder --verify-no-changes'))
 }
 
 function Get-WorkspaceLinter {

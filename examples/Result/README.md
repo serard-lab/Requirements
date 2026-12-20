@@ -16,6 +16,8 @@ FrenchExDev library, and the specification describes it for every language.
 | [Result.Python.breakages.json](Result.Python.breakages.json) | Deliberate breakages of Result.Python, and the criteria that must catch each. |
 | [Result.PHP](Result.PHP) | The product in PHP, the Composer package `rac-local/result`, written from the C# product and checked by the 37 criteria. Version 0.2.0, published to `Registries/.composer` with `rac publish`. |
 | [Result.PHP.breakages.json](Result.PHP.breakages.json) | Deliberate breakages of Result.PHP, and the criteria that must catch each. |
+| [Result.PowerShell](Result.PowerShell) | The product in PowerShell, the module `Result`, whose types are the C# product's, compiled by the module, and checked by the 37 criteria. Version 0.2.0, published to `Registries/.powershell` with `rac publish`. |
+| [Result.PowerShell.breakages.json](Result.PowerShell.breakages.json) | Deliberate breakages of Result.PowerShell, and the criteria that must catch each. |
 
 ## In Rust
 
@@ -85,6 +87,28 @@ and `then` as method names. Where C# has what PHP lacks:
 - `Combine` for 2 to 7 results is `combine2` to `combine7`.
 
 To publish it again, run `rac publish --workspace examples/Result/Result.PHP`.
+
+## In PowerShell
+
+PowerShell compiles C# with `Add-Type`, and a PowerShell class can declare neither generics, records nor interfaces.
+So every type of the module is C#, in its `Types` folder, under the namespace `Result.PowerShell`, and keeps the C#
+names: `Result<T>` is `[Result.PowerShell.Result[int]]`. `Result.Types.psm1` compiles the folder once per change, in
+a cache per user, and loads it. Where C# has what PowerShell lacks:
+
+- PowerShell calls no extension method, so they are methods of the type that they extend. A `Task` of a result is a
+  `PendingValidatedResult` or a `PendingTypedResult`, with the methods of the `Task<Result<…>>` extensions. `Await()`
+  waits for its result, and C# can `await` it.
+- PowerShell takes the type arguments of a generic method as literals, such as `$result.Map[string]({ ... })`, or
+  infers them from a typed delegate. A script block alone gives it no type, so the two `MapAsync` and `BindAsync` of a
+  pending result, and the two `Ensure`, which differ only by their callback, need a typed one.
+- A script block that throws reaches C# inside a `RuntimeException` of PowerShell. `FromTry` and `FromTryAsync` look
+  for the expected exception inside it too. An exception of a method reaches PowerShell inside a
+  `MethodInvocationException`, so the tests read the C# exception as the inner one.
+- A script block needs a runspace, which the threads of the thread pool have not. A callback runs on the thread that
+  completes the task it follows: the tests complete their tasks on their own thread, and read concurrently with
+  `ForEach-Object -Parallel`, where each thread has a runspace.
+
+To publish it again, run `rac publish --workspace examples/Result/Result.PowerShell`.
 
 ## Where the product comes from
 

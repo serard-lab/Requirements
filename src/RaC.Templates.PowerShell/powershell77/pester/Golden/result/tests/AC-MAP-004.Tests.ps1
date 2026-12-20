@@ -1,3 +1,5 @@
+using module Result
+
 BeforeAll {
     $Criteria = Import-PowerShellDataFile -LiteralPath (Join-Path $PSScriptRoot '../requirements/Result.Requirements.g.psd1')
 }

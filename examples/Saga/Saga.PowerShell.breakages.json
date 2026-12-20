@@ -1,0 +1,79 @@
+[
+  {
+    "Name": "reserve-twice",
+    "File": "modules/Saga/Saga.psm1",
+    "Old": " -and\n                -not $this.Reserved\n",
+    "New": "\n",
+    "Expect": [
+      "SAGA:AC-RES-001"
+    ]
+  },
+  {
+    "Name": "pay-for-any-order",
+    "File": "modules/Saga/Saga.psm1",
+    "Old": "$_ -is [StockReserved] -and\n                $_.OrderId -ceq $this.OrderId -and\n",
+    "New": "$_ -is [StockReserved] -and\n",
+    "Expect": [
+      "SAGA:AC-RES-003"
+    ]
+  },
+  {
+    "Name": "pay-again",
+    "File": "modules/Saga/Saga.psm1",
+    "Old": " -and\n                $this.Attempt -eq 0\n",
+    "New": "\n",
+    "Expect": [
+      "SAGA:AC-RES-002",
+      "SAGA:AC-RES-003"
+    ]
+  },
+  {
+    "Name": "accept-stale-rejections",
+    "File": "modules/Saga/Saga.psm1",
+    "Old": "                $_.Attempt -eq $this.Attempt -and\n",
+    "New": "",
+    "Expect": [
+      "SAGA:AC-RETRY-002"
+    ]
+  },
+  {
+    "Name": "retry-without-the-switch",
+    "File": "modules/Saga/Saga.psm1",
+    "Old": "if ($this.Context.PaymentRetry -and $this.Attempt -eq 1) {",
+    "New": "if ($this.Attempt -eq 1) {",
+    "Expect": [
+      "SAGA:AC-COMP-001"
+    ]
+  },
+  {
+    "Name": "retry-forever",
+    "File": "modules/Saga/Saga.psm1",
+    "Old": "if ($this.Context.PaymentRetry -and $this.Attempt -eq 1) {",
+    "New": "if ($this.Context.PaymentRetry) {",
+    "Expect": [
+      "SAGA:AC-RETRY-002",
+      "SAGA:AC-COMP-002"
+    ]
+  },
+  {
+    "Name": "release-twice",
+    "File": "modules/Saga/Saga.psm1",
+    "Old": " -and\n                -not $this.Releasing\n",
+    "New": "\n",
+    "Expect": [
+      "SAGA:AC-COMP-001",
+      "SAGA:AC-COMP-002",
+      "SAGA:AC-RETRY-002"
+    ]
+  },
+  {
+    "Name": "cancel-twice",
+    "File": "modules/Saga/Saga.psm1",
+    "Old": " -and\n                -not $this.Cancelled\n",
+    "New": "\n",
+    "Expect": [
+      "SAGA:AC-COMP-001",
+      "SAGA:AC-COMP-002"
+    ]
+  }
+]

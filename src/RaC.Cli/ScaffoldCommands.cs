@@ -18,7 +18,7 @@ internal static class ScaffoldCommands
     public const string Help = """
         rac scaffold --spec <project> --target <name>|all [--profile <target>/<version>/<profile>] [--out <dir>] [--diff] [--json]
                                                       create or update the workspace of a specification in other languages:
-                                                      its failing tests and, in Rust, TypeScript and Python, the types of its product.
+                                                      its failing tests and, in every language but C#, the types of its product.
                                                       Your files are never changed. --diff shows what would happen
         rac model --spec <project>                    show the criteria and the C# product that a specification describes
           options: --configuration <name>  --framework <tfm>

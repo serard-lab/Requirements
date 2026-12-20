@@ -27,10 +27,10 @@ public sealed class PowerShellPack : TemplatePack<PowerShellProfile>
         new("mcr.microsoft.com/dotnet/sdk:11.0", "sha256:2a660309f71c98a08ed4f643fa97af262918c1ceb692121c05b08ad9b5e36e01"));
 
     /// <summary>Source for PowerShell 7.6, the LTS line, tested on 7.6 and on 7.7.</summary>
-    public static PowerShellVersion PowerShell76 { get; } = new("powershell76", "1.0.0", "sha256:8996cefe478da111b6ae3a2ba4d455d0b33520546019518d3a95e13606677808",
+    public static PowerShellVersion PowerShell76 { get; } = new("powershell76", "1.1.0", "sha256:9cdea97a8bc2aafecd15b37f496b7de1b066441c6053d532ab3a0684abc1b4a6",
         PowerShell: "7.6", [PowerShell76Runtime, PowerShell77Runtime], Pester: "6.3.0", ScriptAnalyzer: "1.25.0");
 
-    public static PowerShellVersion PowerShell77 { get; } = new("powershell77", "1.0.0", "sha256:ae205f468aef115e193d629419a67f30e1c7b44e62985151cd0e4ddc04e71c17",
+    public static PowerShellVersion PowerShell77 { get; } = new("powershell77", "1.1.0", "sha256:9e53ba3355d0fe91aee3f1ef0bf3f62e6f34aec533b8d9a97824f49f4b246b8b",
         PowerShell: "7.7", [PowerShell77Runtime], Pester: "6.3.0", ScriptAnalyzer: "1.25.0");
 
     public PowerShellPack() : this([]) { }

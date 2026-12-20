@@ -1,7 +1,7 @@
-# Runs what needs a container engine, through rac: the examples in Rust, TypeScript, Python and PHP, the local
-# registries and the golden workspaces of the template packs. Each step runs a script of scripts/. The images job first
-# builds the toolchain images of each target, or finds them in the Actions cache, and the jobs that test load them from
-# there. These runs take long. They run on main, every night and on request. A pull request runs the examples
+# Runs what needs a container engine, through rac: the examples in Rust, TypeScript, Python, PHP and PowerShell, the
+# local registries and the golden workspaces of the template packs. Each step runs a script of scripts/. The images job
+# first builds the toolchain images of each target, or finds them in the Actions cache, and the jobs that test load them
+# from there. These runs take long. They run on main, every night and on request. A pull request runs the examples
 # and the golden workspaces, so that each example in each language and the scaffolding are tested before a merge, unless
 # it changes only documentation, the VS Code extension or ci.yml. The registries run on main, every night and on request.
 name: Container tests
@@ -102,6 +102,7 @@ jobs:
           - { lang: TypeScript, target: typescript }
           - { lang: Python, target: python }
           - { lang: PHP, target: php }
+          - { lang: PowerShell, target: powershell }
     steps:
       - uses: actions/checkout@v7
       - uses: actions/download-artifact@v8

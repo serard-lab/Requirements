@@ -1,0 +1,24 @@
+{
+  "component": "SAGA",
+  "profile": "powershell/powershell76/pester",
+  "generator": "1.1.0",
+  "specification": "../Saga.Rac/Saga.Rac.csproj",
+  "generated": {
+    "modules/Saga/Saga.Types.psm1": "sha256:96ef6e8d930651053ba7f60337fbea33199e1bc77e066386e04e012afde77cd3",
+    "modules/Saga/Types/GlobalUsings.g.cs": "sha256:88c9b7933d64935d045b77b05b8bd98ba29a9cefa1265ab7d2bf44dd4c42243c",
+    "requirements/Saga.Requirements.g.psd1": "sha256:2e6bf4c6689867b742ef87dee569a7aa5b6877f47c57c3b79b9c39bebbba6dea"
+  },
+  "sources": {
+    "tests/AC-COMP-001.Tests.ps1": "SAGA:AC-COMP-001",
+    "tests/AC-COMP-002.Tests.ps1": "SAGA:AC-COMP-002",
+    "tests/AC-COMP-003.Tests.ps1": "SAGA:AC-COMP-003",
+    "tests/AC-COMP-004.Tests.ps1": "SAGA:AC-COMP-004",
+    "tests/AC-COMP-005.Tests.ps1": "SAGA:AC-COMP-005",
+    "tests/AC-COMP-006.Tests.ps1": "SAGA:AC-COMP-006",
+    "tests/AC-RES-001.Tests.ps1": "SAGA:AC-RES-001",
+    "tests/AC-RES-002.Tests.ps1": "SAGA:AC-RES-002",
+    "tests/AC-RES-003.Tests.ps1": "SAGA:AC-RES-003",
+    "tests/AC-RETRY-001.Tests.ps1": "SAGA:AC-RETRY-001",
+    "tests/AC-RETRY-002.Tests.ps1": "SAGA:AC-RETRY-002"
+  }
+}

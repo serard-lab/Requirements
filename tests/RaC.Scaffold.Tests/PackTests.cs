@@ -30,7 +30,7 @@ public sealed class PackTests
     [TestMethod]
     [DataRow("csharp", "Result.Requirements/Acceptance.g.cs")]
     [DataRow("php", "packages/result-requirements/src/Ids.php", "rac.test-index.g.json")]
-    [DataRow("powershell", "requirements/Result.Requirements.g.psd1")]
+    [DataRow("powershell", "modules/Result/Result.Types.psm1", "modules/Result/Types/GlobalUsings.g.cs", "requirements/Result.Requirements.g.psd1")]
     [DataRow("python", "packages/result-requirements/src/result_requirements/ids_g.py")]
     [DataRow("rust", "crates/result_acceptance/tests/acceptance/main.rs", "crates/result_requirements/src/ids.rs", "rac.test-index.g.json")]
     [DataRow("typescript", "packages/result-requirements/src/ids.g.ts")]

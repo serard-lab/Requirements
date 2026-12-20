@@ -6,8 +6,9 @@ namespace RaC.Templates.PowerShell.PowerShell76.Pester;
 
 /// <summary>
 /// PowerShell 7.6 with Pester: build.ps1, which runs PSScriptAnalyzer and the Pester tests of tests/, the catalogue in
-/// requirements/, and one Containerfile per PowerShell line, 7.6 and 7.7. Pester writes the JUnit report, whose test names
-/// are the qualified IDs. Its expected output is in Golden/.
+/// requirements/, the product's module in modules/, whose C# types it compiles when it is imported, and one Containerfile
+/// per PowerShell line, 7.6 and 7.7. Pester writes the JUnit report, whose test names are the qualified IDs. Its expected
+/// output is in Golden/.
 /// </summary>
 public class PowerShell76PesterProfile : PowerShellProfile
 {
@@ -22,6 +23,10 @@ public class PowerShell76PesterProfile : PowerShellProfile
         new AnalyzerSettings(),
         new ToolchainFile<PowerShellWorkspace>(),
         new ToolchainImage(),
+        new ModuleManifest(),
+        new ModuleLoader(),
+        new GlobalUsings(),
+        new ModuleSources(),
         new Catalogue(),
         new ContractTest()
     ];

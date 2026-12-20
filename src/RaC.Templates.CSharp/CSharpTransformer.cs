@@ -13,14 +13,18 @@ namespace RaC.Templates.CSharp;
 /// <see cref="Project"/> writes it as C#. Reading what it wrote gives the same model. Neither direction carries
 /// behaviour: a body is not read, and a projected one throws.
 /// </summary>
-public sealed class CSharpTransformer : ITransformer
+/// <param name="suffix">
+/// The end of each component's namespace, such as .CSharp in Builder.CSharp. The PowerShell pack writes the C# of its
+/// modules under .PowerShell, so that a process can load both.
+/// </param>
+public sealed class CSharpTransformer(string suffix = CSharpTransformer.Suffix) : ITransformer
 {
     /// <summary>The end of a product project's name, such as Builder.CSharp.</summary>
     public const string Suffix = ".CSharp";
 
     /// <summary>One file per type. A type that simulates a .NET type has none: C# uses the .NET type.</summary>
     public IReadOnlyList<PlannedFile> Project(ProductModel product) =>
-        [.. product.Types.Where(type => type.Simulates == null).Select(type => new PlannedFile($"{type.Name}.cs", Source(product, type).Text.TrimEnd('\n') + "\n"))];
+        [.. product.Types.Where(type => type.Simulates == null).Select(type => new PlannedFile($"{type.Name}.cs", Source(product, type, suffix).Text.TrimEnd('\n') + "\n"))];
 
     /// <summary>Reads every public type of a product's assembly, and the members that code outside it can use. No code of the product runs.</summary>
     /// <param name="subject">The type that the specification describes, such as AbstractBuilder&lt;TClass&gt;. Its assembly is the product.</param>
@@ -35,12 +39,12 @@ public sealed class CSharpTransformer : ITransformer
 
     // ---- The model as C# ----
 
-    private static Code Source(ProductModel product, ProductType type)
+    private static Code Source(ProductModel product, ProductType type, string suffix)
     {
         var usings = type.Uses().Where(component => component != product.Name).Order(StringComparer.Ordinal)
-            .Select(component => Code.Of($"using {Namespace(component)};\n")).ToArray();
+            .Select(component => Code.Of($"using {Namespace(component, suffix)};\n")).ToArray();
         return Code.Of($$"""
-            {{Code.Join(Code.Empty, usings)}}{{(usings.Length > 0 ? Code.Of($"\n") : Code.Empty)}}namespace {{Namespace(product.Name)}};
+            {{Code.Join(Code.Empty, usings)}}{{(usings.Length > 0 ? Code.Of($"\n") : Code.Empty)}}namespace {{Namespace(product.Name, suffix)}};
 
             {{Declaration(product, type)}}
             """);
@@ -216,7 +220,7 @@ public sealed class CSharpTransformer : ITransformer
 
     private static Code List(IEnumerable<Code> items) => Code.Join(Code.Of($", "), items);
 
-    private static Code Namespace(string component) => Code.Join(Code.Of($"."), (component + Suffix).Split('.').Select(Identifier));
+    private static Code Namespace(string component, string suffix) => Code.Join(Code.Of($"."), (component + suffix).Split('.').Select(Identifier));
 
     private static Code Identifier(string name) => CSharpLanguage.Instance.Identifier(name);
 

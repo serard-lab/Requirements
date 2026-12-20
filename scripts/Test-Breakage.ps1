@@ -15,15 +15,21 @@ The breakage file, when it is not next to the example.
 Wildcard pattern on the breakages' names. Defaults to every breakage.
 .PARAMETER Rac
 The rac executable. Defaults to .rac/bin/rac.
+.PARAMETER ThrottleLimit
+How many breakages run at once, each in its own copy of the example and its own container. Defaults to 1. The memory
+of the container engine bounds it.
 .EXAMPLE
 ./scripts/Test-Breakage.ps1 -Example examples/Builder/Builder.Rust
+.EXAMPLE
+./scripts/Test-Breakage.ps1 -Example examples/Builder/Builder.PowerShell -ThrottleLimit 3
 #>
 [CmdletBinding(SupportsShouldProcess)]
 param(
     [Parameter(Mandatory)][string]$Example,
     [string]$Breakages,
     [string]$Name,
-    [string]$Rac
+    [string]$Rac,
+    [ValidateRange(1, 16)][int]$ThrottleLimit
 )
 Import-Module ([IO.Path]::Combine($PSScriptRoot, 'lib/Test-Breakage.psm1')) -ErrorAction Stop
 Test-Breakage -WorkspaceRoot (Split-Path $PSScriptRoot -Parent) @PSBoundParameters
