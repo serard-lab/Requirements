@@ -2,6 +2,7 @@
   "component": "SAGA",
   "profile": "php/php85/phpunit",
   "generator": "1.1.0",
+  "specification": "../Saga.Rac/Saga.Rac.csproj",
   "generated": {
     "packages/saga-requirements/src/Ids.php": "sha256:f1dfcf4c6568eebfb5f11efcd1b88faf84ee162e2b92a6986eff3b44ba5faa4f",
     "rac.test-index.g.json": "sha256:e4d1d7ab926b2c1599836e137ae7e2f0d713b2d76a638f6e00299f6cc9e5f74c"

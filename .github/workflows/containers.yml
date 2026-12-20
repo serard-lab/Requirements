@@ -1,11 +1,19 @@
-# Runs what needs a container engine, through rac: the examples in Rust, TypeScript, Python and PHP, the local
-# registries and the golden workspaces of the template packs. Each step runs a script of scripts/. These runs build the
-# toolchain images and take long, so they run on main, every night and on request, not on each pull request.
+# Runs what needs a container engine, through rac: the examples in Rust, TypeScript, Python, PHP and PowerShell, the
+# local registries and the golden workspaces of the template packs. Each step runs a script of scripts/. The images job
+# first builds the toolchain images of each target, or finds them in the Actions cache, and the jobs that test load them
+# from there. These runs take long. They run on main, every night and on request. A pull request runs the examples
+# and the golden workspaces, so that each example in each language and the scaffolding are tested before a merge, unless
+# it changes only documentation, the VS Code extension or ci.yml. The registries run on main, every night and on request.
 name: Container tests
 
 on:
   push:
     branches: [main]
+  pull_request:
+    paths-ignore:
+      - '**.md'
+      - 'tools/vscode-rac/**'
+      - '.github/workflows/ci.yml'
   schedule:
     - cron: '0 3 * * *'
   workflow_dispatch:
@@ -28,6 +36,8 @@ jobs:
     name: Build rac
     runs-on: ubuntu-latest
     timeout-minutes: 30
+    outputs:
+      images: ${{ steps.images.outputs.targets }}
     steps:
       - uses: actions/checkout@v7
       - name: Publish rac in a container
@@ -40,16 +50,30 @@ jobs:
           include-hidden-files: true
           if-no-files-found: error
           retention-days: 1
+      # The targets of the jobs below, for the images job.
+      - id: images
+        name: List the toolchain images
+        shell: pwsh
+        run: |
+          $targets = 'csharp', 'php', 'powershell', 'python', 'rust', 'typescript'
+          $found = ./scripts/Get-ToolchainImage.ps1 -Target $targets
+          $found | Format-Table Target, Key, @{ n = 'Images'; e = { $_.Images.Count } } -AutoSize | Out-String -Width 240
+          "targets=$(ConvertTo-Json -InputObject @($found.Target) -Compress)" >> $env:GITHUB_OUTPUT
 
-  examples:
-    name: Examples (${{ matrix.lang }})
+  # Builds the toolchain images of each target once, and keeps them in the Actions cache, under a key made from their
+  # names, which follow their Containerfiles. The jobs below wait for it and load them, so that they all test with the
+  # same images and none pulls or builds one. A target that the cache already has is not built again. The nightly run on
+  # the default branch keeps the entries that pull requests read; other runs keep theirs to themselves.
+  images:
+    name: Images (${{ matrix.target }})
     needs: rac
+    if: needs.rac.outputs.images != '[]'
     runs-on: ubuntu-latest
-    timeout-minutes: 120
+    timeout-minutes: 60
     strategy:
       fail-fast: false
       matrix:
-        lang: [Rust, TypeScript, Python, PHP]
+        target: ${{ fromJSON(needs.rac.outputs.images) }}
     steps:
       - uses: actions/checkout@v7
       - uses: actions/download-artifact@v8
@@ -58,6 +82,40 @@ jobs:
           path: .rac/bin
       # Artifacts do not keep the mode of a file.
       - run: chmod +x .rac/bin/rac
+      - uses: ./.github/actions/toolchain-images
+        with:
+          target: ${{ matrix.target }}
+          build: true
+
+  examples:
+    name: Examples (${{ matrix.lang }})
+    # After the images, even when one failed to build: the job then builds it, and the other targets still run.
+    needs: [rac, images]
+    if: ${{ !cancelled() && needs.rac.result == 'success' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { lang: Rust, target: rust }
+          - { lang: TypeScript, target: typescript }
+          - { lang: Python, target: python }
+          - { lang: PHP, target: php }
+          - { lang: PowerShell, target: powershell }
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/download-artifact@v8
+        with:
+          name: rac
+          path: .rac/bin
+      - run: chmod +x .rac/bin/rac
+      # The images that the images job keeps in the cache. Without them, rac builds them as usual.
+      - name: Load the toolchain images
+        continue-on-error: true
+        uses: ./.github/actions/toolchain-images
+        with:
+          target: ${{ matrix.target }}
       # Builder takes Result from the repository's Registries, so Result is published first.
       - name: Result
         shell: pwsh
@@ -80,7 +138,8 @@ jobs:
 
   registries:
     name: Registry (${{ matrix.target }})
-    needs: rac
+    needs: [rac, images]
+    if: ${{ !cancelled() && needs.rac.result == 'success' && github.event_name != 'pull_request' }}
     runs-on: ubuntu-latest
     timeout-minutes: 90
     strategy:
@@ -94,19 +153,25 @@ jobs:
           name: rac
           path: .rac/bin
       - run: chmod +x .rac/bin/rac
+      - name: Load the toolchain images
+        continue-on-error: true
+        uses: ./.github/actions/toolchain-images
+        with:
+          target: ${{ matrix.target }}
       - name: Publish and use a package
         shell: pwsh
         run: ./scripts/Test-Registry.ps1 -Target ${{ matrix.target }} | Format-List
 
   golden:
     name: Golden workspaces (${{ matrix.target }})
-    needs: rac
+    needs: [rac, images]
+    if: ${{ !cancelled() && needs.rac.result == 'success' }}
     runs-on: ubuntu-latest
     timeout-minutes: 120
     strategy:
       fail-fast: false
       matrix:
-        target: [csharp, php, python, rust, typescript]
+        target: [csharp, php, powershell, python, rust, typescript]
     steps:
       - uses: actions/checkout@v7
       - uses: actions/download-artifact@v8
@@ -114,6 +179,11 @@ jobs:
           name: rac
           path: .rac/bin
       - run: chmod +x .rac/bin/rac
+      - name: Load the toolchain images
+        continue-on-error: true
+        uses: ./.github/actions/toolchain-images
+        with:
+          target: ${{ matrix.target }}
       - name: Build, run and lint
         shell: pwsh
         run: ./scripts/Test-GoldenWorkspace.ps1 -Name '${{ matrix.target }}/*' | Format-List

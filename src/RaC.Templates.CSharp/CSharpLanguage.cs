@@ -1,4 +1,3 @@
-using System.Text;
 using System.Text.RegularExpressions;
 using RaC.Scaffold.Languages;
 using RaC.Scaffold.Rendering;
@@ -37,30 +36,20 @@ public sealed partial class CSharpLanguage : ILanguage
             : Code.Escaped(Keywords.Contains(name) ? "@" + name : name);
     }
 
-    /// <summary>A regular string literal, in double quotes.</summary>
-    public Code Literal(string value)
+    /// <summary>
+    /// A regular string literal, in double quotes. Control characters, line separators, direction marks and broken pairs
+    /// are escaped: they would be invisible, or end the literal, as C# also reads U+0085, U+2028 and U+2029 as new lines.
+    /// </summary>
+    public Code Literal(string value) => Code.Escaped('"' + StringLiteral.Body(value, c => c switch
     {
-        var result = new StringBuilder().Append('"');
-        for (var i = 0; i < value.Length; i++)
-        {
-            var c = value[i];
-            if (char.IsSurrogatePair(value, i)) result.Append(c).Append(value[++i]);
-            else if (c is '"' or '\\') result.Append('\\').Append(c);
-            else if (c == '\n') result.Append(@"\n");
-            else if (c == '\r') result.Append(@"\r");
-            else if (c == '\t') result.Append(@"\t");
-            else if (c == '\0') result.Append(@"\0");
-            // Control characters, line separators, direction marks and broken pairs would be invisible, or end the
-            // literal: C# also reads U+0085, U+2028 and U+2029 as new lines.
-            else if (char.IsControl(c) || char.IsSurrogate(c) || Invisible().IsMatch(c.ToString())) result.Append($@"\u{(int)c:x4}");
-            else result.Append(c);
-        }
-        return Code.Escaped(result.Append('"').ToString());
-    }
+        '"' or '\\' => "\\" + (char)c,
+        '\n' => @"\n",
+        '\r' => @"\r",
+        '\t' => @"\t",
+        '\0' => @"\0",
+        _ => null
+    }, code => code > 0xFFFF ? $@"\U{code:x8}" : $@"\u{code:x4}") + '"');
 
     [GeneratedRegex(@"\A[A-Za-z_][A-Za-z0-9_]*\z")]
     private static partial Regex IdentifierPattern();
-
-    [GeneratedRegex(@"[\p{Cf}\p{Zl}\p{Zp}]")]
-    private static partial Regex Invisible();
 }

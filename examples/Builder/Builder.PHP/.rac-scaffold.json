@@ -2,6 +2,7 @@
   "component": "BUILDER",
   "profile": "php/php85/phpunit",
   "generator": "1.1.0",
+  "specification": "../Builder.Rac/Builder.Rac.csproj",
   "generated": {
     "packages/builder-requirements/src/Ids.php": "sha256:45298085193d7c348c0b3a1054932818845c9b6b84afd391a45dc8ee07e6d0f3",
     "rac.test-index.g.json": "sha256:96fd59d8171179515e7345c88d8f7c2de14c4e547602bcaf4fcad741f76729c2"

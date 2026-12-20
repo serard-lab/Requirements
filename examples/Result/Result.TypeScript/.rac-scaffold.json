@@ -2,6 +2,7 @@
   "component": "RESULT",
   "profile": "typescript/ts7/vitest",
   "generator": "1.3.0",
+  "specification": "../Result.Rac/Result.Rac.csproj",
   "generated": {
     "packages/result-requirements/src/ids.g.ts": "sha256:7d8292023602c0998604f71c73c4fce9b71a8d96ff94cfd2ed3ab752bcde89f2"
   },

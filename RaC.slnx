@@ -7,6 +7,7 @@
   <Project Path="src/RaC.Scaffold/RaC.Scaffold.csproj" />
   <Project Path="src/RaC.Templates.CSharp/RaC.Templates.CSharp.csproj" />
   <Project Path="src/RaC.Templates.PHP/RaC.Templates.PHP.csproj" />
+  <Project Path="src/RaC.Templates.PowerShell/RaC.Templates.PowerShell.csproj" />
   <Project Path="src/RaC.Templates.Python/RaC.Templates.Python.csproj" />
   <Project Path="src/RaC.Templates.Rust/RaC.Templates.Rust.csproj" />
   <Project Path="src/RaC.Templates.TypeScript/RaC.Templates.TypeScript.csproj" />

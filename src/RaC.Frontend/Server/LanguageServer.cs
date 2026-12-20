@@ -103,23 +103,29 @@ public sealed partial class LanguageServer
         {
             state = "loading";
             message = null;
-            var manifests = Manifest.ForSpecifications(Manifest.Discover(root, configuration, framework));
-            var outdated = manifests.Count == 0 || manifests.Any(m => m.ProjectFile is { } project && File.Exists(project) &&
-                File.GetLastWriteTimeUtc(project) > File.GetLastWriteTimeUtc(m.File));
+            var manifests = Specifications();
+            var outdated = manifests.Count == 0 || Projects.Any(project => !manifests.Any(m => PathComparer.Equals(m.ProjectFile, project))) ||
+                manifests.Any(m => m.ProjectFile is { } project && File.Exists(project) && File.GetLastWriteTimeUtc(project) > File.GetLastWriteTimeUtc(m.File));
             if (outdated && build)
             {
                 state = "building";
                 await PublishAsync();
                 await BuildAsync();
-                manifests = Manifest.ForSpecifications(Manifest.Discover(root, configuration, framework));
+                manifests = Specifications();
             }
             if (manifests.Count == 0)
                 throw new InvalidDataException($"No specification project was built for {configuration} {framework}. Build the workspace first.");
+            var clock = Stopwatch.StartNew();
             workspace?.Dispose();
             workspace = ManifestWorkspace.Load(root, manifests, verify: false);
+            Remember(manifests);
+            log.WriteLine($"Loaded {manifests.Count} projects of the {configuration} {framework} build in {clock.Elapsed.TotalSeconds:0.0} s: " +
+                $"{string.Join(", ", manifests.Select(m => m.Name))}." + (RebuildOnChange ? " A saved change builds its projects again." : ""));
             cache.Trees.Clear();
             ApplyOpen();
+            clock.Restart();
             await ReadAsync(CancellationToken.None);
+            log.WriteLine($"Read the specifications in {clock.Elapsed.TotalSeconds:0.0} s: {model!.Sites.Count} sites, {model.Diagnostics.Count} diagnostics.");
             state = "ready";
             // A file that changed while the workspace loaded is read again.
             ApplyOpen();
@@ -135,22 +141,24 @@ public sealed partial class LanguageServer
         await PublishAsync();
     }
 
+    // Only the framework that the server reads: RacFramework leaves a project that does not target it, such as a
+    // netstandard2.0 source generator, with its own (Directory.Build.targets).
     private async Task BuildAsync()
     {
-        var solution = Directory.EnumerateFiles(root, "*.slnx").Concat(Directory.EnumerateFiles(root, "*.sln")).FirstOrDefault();
-        var start = new ProcessStartInfo("dotnet") { WorkingDirectory = root, RedirectStandardOutput = true, RedirectStandardError = true, UseShellExecute = false };
-        // Every framework: a solution can hold projects that only target netstandard2.0, such as a source generator.
-        foreach (var argument in new[] { "build", solution ?? root, "-c", configuration, "--nologo", "-v", "quiet" })
-            start.ArgumentList.Add(argument);
-        log.WriteLine($"> dotnet {string.Join(' ', start.ArgumentList)}");
-        using var process = Process.Start(start) ?? throw new InvalidOperationException("Cannot start dotnet.");
-        // The output goes to the log, never to the protocol's stream.
-        var output = process.StandardOutput.ReadToEndAsync();
-        var error = process.StandardError.ReadToEndAsync();
-        await process.WaitForExitAsync();
-        log.Write(await output);
-        log.Write(await error);
-        if (process.ExitCode != 0) throw new InvalidOperationException($"The build failed with exit code {process.ExitCode}. See the RaC output.");
+        await builds.WaitAsync();
+        try
+        {
+            var targets = Targets();
+            log.WriteLine($"Building {string.Join(", ", targets.Select(Path.GetFileNameWithoutExtension))} for {framework}: a project is newer than its manifest, or was not built.");
+            var clock = Stopwatch.StartNew();
+            foreach (var target in targets)
+            {
+                var code = await RunDotnetAsync(["build", target, "-c", configuration, $"-p:RacFramework={framework}", "--nologo", "-v", "quiet"]);
+                if (code != 0) throw new InvalidOperationException($"The build of {Path.GetFileNameWithoutExtension(target)} failed with exit code {code}. See the RaC output.");
+            }
+            log.WriteLine($"Built in {clock.Elapsed.TotalSeconds:0.0} s.");
+        }
+        finally { builds.Release(); }
     }
 
     private async Task ReadAsync(CancellationToken cancel)
@@ -260,14 +268,23 @@ public sealed partial class LanguageServer
         return File.Exists(path) ? ChangeAsync(path, File.ReadAllText(path)) : Task.CompletedTask;
     }
 
+    // The editor's file watcher: a build wrote a manifest, or a source, a project file or a Directory.* file changed.
     private async Task DidChangeWatchedFiles(JsonNode? parameters, CancellationToken cancel)
     {
         foreach (var change in parameters?["changes"]?.AsArray() ?? [])
         {
             var path = PathOf(change!["uri"]!.GetValue<string>());
             var name = Path.GetFileName(path);
-            if (name == Manifest.FileName || name.EndsWith("proj", StringComparison.OrdinalIgnoreCase) ||
-                name.StartsWith("Directory.", StringComparison.OrdinalIgnoreCase))
+            // A build, the server's own or another, such as the checks on the host: read again only if it says something new.
+            if (name == Manifest.FileName)
+            {
+                ScheduleManifestCheck();
+                continue;
+            }
+            if (ManifestChanges.IsBuildOutput(root, path)) continue;
+            var project = name.EndsWith("proj", StringComparison.OrdinalIgnoreCase) || name.StartsWith("Directory.", StringComparison.OrdinalIgnoreCase);
+            if (RebuildOnChange && (project || name.EndsWith(".cs", StringComparison.OrdinalIgnoreCase))) QueueRebuild(path);
+            else if (project)
             {
                 Reload();
                 return;
@@ -289,8 +306,12 @@ public sealed partial class LanguageServer
         try { known = workspace == null || Apply(path, text); }
         finally { gate.Release(); }
         if (known) Schedule();
+        // Saved, a new file builds its project again, which adds it.
         else if (unknown.Add(path) && IsUnder(path))
-            await rpc.NotifyAsync("window/showMessage", new { type = 3, message = $"Build once so that RaC reads {Relative(path)}." });
+        {
+            if (RebuildOnChange) log.WriteLine($"{Relative(path)} is in no build yet: RaC reads it once its project is built again, after it is saved.");
+            else await rpc.NotifyAsync("window/showMessage", new { type = 3, message = $"Build once so that RaC reads {Relative(path)}." });
+        }
     }
 
     // Puts the text into every project that compiles the file. False when no project does.

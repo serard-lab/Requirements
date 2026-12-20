@@ -13,6 +13,7 @@
     <ProjectReference Include="../../src/RaC.Scaffold/RaC.Scaffold.csproj" />
     <ProjectReference Include="../../src/RaC.Templates.CSharp/RaC.Templates.CSharp.csproj" />
     <ProjectReference Include="../../src/RaC.Templates.PHP/RaC.Templates.PHP.csproj" />
+    <ProjectReference Include="../../src/RaC.Templates.PowerShell/RaC.Templates.PowerShell.csproj" />
     <ProjectReference Include="../../src/RaC.Templates.Python/RaC.Templates.Python.csproj" />
     <ProjectReference Include="../../src/RaC.Templates.Rust/RaC.Templates.Rust.csproj" />
     <ProjectReference Include="../../src/RaC.Templates.TypeScript/RaC.Templates.TypeScript.csproj" />

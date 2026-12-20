@@ -1,28 +1,10 @@
 using System.Text.Json.Nodes;
 using System.Xml.Linq;
+using RaC.Scaffold;
 using RaC.Scaffold.Files;
 using RaC.Scaffold.Rendering;
 
 namespace RaC.Templates.PHP.Php84.PHPUnit.Templates;
-
-/// <summary>.gitattributes: LF in every text file, as the generated files have.</summary>
-public class GitAttributes : PhpTemplate
-{
-    public override IEnumerable<PlannedFile> Plan(PhpWorkspace workspace) => [File(".gitattributes", Code.Of($"* text=auto eol=lf"))];
-}
-
-/// <summary>
-/// .gitignore: what rac and the tools write into the workspace, such as the test results in .rac and the dependencies
-/// that rac install puts where editors find them.
-/// </summary>
-public class GitIgnore : PhpTemplate
-{
-    public override IEnumerable<PlannedFile> Plan(PhpWorkspace workspace) => [File(".gitignore", Code.Of($"""
-        .rac/
-        vendor/
-        .php-cs-fixer.cache
-        """))];
-}
 
 /// <summary>
 /// The root composer.json: the product and the requirements package from a path repository, PHPUnit, and the tests'
@@ -83,31 +65,15 @@ public class PhpUnitConfig : PhpTemplate
 }
 
 /// <summary>
-/// rac.toolchain.json: the PHP lines that rac test runs, each built from a Containerfile of the workspace, and the package
-/// that rac publish copies.
-/// </summary>
-public class Toolchain : PhpTemplate
-{
-    public override IEnumerable<PlannedFile> Plan(PhpWorkspace workspace)
-    {
-        var versions = new JsonObject();
-        foreach (var runtime in workspace.Version.Runtimes) versions[runtime.Version] = new JsonObject { ["build"] = PhpWorkspace.Containerfile(runtime) };
-        var settings = new JsonObject { ["target"] = "php", ["default"] = workspace.Version.Php, ["versions"] = versions };
-        if (workspace.Product != null) settings["publish"] = new JsonArray(workspace.Product.Package);
-        return [Json("rac.toolchain.json", settings)];
-    }
-}
-
-/// <summary>
 /// One Containerfile per PHP line: the official PHP image, Composer copied from its own image, and unzip, which Composer
 /// needs to unpack packages. Every image is pinned by digest, so the workspace needs nothing else to run.
 /// </summary>
 public class ToolchainImage : PhpTemplate
 {
     public override IEnumerable<PlannedFile> Plan(PhpWorkspace workspace) =>
-        workspace.Version.Runtimes.Select(runtime => File(PhpWorkspace.Containerfile(runtime), Content(workspace, runtime)));
+        workspace.Runtimes.Select(runtime => File(workspace.Containerfile(runtime), Content(workspace, runtime)));
 
-    protected virtual Code Content(PhpWorkspace workspace, PhpRuntime runtime) => Code.Of($$"""
+    protected virtual Code Content(PhpWorkspace workspace, Runtime runtime) => Code.Of($$"""
         # The image that rac test runs this workspace in. rac.toolchain.json names this file.
         FROM {{runtime.Image.Reference}}
         COPY --from={{workspace.Version.Composer.Reference}} /usr/bin/composer /usr/bin/composer

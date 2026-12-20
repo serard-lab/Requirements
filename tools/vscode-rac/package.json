@@ -1,16 +1,18 @@
 {
   "name": "rac-links",
   "displayName": "RaC Links",
-  "description": "Explore and edit native RaC traces as diagrams, and navigate related C# declarations.",
+  "description": "Explore RaC diagrams from C# and PHP, edit specifications and navigate related C# declarations.",
   "publisher": "rac-local",
-  "version": "0.9.0",
+  "version": "0.10.0",
   "license": "MIT",
   "engines": {
     "vscode": "^1.91.0"
   },
   "activationEvents": [
     "onLanguage:csharp",
-    "workspaceContains:RaC.slnx"
+    "onLanguage:php",
+    "workspaceContains:RaC.slnx",
+    "workspaceContains:.rac/trace.net*.json"
   ],
   "main": "./extension.js",
   "categories": [
@@ -39,7 +41,7 @@
           ],
           "default": "afterSave",
           "scope": "resource",
-          "description": "Run the checks that rebuild the trace after a specification, product or test file is saved, or only on request. Diagram edits are not saved, so they start no run by themselves."
+          "description": "Run the checks that rebuild the trace after a specification, product or test file is saved, or only on request. Diagram edits are not saved, so they start no run by themselves. With manual, a RaC server on the host builds the projects of a saved change itself, as it always does in the container."
         },
         "rac.server": {
           "type": "string",
@@ -57,6 +59,34 @@
           "scope": "machine-overridable",
           "description": "Where rac lsp runs: the server that reads the specifications from their sources and computes the diagram's edits."
         },
+        "rac.startServer": {
+          "type": "string",
+          "enum": [
+            "onStartup",
+            "onDiagram"
+          ],
+          "enumDescriptions": [
+            "Start rac lsp with VS Code, in a trusted folder that holds RaC.slnx or a RaC trace, so that the first diagram finds the live graph ready.",
+            "Start rac lsp when the first diagram opens."
+          ],
+          "default": "onStartup",
+          "scope": "resource",
+          "description": "When the RaC server starts. In the container, it restores and builds the solution first, which takes minutes."
+        },
+        "rac.containerBuild": {
+          "type": "string",
+          "enum": [
+            "keep",
+            "discard"
+          ],
+          "enumDescriptions": [
+            "Keep the container's build and the registry that it publishes to in named volumes, per workspace and framework, so that the next start builds only what changed, and nothing when the files that the build reads did not change.",
+            "Build from the start on every start, and drop the build with the container."
+          ],
+          "default": "keep",
+          "scope": "machine-overridable",
+          "description": "What happens to the build of the RaC server when it runs in the container (rac.server). The volumes are named rac-build-rac-<framework>-<workspace hash> and the same name with -registries-nuget-feed: remove them with podman volume rm to build from the start once."
+        },
         "rac.checkCommand": {
           "type": "string",
           "default": "dotnet run --project tests/RaC.Checks -c Release -f ${framework}",
@@ -67,7 +97,7 @@
           "type": "boolean",
           "default": true,
           "scope": "window",
-          "description": "Keep the diagram selection and the C# editor selection in step."
+          "description": "Keep the diagram selection and the C# or PHP editor selection in step."
         },
         "rac.frameworks": {
           "type": "array",
@@ -158,7 +188,7 @@
       "editor/context": [
         {
           "command": "rac.show",
-          "when": "editorLangId == csharp",
+          "when": "editorLangId == csharp || editorLangId == php",
           "group": "navigation@9"
         },
         {

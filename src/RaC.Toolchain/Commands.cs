@@ -1,5 +1,6 @@
 using System.ComponentModel;
 using System.Diagnostics;
+using System.Runtime.InteropServices;
 using System.Text;
 
 namespace RaC.Toolchain;
@@ -74,9 +75,19 @@ public sealed class HostCommands(TextWriter? output = null) : ICommands
     private static Process? Start(ProcessStartInfo start)
     {
         start.UseShellExecute = false;
+        start.CreateNoWindow = Windowless;
         try { return Process.Start(start); }
         catch (Win32Exception) { return null; }
     }
+
+    // rac without a console of its own, such as rac lsp that the editor starts detached so that it can remove its container
+    // after the protocol ends: Windows would give each console program that it starts, such as podman, a console window
+    // of its own, empty because its output goes through pipes. Without a window, a program still takes the pipes of rac.
+    // In a terminal, the programs share its console, and print there.
+    private static readonly bool Windowless = OperatingSystem.IsWindows() && GetConsoleWindow() == IntPtr.Zero;
+
+    [DllImport("kernel32.dll")]
+    private static extern IntPtr GetConsoleWindow();
 
     private static async Task WaitAsync(Process process, CancellationToken cancel)
     {

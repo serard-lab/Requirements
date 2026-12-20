@@ -72,15 +72,17 @@ scaffold  → trusted C# spec ─┘                                      ↓
 Dispatch `new`, `scaffold` and `templates` before the trace is loaded in [Program.cs](src/RaC.Cli/Program.cs), and keep `summary`, `links` and `impact` unchanged. Add `src/RaC.Scaffold` to [RaC.slnx](RaC.slnx) with references to Compiler, Graph and Sdk. Loading packs, reporting and file writes stay out of the packs.
 
 ```text
-src/RaC.Scaffold/          the engine, closed: it holds no template and no language
+src/RaC.Scaffold/          the engine, closed: it holds no language, and only the templates of Git's and RaC's files
   Scaffolder         the registered packs; plans a workspace with one profile
-  TemplatePack, Profile, FileTemplate   what a pack is made of (§3.2)
+  TemplatePack, Profile, FileTemplate, PackWorkspace   what a pack is made of (§3.2)
+  Templates/         GitAttributes, GitIgnore and ToolchainFile, which every pack uses
   Model/             SpecLoader, ModelBuilder, ScaffoldModel, NeutralType, Starters
-  Rendering/         Code (escaped text, built by an interpolated-string handler), Manifest (JSON, XML), Toml (values), Report
+  Rendering/         Code (escaped text, built by an interpolated-string handler), StringLiteral, Manifest (JSON, XML), Toml (values), Report
   Languages/         ILanguage (identifier and literal escaping) and Naming
   Verification/      PackVerifier (golden files, byte for byte) and StandardFixtures
 src/RaC.Templates.CSharp/       the C# pack, MIT-0: CSharpLanguage, CSharpPack, csharp14/mstest/ and csharp15/mstest/ (§3.2)
 src/RaC.Templates.PHP/          the PHP pack, MIT-0: PhpLanguage, PhpPack, php84/phpunit/ and php85/phpunit/ (§3.2)
+src/RaC.Templates.PowerShell/   the PowerShell pack, MIT-0: PowerShellLanguage, PowerShellPack, powershell76/pester/ and powershell77/pester/ (§3.2)
 src/RaC.Templates.Python/       the Python pack, MIT-0: PythonLanguage, PythonPack, and python315/pytest/ (§3.2)
 src/RaC.Templates.Rust/         the Rust pack, MIT-0: RustLanguage, RustPack, and rust1100/nextest/ (§3.2)
 src/RaC.Templates.TypeScript/   the TypeScript pack, MIT-0: TypeScriptLanguage, TypeScriptPack, and ts7/vitest/ (§3.2)
@@ -158,6 +160,8 @@ Outcome.Of(
 - **Saga.** Saga is complete in the same four languages, also from the C# product, and published at 0.1.0. Its tests run each check in the scopes where it applies, and they skip the four pending criteria, with the missing capability as the reason. Eight breakages of each product are caught.
 - **Not done.** The packs do not yet write the code that a test needs to run a generator, such as Composer's `post-autoload-dump` script: each example adds it by hand.
 
+**[added] Built on 2026-12-20: products in PowerShell.** `PowerShellTransformer` writes a product as the module `modules/<Name>`. PowerShell declares classes and enumerations, but no interface, record, generic type, abstract or protected member, or property with a body. It compiles C# with `Add-Type`, though, so a concept that PowerShell lacks is still simulated by a class, and that class is real C#: the transformer writes, with `CSharpTransformer`, each type that PowerShell cannot declare and every type that one of those mentions, in `Types/` under the namespace `<Name>.PowerShell`, with the C# names. The other types are PowerShell classes and enumerations in `<Name>.psm1`, and extension methods become methods of the type that they extend. `<Name>.Types.psm1`, a nested module of the manifest, compiles `Types/` into a DLL in a cache per user, then loads it, so the C# types exist before PowerShell reads the classes. [Saga.PowerShell](examples/Saga/Saga.PowerShell), [Result.PowerShell](examples/Result/Result.PowerShell) and [Builder.PowerShell](examples/Builder/Builder.PowerShell) are complete and run on 7.6 and 7.7: Saga's messages are C# records and `OrderSaga` a PowerShell class; Result is all C#; Builder's core is C#, and its builders are PowerShell classes that override the C# hooks, which the module `BuilderGen` writes with PowerShell's parser. Their 8, 10 and 17 breakages are all caught. [PLAN-PowerShell-Examples.md](PLAN-PowerShell-Examples.md) holds what the probes found.
+
 **Shapes keep the work small.** With six languages, one transformer per concept and language grows quickly. Each concept is instead lowered to a few shapes, and each language implements the shapes once. A language can still override a whole concept where it has a better idiom.
 
 | Concept | Example | Lowers to |
@@ -234,7 +238,7 @@ The workspace object of a pack, such as `TypeScriptWorkspace`, derives the names
 
 ### One contract in all six languages
 
-The TypeScript output below is what the real template class writes. The others show the intended output, with placeholders such as `@@IdSymbol@@` for the values their template classes will insert.
+Each output below is what the real template class writes for the Result fixture.
 
 The generated catalogue holds the failure message, for example `RESULT:AC-MAP-001 — Compare the result with the tabulated callback.` Editing a description therefore updates the message without touching user code.
 
@@ -269,20 +273,21 @@ test(AC_MAP_001.id, () => {
 });
 ```
 
-**PowerShell** · `ContractTest` → `tests/AC-MAP-001.Tests.ps1`
+**PowerShell** · `ContractTest` → `tests/AC-MAP-001.Tests.ps1` (built, `powershell76/pester`)
 
 ```powershell
 BeforeAll {
-    $Ids = Import-PowerShellDataFile -LiteralPath (Join-Path $PSScriptRoot @@IdsPathLiteral@@)
+    $Criteria = Import-PowerShellDataFile -LiteralPath (Join-Path $PSScriptRoot '../requirements/Result.Requirements.g.psd1')
 }
-Describe @@FeatureLiteral@@ {
-    It @@QualifiedIdLiteral@@ -Tag @@IdLiteral@@, @@FeatureLiteral@@ {
-        throw $Ids[@@IdLiteral@@].Failure
+
+Describe 'RESULT' {
+    It 'RESULT:AC-MAP-001' -Tag 'AC-MAP-001' {
+        throw $Criteria['AC-MAP-001'].Failure
     }
 }
 ```
 
-Discovery needs the ID and the feature before `BeforeAll` runs, so both are literals. In the `.psd1`, values are single-quoted with `'` doubled.
+`requirements/Result.Requirements.g.psd1` holds one hashtable per criterion, by local ID, with `Id`, `LocalId` and `Failure`. Pester discovers the tests before `BeforeAll` runs, so the IDs are literals. `Describe` takes the specification ID, which every criterion has, where a feature can be missing. The file name is the local ID unchanged, so that `AC-1-2` and `AC-12` never share one. `Literal` writes single quotes, with `'` and U+2018 to U+201B doubled, because PowerShell reads all of them as quotes. Text with a control or invisible character takes double quotes and backtick escapes, which also cover `$`, `` ` ``, `"` and U+201C to U+201E.
 
 **Rust** · `ContractTest` → `crates/result_acceptance/tests/acceptance/ac_map_001.rs` (built, `rust1100/nextest`)
 
@@ -351,16 +356,17 @@ def test_ac_map_001() -> None:
 
 ### 3.2 Packs as code: the engine, the packs and their profiles
 
-`RaC.Scaffold` is the engine. It is closed: it holds no template and no language, only what every pack uses. Each language is a pack in its own project, open to extension by ordinary C#.
+`RaC.Scaffold` is the engine. It is closed: it holds no language, only what every pack uses, and the only templates it holds are those of the files that belong to RaC or Git rather than to a language: `.gitattributes`, `.gitignore` and `rac.toolchain.json`. Each language is a pack in its own project, open to extension by ordinary C#.
 
 | Type | Role |
 | --- | --- |
-| `TemplatePack` | A target, such as `typescript`: its name, its profiles and their defaults. |
+| `TemplatePack` | A target, such as `typescript`: its name, its profiles and their defaults. `TemplatePack<TProfile>` merges the profiles that a team passes into the built-in ones. |
 | `Profile` | One version and variant, such as `ts7/vitest`: its `PackVersion` and `Plan(model)`. |
 | `Profile<TWorkspace>` | A profile made of templates, which all read one workspace object. `Replace<TOld>(templates, by)` swaps one template. |
 | `FileTemplate<TWorkspace>` | One kind of file. `File` and `Json` build `PlannedFile` values. |
 | `PackVersion` | The version's name, its `Generator` version and its `Output` digest (§6). A pack derives a record with its settings, such as `TypeScriptVersion` with Node, TypeScript, Vitest and the image. |
-| `ILanguage`, `Code` | Escaping, enforced by the compiler (§3). |
+| `PackWorkspace<TVersion>`, `Runtime` | The base of each pack's workspace object: the model, the version, the target, and its runtimes, lowest first, each with the image and the Containerfile that `rac test` builds. |
+| `ILanguage`, `Code`, `StringLiteral` | Escaping, enforced by the compiler (§3). `StringLiteral` reads whole Unicode characters, so an invisible one above U+FFFF, such as a tag character, is escaped too. |
 | `ScaffolderBuilder` | Registers packs: `AddPack`, or `AddPacks(assembly)` for the packs an assembly declares with `[assembly: RacTemplatePack(typeof(...))]`. It checks names, versions, digests and defaults. |
 | `PackVerifier`, `StandardFixtures` | Compares each profile's output with its golden files (below). |
 
@@ -409,7 +415,7 @@ Products build without RaC, the catalogue or the tests. Bindings live on the req
 | --- | --- | --- |
 | C# | `<Name>.slnx`, a local `Directory.Build.props` that does not import the repo's, the dependency guard from [Directory.Build.targets](Directory.Build.targets), CPM and `.editorconfig`. `new` creates `<Name>.CSharp` and `<Name>.Rac`, with typed `Operation.Bind` and a package reference to RaC.Sdk (§6.1). `scaffold` references the existing spec and product projects. | `<Name>.Tests`: MSTest, Microsoft.NET.Test.Sdk, FsCheck, coverlet.collector, a local dotnet-stryker manifest and config, `dotnet format`. |
 | TypeScript | Strict ESM npm workspaces. `packages/<name>` exports free functions (subject first), classes for state and discriminated unions. `<name>-requirements` holds `src/ids.g.ts` (branded IDs) and an editable `bindings.ts` using `typeof`. | `<name>-tests`: Vitest (default and JUnit reporters), fast-check, V8 coverage, Stryker with its Vitest runner, typescript-eslint and Prettier. Project references are built in dependency order. |
-| PowerShell | The `src/<Name>` manifest and module: approved verbs, typed parameters, classes, scriptblocks, `CompatiblePSEditions = 'Core'`. `requirements/<Name>.Requirements.g.psd1` holds the data. Bindings live in a separate editable module. | Pester 6 (JUnit XML), seeded generators, JaCoCo coverage, PSScriptAnalyzer with formatting rules, `RequiredModules.psd1`, `build.ps1`. Mutation is reported as unsupported. |
+| PowerShell | `requirements/<Name>.Requirements.g.psd1` holds the catalogue (built). Later, the `src/<Name>` manifest and module: approved verbs, typed parameters, classes, scriptblocks, `CompatiblePSEditions = 'Core'`, with bindings in a separate editable module. | `tests/<ID>.Tests.ps1` and `build.ps1`, whose `Analyze` and `Test` tasks run PSScriptAnalyzer with formatting rules and Pester 6 with a JUnit report (built). Later, seeded generators and JaCoCo coverage. Mutation is reported as unsupported. |
 | Rust | An edition 2024 workspace: `crates/<name>`, `<name>_requirements` (generated `ids.rs`, local ID traits, editable bindings) and `<name>_acceptance`. | Built-in tests run by cargo-nextest (JUnit), proptest, rustfmt, Clippy (`[workspace.lints]`), cargo-llvm-cov, cargo-mutants. Test libraries stay out of the product. |
 | PHP | A Composer root with path repositories: `packages/<name>` (product, `require` only `php`), `packages/<name>-requirements` (generated `Ids.php` backed enum, editable `Bindings.php` using first-class callables such as `map(...)`, with functions loaded through Composer's `files` autoload). PSR-4 autoload, `declare(strict_types=1)`, `final readonly` classes for records, a sealed interface plus final classes for unions, and `@template` docblocks for generics. Bodies throw `\LogicException('Not implemented')`. | `tests/` in the root package: PHPUnit (JUnit log), Eris or a seeded generator, PCOV coverage (Clover and Cobertura), Infection mutation, PHPStan at max level, and PHP-CS-Fixer (PER-CS). The test and quality tools are `require-dev` in the root only. |
 | Python | A uv workspace: `packages/<name>` (product, `src/` layout, no dependencies) and `packages/<name>-requirements` (generated `ids_g.py`, editable `bindings.py`). PEP 695 generics (`class Result[T, E]`), frozen `dataclass(slots=True)` records, `type Event = A \| B` unions, `Callable` callbacks, and `py.typed`. Bodies raise `NotImplementedError`. | `tests/` in the root project: pytest (JUnit XML), Hypothesis, pytest-cov, mutmut, Ruff (lint and format) and mypy (strict). They are dev dependency groups in the root `pyproject.toml`, so the product wheel carries none of them. |
@@ -420,7 +426,7 @@ Products build without RaC, the catalogue or the tests. Bindings live on the req
 | --- | --- |
 | C# | `global.json` (SDK band, `rollForward: latestFeature`) |
 | TypeScript | `engines.node`, `packageManager`, `.nvmrc` (current Node LTS) |
-| PowerShell | `PowerShellVersion = '7.4'` and `#Requires -Version 7.4` in `build.ps1` |
+| PowerShell | `#requires -Version 7.6` in `build.ps1` (7.7 for `powershell77`), which imports Pester and PSScriptAnalyzer at the exact versions that `toolchains/powershell-<version>.Containerfile` installs. `PowerShellVersion` goes into the module manifest, when there is one. |
 | Rust | `rust-version` in `[workspace.package]` and the image of `toolchains/rust-<version>.Containerfile`. No `rust-toolchain.toml`: in the container, rustup would download the toolchain it names instead of using the image's. |
 | PHP | `"require": {"php": ">=8.4"}` and `config.platform.php` in `composer.json` |
 | Python | `.python-version` and `requires-python = ">=3.14"` |
@@ -545,7 +551,7 @@ RaC is licensed under [MIT](LICENSE). [THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTIC
 
 - **Automatic check.** `Update-ScaffoldVersions.ps1` reads the license of each new version from its registry. It stops when the license changed or is not on the reviewed list. The extension build already stops in the same way.
 - **Tools and products.** Test and quality tools stay out of the product's dependencies (§4), so their licenses do not reach the product. A dependency added to a product itself must have a permissive license.
-- **Generated code.** The templates are under MIT-0, which is MIT without the duty to keep the copyright notice. A user's project therefore owes RaC nothing. The template folder gets its own `LICENSE` file that says so.
+- **Generated code.** The templates are under MIT-0, which is MIT without the duty to keep the copyright notice. A user's project therefore owes RaC nothing. The template folder gets its own `LICENSE` file that says so. The few templates that `RaC.Scaffold` holds, for `.gitattributes`, `.gitignore` and `rac.toolchain.json`, are part of the engine, which is MIT, but their output is MIT-0 too, as their source says.
 
 ## 7. [added] RaC describes the scaffolder
 
@@ -617,6 +623,12 @@ Registering this spec in [RaC.Checks](tests/RaC.Checks/Program.cs) needs these c
    **State on 2026-12-16: the Python pack is built.** `RaC.Templates.Python` has the version `python315`: Python 3.15, the latest line of the official images (`python:3.15-slim`), with uv 0.13 copied from `ghcr.io/astral-sh/uv:0.13` and pytest 9.2.0, the latest stable. Its profile `pytest` writes a virtual uv workspace root, whose dev group holds pytest and the requirements package `packages/<name>-requirements` (built by `uv_build`, with `ids_g.py` and `py.typed`), the tests in `tests/acceptance`, and `.python-version`. pytest's settings are native TOML (`[tool.pytest]`). The engine's `Toml` class writes TOML values, as Rust's `Cargo.toml` will need too. `rac test` runs `uv sync`, then `uv run --no-sync pytest`. The golden workspace's six tests fail with their IDs, which the JUnit report holds as `rac_id` properties. `tests/RaC.Scaffold.Tests` has 134 tests.
 
    **State on 2026-12-16: the Rust pack is built.** `RaC.Templates.Rust` has the version `rust1100`: Rust 1.100 and edition 2024, in `rust:1.100-slim`, whose Containerfile adds clippy and rustfmt and builds cargo-nextest 0.9.154 once, with the image. Its profile `nextest` writes a Cargo workspace (resolver 3, shared `[workspace.package]`) with two crates: `crates/<name>_requirements`, whose generated `ids.rs` has one unit struct per criterion with `ID`, `LOCAL_ID` and `FAILURE`, and `crates/<name>_acceptance`, whose single `acceptance` test binary has a generated `main.rs` and one editable file per criterion. `.config/nextest.toml` puts the JUnit report in `.rac/test-results/rust`. `rac test` runs `cargo fetch`, then `cargo nextest run --no-fail-fast`, with a named volume as `CARGO_HOME` and `target` kept out of the mounted workspace. The golden workspace's six tests fail with their IDs, through the test index. The engine's `Toml` class writes the manifests' values. `tests/RaC.Scaffold.Tests` has 151 tests.
+
+   **State on 2026-12-19: the PowerShell pack is built.** `RaC.Templates.PowerShell` has the versions `powershell76`, written for PowerShell 7.6 and run on 7.6 and 7.7, and `powershell77`, the default, which derives it and runs on 7.7 only. The images are the .NET SDK images by digest, `sdk:10.0` with pwsh 7.6.11 and `sdk:11.0` with pwsh 7.7.1, and their Containerfiles install Pester 6.3.0 and PSScriptAnalyzer 1.25.0 for all users, with `$ErrorActionPreference = 'Stop'` so that a failed install fails the build. The profile `pester` writes the catalogue `requirements/<Name>.Requirements.g.psd1`, one test file per criterion, `build.ps1` and `PSScriptAnalyzerSettings.psd1`: errors and warnings, the formatting rules, and two rules left out with their reasons, `PSUseBOMForUnicodeEncodedFile`, because the catalogue holds `—` and pwsh reads UTF-8 without a BOM, and `PSUseDeclaredVarsMoreThanAssignments`, which does not follow a variable from `BeforeAll` to `It`. `build.ps1` exits with 1 when a test fails, not with Pester's count of failures, which Linux cuts to 8 bits. `rac test` runs its `Analyze` and `Test` tasks as two checks. All 12 tests of `powershell76` and the 6 of `powershell77` fail with their IDs and reasons, and the analyzer finds nothing.
+
+   Before it, the code that the five packs had copied moved into `RaC.Scaffold` without changing a byte of their output: `TemplatePack<TProfile>`, `Runtime`, `PackWorkspace<TVersion>`, the templates of `.gitattributes`, `.gitignore` and `rac.toolchain.json`, `StringLiteral` and `Naming.FileName`. `StringLiteral` fixed a defect of every language: an invisible character above U+FFFF, such as a tag character, was copied as it is. The runner now writes `Failed with exit code N: <command>` after a failed step, and `scripts/Test-GoldenWorkspace.ps1` accepts a failure in the last step only, the tests, for every language: a failed lint step, such as `Analyze`, is named. `tests/RaC.Scaffold.Tests` has 296 tests.
+
+   **State on 2026-12-20: the PowerShell pack writes a product.** `WritesProduct` is true, and both versions are at generator version 1.1.0. The profile adds the module's manifest, `<Name>.Types.psm1`, `Types/GlobalUsings.g.cs` and `<Name>.psm1`, and `build.ps1` puts `modules/` and `.rac/registry` first in `PSModulePath`. The golden cases `builder`, `shapes` and `library` join `result`: `builder` uses the module of `result`, so its C# references another module's DLL, and `library` overrides an abstract C# member in PowerShell. `rac test` runs the workspaces' `Analyze` and `Test` tasks, and `dotnet format whitespace` checks the C# of `modules/`. Saga, Result and Builder are written in PowerShell from the C# products (§2). `tests/RaC.Scaffold.Tests` has 326 tests.
 8. **Release.** Run `rac selftest` with Podman and with Docker. Document the commands, customization and ownership in [README.md](README.md). Update Part I of [PLAN-CSharp.md](PLAN-CSharp.md) only once these checks pass.
 
 Each language extends [.gitignore](.gitignore) for its own outputs: `node_modules/`, `coverage/`, `vendor/`, `.phpunit.cache/`, `infection.log`, `StrykerOutput/`, `.venv/`, `__pycache__/`, `.pytest_cache/`, `.ruff_cache/`, `.mypy_cache/`, `mutants/`, `target/` and `mutants.out/`, under `targets/**/`.
@@ -685,7 +697,7 @@ Also proven: the trace has the same counts as the host's, a self-contained `rac`
 | --- | --- | --- |
 | C# | `mcr.microsoft.com/dotnet/sdk:11.0` | .NET 10 runtime |
 | TypeScript | `node:<LTS>-slim` | none |
-| PowerShell | `mcr.microsoft.com/dotnet/sdk:11.0`, which ships pwsh | Pester 6, PSScriptAnalyzer |
+| PowerShell | `mcr.microsoft.com/dotnet/sdk:10.0` for pwsh 7.6 and `sdk:11.0` for pwsh 7.7, which ship it | Pester 6.3.0 and PSScriptAnalyzer 1.25.0, for all users |
 | Rust | `rust:<stable>-slim` | clippy, rustfmt, llvm-tools, cargo-nextest, cargo-llvm-cov, cargo-mutants |
 | PHP | `php:<stable>-cli` | Composer, PCOV |
 | Python | `python:<stable>-slim` | uv |

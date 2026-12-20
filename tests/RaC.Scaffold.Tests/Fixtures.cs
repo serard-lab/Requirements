@@ -4,6 +4,7 @@ using RaC.Scaffold.Model;
 using RaC.Scaffold.Verification;
 using RaC.Templates.CSharp;
 using RaC.Templates.PHP;
+using RaC.Templates.PowerShell;
 using RaC.Templates.Python;
 using RaC.Templates.Rust;
 using RaC.Templates.TypeScript;
@@ -17,6 +18,7 @@ internal static class Fixtures
     public static Scaffolder BuiltIn { get; } = new ScaffolderBuilder()
         .AddPacks(typeof(CSharpPack).Assembly)
         .AddPacks(typeof(PhpPack).Assembly)
+        .AddPacks(typeof(PowerShellPack).Assembly)
         .AddPacks(typeof(PythonPack).Assembly)
         .AddPacks(typeof(RustPack).Assembly)
         .AddPacks(typeof(TypeScriptPack).Assembly)

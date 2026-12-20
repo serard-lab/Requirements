@@ -46,7 +46,7 @@ Exit codes of `rac test`: 0 when everything passed, 1 when a check failed, 2 for
 
 ### Continuous integration
 
-Two GitHub workflows run the same scripts on Ubuntu. [ci.yml](.github/workflows/ci.yml) runs on each push and pull request: `scripts/Test-Solution.ps1 -Checks` builds the solution, runs its tests and RaC.Checks on both frameworks, and then `scripts/Test-Extension.ps1` installs, bundles, type-checks and tests the VS Code extension, whose tests read the traces of the first job. [containers.yml](.github/workflows/containers.yml) runs on `main`, every night and on request, with Docker: it builds rac with `scripts/Initialize-Rac.ps1`, then runs `scripts/Test-Example.ps1` on the examples of each language, Result first with `-Publish` for Builder, `scripts/Test-Registry.ps1` and `scripts/Test-GoldenWorkspace.ps1`.
+Two GitHub workflows run the same scripts on Ubuntu. [ci.yml](.github/workflows/ci.yml) runs on each push and pull request: `scripts/Test-Solution.ps1 -Checks` builds the solution, runs its tests and RaC.Checks on both frameworks, and then `scripts/Test-Extension.ps1` installs, bundles, type-checks and tests the VS Code extension, whose tests read the traces of the first job. It keeps the NuGet packages in the Actions cache. [containers.yml](.github/workflows/containers.yml) runs with Docker on `main`, every night, on request, and on each pull request that changes more than documentation, the VS Code extension or ci.yml. It builds rac with `scripts/Initialize-Rac.ps1`, then the toolchain images of each language. It keeps them in the Actions cache, and builds them again only when their Containerfiles change, so that every job tests with the same images and none pulls or builds one. Then it runs `scripts/Test-Example.ps1` on the examples of each language, Result first with `-Publish` for Builder, and `scripts/Test-GoldenWorkspace.ps1`, whose jobs load the images instead of building them. Outside pull requests, it also runs `scripts/Test-Registry.ps1`. `scripts/Get-ToolchainImage.ps1` lists the images of a target and their cache key, `scripts/Build-ToolchainImage.ps1 -Path` builds the missing ones and saves them in an archive, and `scripts/Import-ToolchainImage.ps1` loads such archives into Podman or Docker.
 
 ### Fuzz, property, coverage and mutation scores
 
@@ -60,7 +60,7 @@ Open the diagram on `FEAT_PAYMENT_RETRY` or `FEAT_RESERVATION`. Each test box ho
 
 ## Scaffold a workspace in another language
 
-`rac scaffold` creates the workspace of a specification in another language: the catalogue of its criteria, one test per criterion, and the files that run them in a container. In Rust, TypeScript, Python and PHP, it also creates the product: its types and functions, without their bodies. Build the specification first. `rac` loads it, so only use one that you trust.
+`rac scaffold` creates the workspace of a specification in another language: the catalogue of its criteria, one test per criterion, and the files that run them in a container. In Rust, TypeScript, Python, PHP and PowerShell, it also creates the product: its types and functions, without their bodies. Build the specification first. `rac` loads it, so only use one that you trust.
 
 ```powershell
 dotnet build examples/Builder/Builder.Rac/Builder.Rac.csproj -c Release
@@ -71,7 +71,7 @@ dotnet build examples/Builder/Builder.Rac/Builder.Rac.csproj -c Release
 
 `--target all` means every language except C#, which the specification is written against. `--spec` also takes the folder of the project. `--out` chooses another folder. The tests fail until you write them, and so do the functions of the product.
 
-Eight examples were written this way, then completed by hand from the C# products, the FrenchExDev libraries Result and Builder: Result and Builder in [Rust](examples/Result/Result.Rust), [TypeScript](examples/Result/Result.TypeScript), [Python](examples/Result/Result.Python) and [PHP](examples/Result/Result.PHP), next to each other in [examples/Result](examples/Result) and [examples/Builder](examples/Builder). Their READMEs say how each language stands in for what C# has and it lacks. Builder takes Result from the [local registry](#package-registries), so publish Result first in a new clone:
+Ten examples were written this way, then completed by hand from the C# products, the FrenchExDev libraries Result and Builder: Result and Builder in [Rust](examples/Result/Result.Rust), [TypeScript](examples/Result/Result.TypeScript), [Python](examples/Result/Result.Python), [PHP](examples/Result/Result.PHP) and [PowerShell](examples/Result/Result.PowerShell), next to each other in [examples/Result](examples/Result) and [examples/Builder](examples/Builder). Their READMEs say how each language stands in for what C# has and it lacks. Builder takes Result from the [local registry](#package-registries), so publish Result first in a new clone:
 
 ```powershell
 .rac/bin/rac publish --workspace examples/Result/Result.Rust
@@ -82,33 +82,37 @@ Eight examples were written this way, then completed by hand from the C# product
 .rac/bin/rac test --workspace examples/Builder/Builder.Python
 .rac/bin/rac publish --workspace examples/Result/Result.PHP
 .rac/bin/rac test --workspace examples/Builder/Builder.PHP
+.rac/bin/rac publish --workspace examples/Result/Result.PowerShell
+.rac/bin/rac test --workspace examples/Builder/Builder.PowerShell
 ```
 
-Saga, this repository's own example, was projected in the same way into [Rust](examples/Saga/Saga.Rust), [TypeScript](examples/Saga/Saga.TypeScript), [Python](examples/Saga/Saga.Python) and [PHP](examples/Saga/Saga.PHP). It takes no package, so `rac test --workspace examples/Saga/Saga.Rust` runs in a new clone. Its four pending criteria are skipped tests in those languages, with the missing capability as the reason; the [Saga README](examples/Saga/README.md) explains the scopes.
+Saga, this repository's own example, was projected in the same way into [Rust](examples/Saga/Saga.Rust), [TypeScript](examples/Saga/Saga.TypeScript), [Python](examples/Saga/Saga.Python), [PHP](examples/Saga/Saga.PHP) and [PowerShell](examples/Saga/Saga.PowerShell). It takes no package, so `rac test --workspace examples/Saga/Saga.Rust` runs in a new clone. Its four pending criteria are skipped tests in those languages, with the missing capability as the reason; the [Saga README](examples/Saga/README.md) explains the scopes.
 
-`scripts/Test-Example.ps1` runs an example's tests and linters in every version of its language. `scripts/Test-Breakage.ps1 -Example examples/Builder/Builder.PHP` checks that the criteria catch mistakes: it breaks a copy of the product once per entry of `Builder.PHP.breakages.json`, next to the example, and each entry names the criteria that must fail. An entry's optional `Prepare` holds the arguments of a `rac run` on the copy, made after the change and again once it is undone, for what the tests cannot make from read-only sources, such as the code that a builder generator writes.
+`scripts/Test-Example.ps1` runs an example's tests and linters in every version of its language. `scripts/Test-Breakage.ps1 -Example examples/Builder/Builder.PHP` checks that the criteria catch mistakes: it breaks a copy of the product once per entry of `Builder.PHP.breakages.json`, next to the example, and each entry names the criteria that must fail. An entry's optional `Prepare` holds the arguments of a `rac run` on the copy, made after the change and again once it is undone, for what the tests cannot make from read-only sources, such as the code that a builder generator writes. Each entry is a full `rac test` in a new container, so `-ThrottleLimit 3` runs three at a time, each in its own copy of the example; the memory of the container engine bounds how many.
 
-Run `rac scaffold` again when the specification changes. It adds the tests of new criteria and updates the generated files. It never changes a file of yours. When it cannot continue without you, such as after an edit of a generated file or when a criterion with a test is gone, it lists the conflicts, writes nothing and exits with 1. `.rac-scaffold.json` records what RaC wrote: commit it.
+Run `rac scaffold` again when the specification changes. It adds the tests of new criteria and updates the generated files. It never changes a file of yours. When it cannot continue without you, such as after an edit of a generated file or when a criterion with a test is gone, it lists the conflicts, writes nothing and exits with 1. `.rac-scaffold.json` records what RaC wrote, and the specification project that the workspace comes from, such as `"specification": "../Builder.Rac/Builder.Rac.csproj"`, which `rac lsp` builds and reads: commit it.
 
-`rac model --spec <project>` shows what RaC reads from a specification: its criteria, and the structure of its C# product in terms that belong to no language. A [transformer](src/RaC.Scaffold/ITransformer.cs) projects that structure into a language. The [C# transformer](src/RaC.Templates.CSharp/CSharpTransformer.cs) works in both directions. The [Rust](src/RaC.Templates.Rust/RustTransformer.cs), [TypeScript](src/RaC.Templates.TypeScript/TypeScriptTransformer.cs), [Python](src/RaC.Templates.Python/PythonTransformer.cs) and [PHP](src/RaC.Templates.PHP/PhpTransformer.cs) transformers write only. None of these languages has a counterpart for all of what C# has:
+`rac model --spec <project>` shows what RaC reads from a specification: its criteria, and the structure of its C# product in terms that belong to no language. A [transformer](src/RaC.Scaffold/ITransformer.cs) projects that structure into a language. The [C# transformer](src/RaC.Templates.CSharp/CSharpTransformer.cs) works in both directions. The [Rust](src/RaC.Templates.Rust/RustTransformer.cs), [TypeScript](src/RaC.Templates.TypeScript/TypeScriptTransformer.cs), [Python](src/RaC.Templates.Python/PythonTransformer.cs), [PHP](src/RaC.Templates.PHP/PhpTransformer.cs) and [PowerShell](src/RaC.Templates.PowerShell/PowerShellTransformer.cs) transformers write only. None of these languages has a counterpart for all of what C# has:
 
-| In C# | In Rust | In TypeScript | In Python | In PHP |
-| --- | --- | --- | --- | --- |
-| An enum | An enum | A constant object and a type of the same name, because `erasableSyntaxOnly` forbids `enum` | An `Enum`, with cases in capitals | A pure `enum` |
-| An interface without members, such as `IEvent` | An enum with one variant per type that implements it, and a `From` for each | The union of the types that implement it | The same, as a `type` alias | An empty interface, which the types that implement it name |
-| An interface with members | A trait, used as `dyn` | An interface | A `Protocol`, which the classes that implement it name as a base | An interface. A property is a method, such as `name()`, and a settable one adds `setName()` |
-| A record | A struct | A class with `readonly` fields, which its constructor sets | A frozen `dataclass` | A `final readonly class` with promoted properties |
-| Overloads, such as two constructors | `new`, then `with_order_id_and_retry_enabled` | One `constructor`, then `static withOrderIdAndRetryEnabled`. A method: `find`, then `findWithKeyAndDone` | `__init__`, then the class method `with_order_id_and_retry_enabled`. A method: `find`, then `find_with_key_and_done` | `__construct`, then `static withOrderIdAndRetryEnabled`. A method: `find`, then `findWithKeyAndDone` |
-| A method of a class | `&mut self`, because the model does not say what a method changes. Use `&self` where you can, as `ValidatedResult::map` does | A method. One that returns its object returns `this`, for chaining | A method. One that returns its object returns `Self` | A method. One that returns its object returns `static` |
-| A callback | `impl FnMut`. Use `FnOnce` where the specification allows one call at most | A function type | `Callable` | `callable`, with its signature in PHPDoc: `callable(T): bool` |
-| A type parameter | `T: Clone`, because C# shares references | Itself. A static function declares those of its class that it uses | Itself, in the new syntax: `class Result[T, E]` | A PHPStan `@template`. A static method renames those of its class, such as `T2` |
-| `long` | `i64` | `bigint`, because a `number` holds 53 bits exactly | `int`, which has no limit | `int`, which holds 64 bits |
-| `Task<T>`, `CancellationToken` | `async fn`, and `Option<&tokio_util::sync::CancellationToken>` | `Promise<T>`, and an `AbortSignal` | `async def`, and an `asyncio.Event` | An amphp `Future`, run in a fiber, and an `Amp\Cancellation` |
-| `Exception`, and a class that derives from it | `Box<dyn std::error::Error>`, and a struct that implements `Error` | `Error`, and a class that extends it | `Exception`, and a class that derives from it | `\Throwable`, and a class that extends `\Exception` |
-| An abstract class | A trait with provided methods, and a state struct that the implementer holds | An `abstract class` | An `ABC`, whose protected members begin with `_` | An `abstract class` |
-| A static class of extension methods | A module of functions | The functions of a module | The functions of a module | A `final class` of static methods |
-| A value tuple | `(String, Option<i32>)` | `[string, number \| undefined]` | `tuple[str, int \| None]` | `array{string, int\|null}` in PHPDoc |
-| A class that is a `List<T>` or a `Dictionary<K, V>` | `Deref` and `DerefMut` to a `Vec` or a `HashMap` | A class that extends `Array` or `Map` | A class that derives from `list` or `dict` | `IteratorAggregate`, `Countable` and `ArrayAccess` |
+| In C# | In Rust | In TypeScript | In Python | In PHP | In PowerShell |
+| --- | --- | --- | --- | --- | --- |
+| An enum | An enum | A constant object and a type of the same name, because `erasableSyntaxOnly` forbids `enum` | An `Enum`, with cases in capitals | A pure `enum` | An `enum` |
+| An interface without members, such as `IEvent` | An enum with one variant per type that implements it, and a `From` for each | The union of the types that implement it | The same, as a `type` alias | An empty interface, which the types that implement it name | A C# interface |
+| An interface with members | A trait, used as `dyn` | An interface | A `Protocol`, which the classes that implement it name as a base | An interface. A property is a method, such as `name()`, and a settable one adds `setName()` | A C# interface |
+| A record | A struct | A class with `readonly` fields, which its constructor sets | A frozen `dataclass` | A `final readonly class` with promoted properties | A C# record |
+| Overloads, such as two constructors | `new`, then `with_order_id_and_retry_enabled` | One `constructor`, then `static withOrderIdAndRetryEnabled`. A method: `find`, then `findWithKeyAndDone` | `__init__`, then the class method `with_order_id_and_retry_enabled`. A method: `find`, then `find_with_key_and_done` | `__construct`, then `static withOrderIdAndRetryEnabled`. A method: `find`, then `findWithKeyAndDone` | Overloads |
+| A method of a class | `&mut self`, because the model does not say what a method changes. Use `&self` where you can, as `ValidatedResult::map` does | A method. One that returns its object returns `this`, for chaining | A method. One that returns its object returns `Self` | A method. One that returns its object returns `static` | A method of a class. The class is C# when a method is generic, protected or virtual, or has an `out` parameter or a default value |
+| A callback | `impl FnMut`. Use `FnOnce` where the specification allows one call at most | A function type | `Callable` | `callable`, with its signature in PHPDoc: `callable(T): bool` | `[Func[T, bool]]` or `[Action[T]]`, which a script block converts to |
+| A type parameter | `T: Clone`, because C# shares references | Itself. A static function declares those of its class that it uses | Itself, in the new syntax: `class Result[T, E]` | A PHPStan `@template`. A static method renames those of its class, such as `T2` | Itself, in a C# type |
+| `long` | `i64` | `bigint`, because a `number` holds 53 bits exactly | `int`, which has no limit | `int`, which holds 64 bits | `[long]` |
+| `Task<T>`, `CancellationToken` | `async fn`, and `Option<&tokio_util::sync::CancellationToken>` | `Promise<T>`, and an `AbortSignal` | `async def`, and an `asyncio.Event` | An amphp `Future`, run in a fiber, and an `Amp\Cancellation` | `[Task[T]]`, and a `[CancellationToken]` |
+| `Exception`, and a class that derives from it | `Box<dyn std::error::Error>`, and a struct that implements `Error` | `Error`, and a class that extends it | `Exception`, and a class that derives from it | `\Throwable`, and a class that extends `\Exception` | `[Exception]`, and a class that derives from it |
+| An abstract class | A trait with provided methods, and a state struct that the implementer holds | An `abstract class` | An `ABC`, whose protected members begin with `_` | An `abstract class` | A C# abstract class, whose protected members a PowerShell class overrides as `hidden` methods |
+| A static class of extension methods | A module of functions | The functions of a module | The functions of a module | A `final class` of static methods | Methods of the type that they extend, because PowerShell calls no extension method |
+| A value tuple | `(String, Option<i32>)` | `[string, number \| undefined]` | `tuple[str, int \| None]` | `array{string, int\|null}` in PHPDoc | `[ValueTuple[string, Nullable[int]]]` |
+| A class that is a `List<T>` or a `Dictionary<K, V>` | `Deref` and `DerefMut` to a `Vec` or a `HashMap` | A class that extends `Array` or `Map` | A class that derives from `list` or `dict` | `IteratorAggregate`, `Countable` and `ArrayAccess` | A C# class that derives from `List<T>` or `Dictionary<K, V>` |
+
+PowerShell compiles C# with `Add-Type`. The PowerShell transformer writes in C#, under the namespace `<Name>.PowerShell`, each type that a PowerShell class cannot be, and the types that those mention. They go in the module's `Types` folder, which the module compiles when it is imported. The other types are PowerShell classes and enumerations.
 
 Each refuses a product that it cannot write, such as a Rust trait with a generic method, a TypeScript type parameter that nothing uses, or a Python package that a module of the standard library would hide, and says why.
 
@@ -178,7 +182,7 @@ flowchart LR
     CLI[RaC.Cli] --> Graph
     CLI --> Toolchain[RaC.Toolchain]
     CLI --> Modeling[RaC.Modeling]
-    CLI --> TCS & TPH & TPY & TRS & TTS
+    CLI --> TCS & TPH & TPS & TPY & TRS & TTS
     Modeling --> Compiler
     Modeling --> Scaffold
     Modeling --> TCS
@@ -190,11 +194,13 @@ flowchart LR
     TTS[RaC.Templates.TypeScript] --> Scaffold
     TCS[RaC.Templates.CSharp] --> Scaffold
     TPH[RaC.Templates.PHP] --> Scaffold
+    TPS[RaC.Templates.PowerShell] --> Scaffold
     TPY[RaC.Templates.Python] --> Scaffold
     TRS[RaC.Templates.Rust] --> Scaffold
     SCT[RaC.Scaffold.Tests] --> TTS
     SCT --> TCS
     SCT --> TPH
+    SCT --> TPS
     SCT --> TPY
     SCT --> TRS
     SCT --> RR
@@ -234,7 +240,7 @@ Requirement classes and acceptance description records keep stable numeric prefi
 
 The [static reader](src/RaC.Frontend/StaticReader.cs) reads the structure of each specification from its sources with Roslyn, without loading or running it: concepts, typed relationships including declarations that have no test runs, and the positions of their declarations and references. It compiles each project again from the sources, references, analyzers and conditional symbols that the build recorded in `rac.inputs`. A declaration that only running it could read, such as an `Applicability` computed by a method, is reported as RAC307 instead of being guessed. The [native compiler](src/RaC.Compiler/NativeCompiler.cs) still loads the compiled specifications to run the checks, and the trace fails if what it reads differs from the sources. RaC.Frontend takes Roslyn from NuGet, at the version of [Directory.Packages.props](Directory.Packages.props). The product projects do not reference it.
 
-`rac graph --framework net10.0` prints what the sources of the last build declare, and its diagnostics. `rac lsp` serves the same graph to an editor, reading the text of open files as it changes, and computes the edits that the diagram asks for. Add `--target rac` to run it in the rac container.
+`rac graph --framework net10.0` prints what the sources of the last build declare, and its diagnostics. `rac lsp` serves the same graph to an editor, reading the text of open files as it changes, and computes the edits that the diagram asks for. It builds and reads the specification projects that the workspaces' `.rac-scaffold.json` files name, with their test projects, such as `tests/Saga.Tests` for `Saga.Rac`, or those given with `--project`, and what they reference; with none named, every specification of the solution. Add `--target rac` to run it in the rac container. The container builds `rac` and those projects, only for the framework that the server reads (`-p:RacFramework=<framework>`), and keeps its build in named volumes, `rac-build-rac-<framework>-<hash>` and its registry beside it, so that the next start builds only what changed, and nothing when the fingerprint of the files that the build reads is the one of the last build; `--discard-build` builds from the start and drops the build with the container. See [The container's build](tools/vscode-rac/README.md#the-containers-build). With `--rebuild-on-change`, the server builds again the projects of each source, project file or `Directory.*` file that the editor reports as changed on disk, and reads the workspace again when the build changed its manifests. See [Builds after a change](tools/vscode-rac/README.md#builds-after-a-change).
 
 After running the checks from this repository, query the latest snapshot from the solution root.
 
@@ -257,11 +263,11 @@ The [runner](tests/RaC.Checks/Program.cs) writes local, unsigned schema 2 snapsh
 
 - Builder runs 49 native checks for its 46 criteria against Builder.CSharp: single and concurrent builds, validation before instantiation, cycles through the visited objects, references, the list and dictionary builders, and the builders that the source generator writes for the `[Builder]` classes of [Builder.Targets.cs](examples/Builder/Builder.Rac/Builder.Targets.cs).
 - Result runs 98 native checks for its 37 criteria. A generic check runs once per combination of integers and strings. The invariants check the functor and monad laws, concurrent reads and the error merging of `Combine`. The examples use deterministic sample values. They do not exhaust the input space.
-- Saga runs seven synchronous checks across two contexts for ten executions. The context is fixed for the order. The reservation checks run in both configurations. They include a reservation for another order. Retry checks include a stale rejection and run only when enabled. Each compensation flow has an explicit guard. In Rust, TypeScript, Python and PHP, the same seven criteria pass in their tests, and eight breakages of each product are caught by the criteria that must catch them.
+- Saga runs seven synchronous checks across two contexts for ten executions. The context is fixed for the order. The reservation checks run in both configurations. They include a reservation for another order. Retry checks include a stale rejection and run only when enabled. Each compensation flow has an explicit guard. In Rust, TypeScript, Python, PHP and PowerShell, the same seven criteria pass in their tests, and eight breakages of each product are caught by the criteria that must catch them.
 - Six obligations remain pending in each framework run. Both configurations require reference-environment latency measurements, a durable crash/restart test and independent replay. The native checks observe emitted messages and cannot establish committed effects, actual delivery deadlines, inspection results or compliance.
 
 See [PLAN-CSharp.md](PLAN-CSharp.md) for the separation between these native checks and the planned portable compiler, oracle and evidence gate.
 
 ## License
 
-RaC is licensed under the [MIT License](LICENSE). The template packs that write files into your projects, such as [RaC.Templates.CSharp](src/RaC.Templates.CSharp/LICENSE), [RaC.Templates.PHP](src/RaC.Templates.PHP/LICENSE), [RaC.Templates.Python](src/RaC.Templates.Python/LICENSE), [RaC.Templates.Rust](src/RaC.Templates.Rust/LICENSE) and [RaC.Templates.TypeScript](src/RaC.Templates.TypeScript/LICENSE), are under MIT-0, so the generated files owe RaC nothing, not even a notice. [THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md) lists the software it ships or uses, with the licenses.
+RaC is licensed under the [MIT License](LICENSE). The template packs that write files into your projects, such as [RaC.Templates.CSharp](src/RaC.Templates.CSharp/LICENSE), [RaC.Templates.PHP](src/RaC.Templates.PHP/LICENSE), [RaC.Templates.PowerShell](src/RaC.Templates.PowerShell/LICENSE), [RaC.Templates.Python](src/RaC.Templates.Python/LICENSE), [RaC.Templates.Rust](src/RaC.Templates.Rust/LICENSE) and [RaC.Templates.TypeScript](src/RaC.Templates.TypeScript/LICENSE), are under MIT-0, so the generated files owe RaC nothing, not even a notice. So is the output of the few templates that RaC.Scaffold holds for the files of Git and RaC, such as `.gitignore`. [THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md) lists the software it ships or uses, with the licenses.

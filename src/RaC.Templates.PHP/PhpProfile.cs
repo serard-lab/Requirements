@@ -6,10 +6,11 @@ using RaC.Scaffold.Rendering;
 namespace RaC.Templates.PHP;
 
 /// <summary>The names that every PHP template derives from the model, so that they agree with each other.</summary>
-public sealed class PhpWorkspace(ScaffoldModel model, PhpVersion version)
+public sealed class PhpWorkspace(ScaffoldModel model, PhpVersion version) : PackWorkspace<PhpVersion>(model, version)
 {
-    public ScaffoldModel Model => model;
-    public PhpVersion Version => version;
+    public override string Target => "php";
+    public override IReadOnlyList<Runtime> Runtimes => Version.Runtimes;
+    public override IReadOnlyList<string> Published => Product == null ? [] : [Product.Package];
 
     /// <summary>The specification ID in kebab case, such as result. It names the Composer packages.</summary>
     public string Name { get; } = Naming.Kebab(model.Id);
@@ -35,9 +36,6 @@ public sealed class PhpWorkspace(ScaffoldModel model, PhpVersion version)
 
     /// <summary>The test class of a criterion, such as AcMap001Test.</summary>
     public static string TestClass(AcceptanceCriterion criterion) => Naming.Pascal(criterion.LocalId) + "Test";
-
-    /// <summary>The Containerfile of a runtime's image, such as toolchains/php-8.5.Containerfile.</summary>
-    public static string Containerfile(PhpRuntime runtime) => $"toolchains/php-{runtime.Version}.Containerfile";
 }
 
 /// <summary>The package of a product, such as rac-local/result for Result, with the packages of the products it uses.</summary>

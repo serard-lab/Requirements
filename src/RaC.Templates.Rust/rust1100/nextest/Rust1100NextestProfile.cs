@@ -1,4 +1,5 @@
 using RaC.Scaffold;
+using RaC.Scaffold.Templates;
 using RaC.Templates.Rust.Rust1100.Nextest.Templates;
 
 namespace RaC.Templates.Rust.Rust1100.Nextest;
@@ -15,11 +16,11 @@ public class Rust1100NextestProfile : RustProfile
 
     public override IReadOnlyList<FileTemplate<RustWorkspace>> Templates { get; } =
     [
-        new GitAttributes(),
-        new GitIgnore(),
+        new GitAttributes<RustWorkspace>(),
+        new GitIgnore<RustWorkspace>("target/"),
         new WorkspaceManifest(),
         new NextestConfig(),
-        new Toolchain(),
+        new ToolchainFile<RustWorkspace>(),
         new ToolchainImage(),
         new CargoConfig(),
         new ProductManifest(),

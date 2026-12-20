@@ -6,10 +6,14 @@ using RaC.Scaffold.Rendering;
 namespace RaC.Templates.TypeScript;
 
 /// <summary>The names that every TypeScript template derives from the model, so that they agree with each other.</summary>
-public sealed class TypeScriptWorkspace(ScaffoldModel model, TypeScriptVersion version)
+public sealed class TypeScriptWorkspace(ScaffoldModel model, TypeScriptVersion version) : PackWorkspace<TypeScriptVersion>(model, version)
 {
-    public ScaffoldModel Model => model;
-    public TypeScriptVersion Version => version;
+    public override string Target => "typescript";
+
+    /// <summary>The Node line of the version, with its image.</summary>
+    public override IReadOnlyList<Runtime> Runtimes { get; } = [new(version.Node, version.Image)];
+
+    public override IReadOnlyList<string> Published => Product == null ? [] : [Product.Package];
 
     /// <summary>The specification ID in kebab case, such as result.</summary>
     public string Name { get; } = Naming.Kebab(model.Id);
@@ -25,8 +29,6 @@ public sealed class TypeScriptWorkspace(ScaffoldModel model, TypeScriptVersion v
     private static TypeScriptProduct Distinct(TypeScriptProduct product, string name) =>
         product.Folder != $"packages/{name}-requirements" && product.Folder != $"packages/{name}-tests" ? product
             : throw new ArgumentException($"The package of {product.Model.Name} would be the one of the requirements or of the tests.", nameof(product));
-    /// <summary>The Containerfile of the image that rac test builds, such as toolchains/typescript-26.Containerfile.</summary>
-    public string Containerfile => $"toolchains/typescript-{Version.Node}.Containerfile";
 }
 
 /// <summary>The package of a product, such as @rac-local/result for Result.</summary>

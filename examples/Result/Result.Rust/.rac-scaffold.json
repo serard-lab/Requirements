@@ -2,6 +2,7 @@
   "component": "RESULT",
   "profile": "rust/rust1100/nextest",
   "generator": "1.2.0",
+  "specification": "../Result.Rac/Result.Rac.csproj",
   "generated": {
     "crates/result_acceptance/tests/acceptance/main.rs": "sha256:ec07d654ea3b0513c0f805e5a95d2e248cccf5143fd9b28accc3052d668d1613",
     "crates/result_requirements/src/ids.rs": "sha256:ad78293b96c69e48facf8095dfae6a0b5debdb3629daa9f48a2d4c95a2246f10",

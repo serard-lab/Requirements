@@ -10,7 +10,7 @@ RaC is licensed under the [MIT License](LICENSE). The software it uses keeps its
 | RaC.Frontend NuGet package | None. It declares Roslyn's Microsoft.CodeAnalysis.CSharp.Workspaces (MIT) as a dependency, which NuGet downloads with its own license, together with Humanizer.Core and System.Composition (both MIT). |
 | RaC.Compiler NuGet package | None. It declares RaC.Frontend as a dependency. |
 | RaC.Scaffold and RaC.Scaffold.Files, not published yet | None |
-| RaC.Templates.CSharp, RaC.Templates.PHP, RaC.Templates.Python, RaC.Templates.Rust and RaC.Templates.TypeScript, not published yet | None. They are under MIT-0, so the files they generate carry no notice. |
+| RaC.Templates.CSharp, RaC.Templates.PHP, RaC.Templates.PowerShell, RaC.Templates.Python, RaC.Templates.Rust and RaC.Templates.TypeScript, not published yet | None. They are under MIT-0, so the files they generate carry no notice. |
 | The standalone `rac` executable, built locally and not distributed yet | The .NET runtime, Roslyn with its Workspaces layer, Humanizer.Core, System.Composition and YamlDotNet, all MIT. Their notices must go with it when it is distributed. |
 | RaC Links, the VS Code extension | The npm packages bundled by [build.cjs](tools/vscode-rac/build.cjs) |
 

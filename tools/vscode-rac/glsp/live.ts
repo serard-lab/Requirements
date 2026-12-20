@@ -42,11 +42,25 @@ export function mode(folder: vscode.WorkspaceFolder): 'host' | 'container' {
   }
 }
 
+// rac/building: the projects that the server builds again after a change on disk, then none once the build ends, with
+// whether the build changed the manifests, so that the workspace was loaded again.
+export interface Building { projects: string[]; failed: string[]; changed?: string[]; seconds?: number; reloaded?: boolean }
+
+// The server builds again the projects of a change on disk. On the host, the checks after a save already build the
+// same folders, and two builds at once would collide: there the server rebuilds only when the checks are manual.
+export function rebuildsOnChange(folder: vscode.WorkspaceFolder, serverMode: 'host' | 'container'): boolean {
+  return serverMode === 'container' || vscode.workspace.getConfiguration('rac', folder.uri).get<string>('checks', 'afterSave') === 'manual';
+}
+
 export class LiveGraph implements vscode.Disposable {
   graph?: Graph;
+  // The projects being built again, while the graph stays live.
+  building: string[] = [];
   private client?: LanguageClient;
   private readonly changed = new vscode.EventEmitter<Graph>();
   readonly onChange = this.changed.event;
+  private readonly built = new vscode.EventEmitter<Building>();
+  readonly onBuilding = this.built.event;
   readonly mode: 'host' | 'container';
 
   constructor(readonly folder: vscode.WorkspaceFolder, readonly framework: string, private readonly output: vscode.LogOutputChannel) {
@@ -65,13 +79,24 @@ export class LiveGraph implements vscode.Disposable {
   // Starts rac lsp. Resolves once the client runs; the graph follows with rac/graphChanged.
   async start(): Promise<boolean> {
     const root = this.folder.uri.fsPath;
-    const args = ['lsp', '--framework', this.framework, '--workspace', root, ...(this.mode === 'container' ? ['--target', 'rac'] : [])];
+    // In the container, the build is kept in a named volume for the next start, unless rac.containerBuild discards it.
+    const discard = vscode.workspace.getConfiguration('rac', this.folder.uri).get<string>('containerBuild', 'keep') === 'discard';
+    const rebuild = rebuildsOnChange(this.folder, this.mode);
+    const args = ['lsp', '--framework', this.framework, '--workspace', root,
+      ...(this.mode === 'container' ? ['--target', 'rac', ...(discard ? ['--discard-build'] : [])] : []),
+      ...(rebuild ? ['--rebuild-on-change'] : [])];
     const rac = findRac(this.folder);
     const started = Date.now();
     const configured = vscode.workspace.getConfiguration('rac', this.folder.uri).get('server', 'auto');
     this.output.info('Starting RaC server (' + this.mode + ', ' + this.framework + ', rac.server=' + configured + ').');
     this.output.info('> ' + [rac.command, ...rac.args, ...args].map(arg => /\s/.test(arg) ? '"' + arg + '"' : arg).join(' '));
-    if (this.mode === 'container') this.output.info('Container startup includes restore and build. This can take several minutes.');
+    if (this.mode === 'container') this.output.info((discard
+      ? 'Container startup builds rac and the specification projects from the start. This can take several minutes.'
+      : 'Container startup builds what changed in rac and the specification projects since the last start, and skips the build when nothing did. The first start builds everything and can take several minutes.') +
+      ' It builds only ' + this.framework + '. The .rac-scaffold.json files of the workspaces name the specification projects.');
+    this.output.info(rebuild
+      ? 'A saved source, project file or Directory.* file builds its projects again for ' + this.framework + '.'
+      : 'The server does not build on change: the checks after a save build the projects (rac.checks is afterSave).');
     // Executables use stdio by default. Explicit TransportKind.stdio adds an unsupported --stdio argument.
     // Podman can take more than the client's two-second kill timeout to remove the container after LSP exit.
     // The launcher needs to finish its cleanup after the protocol connection closes.
@@ -96,7 +121,8 @@ export class LiveGraph implements vscode.Disposable {
       stdioOptions: { stdout: logToolOutput, stderr: logToolOutput },
       documentSelector: [{ scheme: 'file', language: 'csharp', pattern: { baseUri: prefix, pattern: '**/*.cs' } }],
       workspaceFolder: this.folder,
-      // The server does not watch the disk: a bind mount from a Windows machine does not pass file events reliably.
+      // The editor watches the disk for the server, which builds again what changed: a bind mount from a Windows machine
+      // does not pass the host's file events to the container.
       synchronize: { fileEvents: [
         vscode.workspace.createFileSystemWatcher(new vscode.RelativePattern(this.folder, '{examples,src,tests}/**/*.{cs,csproj}')),
         vscode.workspace.createFileSystemWatcher(new vscode.RelativePattern(this.folder, '**/Directory.*')),
@@ -133,6 +159,14 @@ export class LiveGraph implements vscode.Disposable {
       }
       this.graph = graph;
       this.changed.fire(graph);
+    });
+    // The server writes what it builds, why, and how long it took to its log, which is this channel. The status bar
+    // shows the build meanwhile.
+    client.onNotification('rac/building', (building: Building) => {
+      if (this.client !== client) return;
+      this.output.debug('rac/building ' + JSON.stringify(building));
+      this.building = building.projects;
+      this.built.fire(building);
     });
     try {
       await client.start();
@@ -188,6 +222,7 @@ export class LiveGraph implements vscode.Disposable {
     const client = this.client;
     this.client = undefined;
     this.changed.dispose();
+    this.built.dispose();
     if (!client) return;
     const launcher = client.serverProcess;
     await client.stop(10000).catch(() => undefined);

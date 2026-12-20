@@ -82,7 +82,11 @@ public sealed record Manifest(string File, string Name, string? ProjectFile, IRe
     /// The projects that take part in a specification: those that reference RaC.Sdk, such as the .Rac projects and the
     /// tests that name criteria, and the projects they reference, such as the products. Others are left out.
     /// </summary>
-    public static IReadOnlyList<Manifest> ForSpecifications(IReadOnlyList<Manifest> all)
+    /// <param name="projects">
+    /// The projects to start from instead, as full paths, such as the specifications that the workspaces' records name
+    /// and their test projects. Empty: every project that references RaC.Sdk.
+    /// </param>
+    public static IReadOnlyList<Manifest> ForSpecifications(IReadOnlyList<Manifest> all, IReadOnlyCollection<string>? projects = null)
     {
         var comparer = OperatingSystem.IsWindows() ? StringComparer.OrdinalIgnoreCase : StringComparer.Ordinal;
         var byOutput = new Dictionary<string, Manifest>(comparer);
@@ -90,7 +94,10 @@ public sealed record Manifest(string File, string Name, string? ProjectFile, IRe
         foreach (var manifest in all)
             foreach (var output in manifest.Outputs) byOutput.TryAdd(output, manifest);
         var chosen = new HashSet<Manifest>();
-        var queue = new Queue<Manifest>(all.Where(m => m.References.Any(r => Path.GetFileName(r).Equals("RaC.Sdk.dll", StringComparison.OrdinalIgnoreCase))));
+        var named = new HashSet<string>(projects ?? [], comparer);
+        var queue = new Queue<Manifest>(named.Count > 0
+            ? all.Where(m => m.ProjectFile != null && named.Contains(m.ProjectFile))
+            : all.Where(m => m.References.Any(r => Path.GetFileName(r).Equals("RaC.Sdk.dll", StringComparison.OrdinalIgnoreCase))));
         while (queue.TryDequeue(out var manifest))
         {
             if (!chosen.Add(manifest)) continue;

@@ -1,4 +1,5 @@
 using RaC.Scaffold;
+using RaC.Scaffold.Templates;
 using RaC.Templates.PHP.Php84.PHPUnit.Templates;
 
 namespace RaC.Templates.PHP.Php84.PHPUnit;
@@ -15,13 +16,13 @@ public class Php84PHPUnitProfile : PhpProfile
 
     public override IReadOnlyList<FileTemplate<PhpWorkspace>> Templates { get; } =
     [
-        new GitAttributes(),
-        new GitIgnore(),
+        new GitAttributes<PhpWorkspace>(),
+        new GitIgnore<PhpWorkspace>("vendor/", ".php-cs-fixer.cache"),
         new RootComposer(),
         new PhpUnitConfig(),
         new PhpStanConfig(),
         new PhpCsFixerConfig(),
-        new Toolchain(),
+        new ToolchainFile<PhpWorkspace>(),
         new ToolchainImage(),
         new ProductComposer(),
         new ProductSources(),

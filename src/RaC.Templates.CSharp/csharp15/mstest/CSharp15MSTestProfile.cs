@@ -1,4 +1,5 @@
 using RaC.Scaffold;
+using RaC.Scaffold.Templates;
 using RaC.Templates.CSharp.CSharp15.MSTest.Templates;
 
 namespace RaC.Templates.CSharp.CSharp15.MSTest;
@@ -14,13 +15,13 @@ public class CSharp15MSTestProfile : CSharpProfile
 
     public override IReadOnlyList<FileTemplate<CSharpWorkspace>> Templates { get; } =
     [
-        new GitAttributes(),
-        new GitIgnore(),
+        new GitAttributes<CSharpWorkspace>(),
+        new GitIgnore<CSharpWorkspace>("bin/", "obj/", "artifacts/"),
         new GlobalJson(),
         new BuildProps(),
         new PackagesProps(),
         new SolutionFile(),
-        new Toolchain(),
+        new ToolchainFile<CSharpWorkspace>(),
         new ToolchainImage(),
         new RequirementsProject(),
         new Catalogue(),

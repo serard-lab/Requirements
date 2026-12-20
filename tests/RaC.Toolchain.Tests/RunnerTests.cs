@@ -1,3 +1,4 @@
+using System.Text.RegularExpressions;
 using Microsoft.VisualStudio.TestTools.UnitTesting;
 
 namespace RaC.Toolchain.Tests;
@@ -65,8 +66,8 @@ public sealed class RunnerTests
         Assert.IsFalse(fake.Calls.Any(call => call.EndsWith(" phpunit", StringComparison.Ordinal)));
     }
 
-    private static void AssertRemoved(FakeEngine fake) =>
-        StringAssert.StartsWith(fake.Calls[^1], "podman rm --force --volumes rac-php-", "The container must be removed last.");
+    private static void AssertRemoved(FakeEngine fake, string prefix = "rac-php-") =>
+        StringAssert.StartsWith(fake.Calls[^1], "podman rm --force --volumes " + prefix, "The container must be removed last.");
 
     [TestMethod]
     public async Task SourcesAreReadOnlyAndOnlyTheOutputFolderIsWritable()
@@ -101,6 +102,192 @@ public sealed class RunnerTests
         fake = Sdk();
         await Run(fake, toolchain);
         StringAssert.Contains(fake.Calls.Single(call => call.StartsWith("podman create ")), volume);
+    }
+
+    // The rac target, whose build a volume can keep. ps answers with this run's container, then with the given others in turn.
+    private static (Toolchain Toolchain, FakeEngine Fake) KeptBuild(TestWorkspace workspace, params string[] others)
+    {
+        workspace.Write("rac.toolchain.json", """{ "target": "rac", "versions": { "custom": { "image": "example.org/sdk:1" } } }""");
+        var ours = "";
+        var checks = 0;
+        var fake = new FakeEngine((_, arguments) =>
+        {
+            if (arguments is ["create", "--name", var name, ..]) ours = name;
+            if (arguments is ["ps", ..]) return new(0, ours + "\n" + others[Math.Min(checks++, others.Length - 1)], "");
+            return arguments.Contains("--list-runtimes") ? new(0, "Microsoft.NETCore.App 10.0.1", "") : null;
+        });
+        return (Toolchain.Resolve(workspace.Root, null, null, new()), fake);
+    }
+
+    private static async Task<string> RunKept(FakeEngine fake, Toolchain toolchain, string volume = "rac-build-test")
+    {
+        var messages = new StringWriter();
+        var runner = new ToolchainRunner(await ContainerEngine.ConnectAsync(fake, Podman, default), messages) { VolumeChecks = 3, Pause = _ => Task.CompletedTask };
+        Assert.AreEqual(new(0, true), await runner.RunAsync(toolchain, toolchain.Default.Value, OneCheck, [], default, buildVolume: volume));
+        return messages.ToString();
+    }
+
+    [TestMethod]
+    public async Task AKeptBuildIsMountedAtTheBuildFolderOnceAClosingServerReleasesIt()
+    {
+        using var workspace = new TestWorkspace();
+        var (toolchain, fake) = KeptBuild(workspace, "closing-server", "");
+        workspace.Write("Registries/.nuget/feed/.gitkeep", "");
+        var messages = await RunKept(fake, toolchain);
+        var create = fake.Calls.Single(call => call.StartsWith("podman create "));
+        StringAssert.Contains(create, "--volume rac-build-test:/work/artifacts ");
+        // The registry that the build publishes to is kept with it, or each run would publish and build again.
+        StringAssert.Contains(create, "--volume rac-build-test-registries-nuget-feed:/work/Registries/.nuget/feed ");
+        StringAssert.Contains(messages, "Waiting for closing-server to release the build volume rac-build-test.");
+        Assert.AreEqual(2, fake.Calls.Count(call => call.StartsWith("podman ps --filter volume=rac-build-test ")), "This run's own container does not count.");
+        Assert.IsTrue(fake.Calls.Any(call => call.EndsWith(" phpunit", StringComparison.Ordinal)));
+    }
+
+    [TestMethod]
+    public async Task ABuildVolumeThatStaysInUseIsLeftToTheOtherServer()
+    {
+        foreach (var others in new[] { new[] { "other-server" }, null })
+        {
+            using var workspace = new TestWorkspace();
+            var (toolchain, fake) = KeptBuild(workspace, others ?? [""]);
+            if (others == null)
+                fake = new FakeEngine((_, arguments) => arguments is ["ps", ..] ? new(125, "", "no ps here\nmore")
+                    : arguments.Contains("--list-runtimes") ? new(0, "Microsoft.NETCore.App 10.0.1", "") : null);
+            var messages = await RunKept(fake, toolchain);
+            var creates = fake.Calls.Where(call => call.StartsWith("podman create ")).ToArray();
+            Assert.AreEqual(2, creates.Length);
+            StringAssert.Contains(creates[0], "--volume rac-build-test:");
+            Assert.IsFalse(creates[1].Contains("rac-build-test"), "The second container builds in a folder of its own.");
+            var removed = fake.Calls.FindIndex(call => call.StartsWith("podman rm --force --volumes "));
+            Assert.IsTrue(removed > 0 && removed < fake.Calls.IndexOf(creates[1]), "The first container is removed before the second is made.");
+            Assert.IsTrue(fake.Calls.FindIndex(call => call.EndsWith(" phpunit", StringComparison.Ordinal)) > fake.Calls.IndexOf(creates[1]));
+            StringAssert.Contains(messages, others == null ? "A container that podman cannot list (no ps here) still uses" : "other-server still uses the build volume rac-build-test.");
+            Assert.AreEqual(others == null ? 1 : 3, fake.Calls.Count(call => call.StartsWith("podman ps ")), "An engine that cannot list is not asked again.");
+            AssertRemoved(fake, "rac-rac-");
+        }
+    }
+
+    [TestMethod]
+    public async Task AContainerWhoseServerEndedGoesAwayWithoutTheRunner()
+    {
+        using var workspace = new TestWorkspace();
+        var fake = new FakeEngine();
+        await Run(fake, Php(workspace), [new(false, "build"), new(true, "server", "--stdio") { Interactive = true }]);
+        var create = fake.Calls.Single(call => call.StartsWith("podman create "));
+        StringAssert.Contains(create, " --rm ");
+        StringAssert.Contains(create, " --entrypoint sh docker.io/library/php:8.5-cli -c while sleep 1; do if [ -e /tmp/rac-ended ]; then sleep 10; exit 0; fi; done");
+        // The server says that it ended, so that its container stops itself when no runner is left to remove it.
+        StringAssert.EndsWith(fake.Calls.Single(call => call.Contains(" --interactive ")), " sh -c \"$@\"; code=$?; touch /tmp/rac-ended; exit $code sh server --stdio");
+        StringAssert.EndsWith(fake.Calls.Single(call => call.StartsWith("podman exec ") && call.EndsWith(" build")), " build");
+    }
+
+    // A build and a server of the rac target, with the fingerprint 1a2b3c. The volume answers its check with an exit code.
+    private static async Task<(RunResult Result, FakeEngine Fake, string Messages)> RunFingerprinted(int compared, int build = 0, string? volume = "rac-build-test")
+    {
+        using var workspace = new TestWorkspace();
+        workspace.Write("rac.toolchain.json", """{ "target": "rac", "versions": { "custom": { "image": "example.org/sdk:1" } } }""");
+        var toolchain = Toolchain.Resolve(workspace.Root, null, null, new());
+        var fake = new FakeEngine((_, arguments) => arguments is ["ps", ..] ? new(0, "", "")
+            : arguments.Contains("--list-runtimes") ? new(0, "Microsoft.NETCore.App 10.0.1", "")
+            : arguments.Any(argument => argument.StartsWith("old=", StringComparison.Ordinal)) ? new(compared, "", compared > 2 ? "no such container\nmore" : "")
+            : null) { OnStep = arguments => arguments[^1] == "build" ? build : 0 };
+        var messages = new StringWriter();
+        var runner = new ToolchainRunner(await ContainerEngine.ConnectAsync(fake, Podman, default), messages);
+        var result = await runner.RunAsync(toolchain, toolchain.Default.Value, [new(false, "build"), new(true, "server") { Interactive = true }], [], default,
+            buildVolume: volume, fingerprint: "1a2b3c");
+        return (result, fake, messages.ToString());
+    }
+
+    private const string Fingerprint = " sh /work/artifacts/.rac-fingerprint 1a2b3c example.org/sdk:1";
+
+    [TestMethod]
+    public async Task AKeptBuildWhoseFingerprintIsTheSameIsSkipped()
+    {
+        var (result, fake, messages) = await RunFingerprinted(0);
+        Assert.AreEqual(new(0, true), result);
+        // The image that ran the build counts too.
+        StringAssert.EndsWith(fake.Calls.Single(call => call.Contains(" old=$(cat ")), Fingerprint);
+        Assert.IsFalse(fake.Calls.Any(call => call.EndsWith(" build", StringComparison.Ordinal)));
+        Assert.IsFalse(fake.Calls.Any(call => call.Contains(" printf ")), "The volume holds it already.");
+        Assert.IsTrue(fake.Calls.Any(call => call.EndsWith(" sh server", StringComparison.Ordinal)));
+        StringAssert.Contains(messages, "Checked the tools and the last build in ");
+        StringAssert.Contains(messages, "Nothing that the build reads changed since the last one (fingerprint 1a2b3c): its steps are skipped.");
+    }
+
+    [TestMethod]
+    [DataRow(1, "What the build reads changed since the last one (fingerprint 1a2b3c now): it runs again.")]
+    [DataRow(2, "The build volume holds no build that finished: the build runs.")]
+    [DataRow(125, "The fingerprint of the last build cannot be read (no such container): the build runs.")]
+    public async Task AnotherFingerprintIsKeptOnceTheBuildSucceeds(int compared, string message)
+    {
+        var (result, fake, messages) = await RunFingerprinted(compared);
+        Assert.AreEqual(new(0, true), result);
+        StringAssert.Contains(messages, message);
+        var build = fake.Calls.FindIndex(call => call.EndsWith(" build", StringComparison.Ordinal));
+        var kept = fake.Calls.FindIndex(call => call.Contains(" printf ") && call.EndsWith(Fingerprint, StringComparison.Ordinal));
+        var server = fake.Calls.FindIndex(call => call.EndsWith(" sh server", StringComparison.Ordinal));
+        // The server runs as long as the editor, so the fingerprint is kept before it starts.
+        Assert.IsTrue(build >= 0 && build < kept && kept < server, string.Join('\n', fake.Calls));
+        StringAssert.Contains(messages, "The build volume keeps the fingerprint of this build, for the next start.");
+    }
+
+    [TestMethod]
+    public async Task AFailedBuildKeepsNoFingerprint()
+    {
+        var (result, fake, _) = await RunFingerprinted(1, build: 4);
+        Assert.AreEqual(new(4, false), result);
+        Assert.IsFalse(fake.Calls.Any(call => call.Contains(" printf ")));
+        Assert.IsFalse(fake.Calls.Any(call => call.EndsWith(" sh server", StringComparison.Ordinal)));
+    }
+
+    [TestMethod]
+    public async Task OnlyAKeptBuildHasAFingerprint()
+    {
+        var (_, fake, messages) = await RunFingerprinted(0, volume: null);
+        Assert.IsFalse(fake.Calls.Any(call => call.Contains(".rac-fingerprint")));
+        Assert.IsTrue(fake.Calls.Any(call => call.EndsWith(" build", StringComparison.Ordinal)));
+        StringAssert.Contains(messages, "Checked the tools in ");
+    }
+
+    [TestMethod]
+    public async Task EachPhaseOfTheRunIsTimed()
+    {
+        using var workspace = new TestWorkspace();
+        var messages = (await Run(new FakeEngine(), Php(workspace))).Messages;
+        StringAssert.Matches(messages, new(@"^Image docker\.io/library/php:8\.5-cli ready in \d+[.,]\d s\.\r?$", RegexOptions.Multiline));
+        StringAssert.Matches(messages, new(@"^Container rac-php-[0-9a-f]{32} started in \d+[.,]\d s\.\r?$", RegexOptions.Multiline));
+        StringAssert.Matches(messages, new(@"^Checked the tools in \d+[.,]\d s\.\r?$", RegexOptions.Multiline));
+        StringAssert.Matches(messages, new(@"^> phpunit\r?\n  \d+[.,]\d s\r?$", RegexOptions.Multiline));
+    }
+
+    [TestMethod]
+    public async Task OnlyATargetWithABuildFolderKeepsItsBuild()
+    {
+        using var workspace = new TestWorkspace();
+        var php = Php(workspace);
+        var runner = new ToolchainRunner(await ContainerEngine.ConnectAsync(new FakeEngine(), Podman, default), TextWriter.Null);
+        await Assert.ThrowsExactlyAsync<ArgumentException>(() => runner.RunAsync(php, php.Default.Value, OneCheck, [], default, buildVolume: "rac-build-php"));
+    }
+
+    [TestMethod]
+    public void EachWorkspaceTargetAndVersionKeepsItsOwnBuild()
+    {
+        using var first = new TestWorkspace();
+        using var second = new TestWorkspace();
+        Toolchain Rac(TestWorkspace workspace)
+        {
+            workspace.Write("rac.toolchain.json", """{ "target": "rac", "versions": { "net11.0": { "image": "example.org/sdk:11" } } }""");
+            return Toolchain.Resolve(workspace.Root, null, null, new());
+        }
+        var rac = Rac(first);
+        var volume = ToolchainRunner.BuildVolume(rac, "net11.0");
+        StringAssert.Matches(volume, new(@"^rac-build-rac-net11\.0-[0-9a-f]{12}$"));
+        Assert.AreNotEqual(volume, ToolchainRunner.BuildVolume(Rac(second), "net11.0"));
+        Assert.AreNotEqual(volume, ToolchainRunner.BuildVolume(rac, "net10.0"));
+        Assert.AreNotEqual(volume, ToolchainRunner.BuildVolume(rac with { Target = "csharp" }, "net11.0"));
+        Assert.AreEqual(volume, ToolchainRunner.BuildVolume(rac with { Workspace = rac.Workspace + Path.DirectorySeparatorChar }, "net11.0"));
+        if (OperatingSystem.IsWindows())
+            Assert.AreEqual(volume, ToolchainRunner.BuildVolume(rac with { Workspace = char.ToLowerInvariant(rac.Workspace[0]) + rac.Workspace[1..] }, "net11.0"));
     }
 
     [TestMethod]
@@ -154,6 +341,18 @@ public sealed class RunnerTests
         Assert.AreEqual(new(5, false), (await Run(fake, php, [new(false, "build"), new(true, "later")])).Result);
         Assert.IsFalse(fake.Calls.Any(call => call.EndsWith(" later")));
         AssertRemoved(fake);
+    }
+
+    [TestMethod]
+    public async Task AFailedStepIsNamedAfterItsOutput()
+    {
+        using var workspace = new TestWorkspace();
+        var fake = new FakeEngine { OnStep = arguments => arguments[^1] switch { "Analyze" => 1, "check" => 3, _ => 0 } };
+        Step[] steps = [new(true, "build.ps1", "-Task", "Analyze"), new(true, "build.ps1", "-Task", "Test"), new(true, "check") { Label = "Check the files" }];
+        var messages = (await Run(fake, Php(workspace), steps)).Messages;
+        StringAssert.Matches(messages, new(@"^> build\.ps1 -Task Analyze\r?\n  \d+[.,]\d s\r?\nFailed with exit code 1: build\.ps1 -Task Analyze\r?\n> build\.ps1 -Task Test\r?$", RegexOptions.Multiline));
+        StringAssert.Contains(messages, "Failed with exit code 3: Check the files", "A step with a label is named by it, as above its output.");
+        Assert.AreEqual(2, Regex.Count(messages, "^Failed with exit code", RegexOptions.Multiline), "A step that succeeds is not reported.");
     }
 
     [TestMethod]

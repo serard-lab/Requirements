@@ -30,6 +30,7 @@ public sealed class PackTests
     [TestMethod]
     [DataRow("csharp", "Result.Requirements/Acceptance.g.cs")]
     [DataRow("php", "packages/result-requirements/src/Ids.php", "rac.test-index.g.json")]
+    [DataRow("powershell", "modules/Result/Result.Types.psm1", "modules/Result/Types/GlobalUsings.g.cs", "requirements/Result.Requirements.g.psd1")]
     [DataRow("python", "packages/result-requirements/src/result_requirements/ids_g.py")]
     [DataRow("rust", "crates/result_acceptance/tests/acceptance/main.rs", "crates/result_requirements/src/ids.rs", "rac.test-index.g.json")]
     [DataRow("typescript", "packages/result-requirements/src/ids.g.ts")]
@@ -127,11 +128,13 @@ public sealed class RegistryTests
     [TestMethod]
     public void UnknownNamesListTheKnownOnes()
     {
-        StringAssert.Contains(Assert.ThrowsExactly<ArgumentException>(() => Fixtures.BuiltIn.Pack("go")).Message, "Available: csharp, php, python, rust, typescript.");
+        StringAssert.Contains(Assert.ThrowsExactly<ArgumentException>(() => Fixtures.BuiltIn.Pack("go")).Message, "Available: csharp, php, powershell, python, rust, typescript.");
         StringAssert.Contains(Assert.ThrowsExactly<ArgumentException>(() => Fixtures.BuiltIn.Profile("typescript", "ts6")).Message, "Available: ts7.");
         StringAssert.Contains(Assert.ThrowsExactly<ArgumentException>(() => Fixtures.BuiltIn.Profile("typescript", null, "jest")).Message, "Available: vitest.");
         StringAssert.Contains(Assert.ThrowsExactly<ArgumentException>(() => Fixtures.BuiltIn.Profile("csharp", "csharp13")).Message, "Available: csharp14, csharp15.");
         Assert.AreEqual("csharp15/mstest", Fixtures.BuiltIn.Profile("csharp").ToString(), "The latest C# version is the default.");
+        StringAssert.Contains(Assert.ThrowsExactly<ArgumentException>(() => Fixtures.BuiltIn.Profile("powershell", "powershell74")).Message, "Available: powershell76, powershell77.");
+        Assert.AreEqual("powershell77/pester", Fixtures.BuiltIn.Profile("powershell").ToString(), "The latest PowerShell version is the default.");
     }
 
     private sealed class Empty(PackVersion version, string name) : Profile

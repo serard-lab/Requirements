@@ -5,6 +5,12 @@
     <IsRacProduct Condition="'$(IsRacProduct)' == '' and $(MSBuildProjectName.EndsWith('.CSharp')) and !$(MSBuildProjectName.StartsWith('RaC.'))">true</IsRacProduct>
     <!-- dotnet pack publishes a product: its package goes straight to the local registry. -->
     <PackageOutputPath Condition="'$(IsRacProduct)' == 'true'">$(RacNuGetRegistry)feed</PackageOutputPath>
+    <!-- RacFramework builds one framework of each project that targets it, such as the framework that rac lsp reads. A
+         project that does not target it, such as a netstandard2.0 source generator, builds its own. Restore still covers
+         every framework, so that a later build of another framework finds its packages. Products are packed for every
+         framework (Publish.targets). -->
+    <_RacTargetFrameworks>;$(TargetFrameworks.Replace(' ', ''));</_RacTargetFrameworks>
+    <TargetFrameworks Condition="'$(RacFramework)' != '' and '$(MSBuildIsRestoring)' != 'true' and $(_RacTargetFrameworks.Contains(';$(RacFramework);'))">$(RacFramework)</TargetFrameworks>
   </PropertyGroup>
   <Import Project="$(RacNuGetRegistry)Publish.targets" />
   <Target Name="RecordSemanticInputs" BeforeTargets="CoreCompile"
@@ -26,6 +32,9 @@
       <_SemanticInput Include="$(DefineConstants)" />
     </ItemGroup>
     <WriteLinesToFile File="$(IntermediateOutputPath)rac.inputs" Lines="@(_SemanticInput)" Overwrite="true" WriteOnlyWhenDifferent="true" />
+    <!-- Its time says when the project was last built, even when its lines did not change: rac lsp builds a project whose
+         file is newer than its manifest, and reads the manifest again only when its lines changed. -->
+    <Touch Files="$(IntermediateOutputPath)rac.inputs" />
   </Target>
   <Target Name="CheckProductDependencies" BeforeTargets="ResolveProjectReferences"
           Condition="'$(IsRacProduct)' == 'true'">

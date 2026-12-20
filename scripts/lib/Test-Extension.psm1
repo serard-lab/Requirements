@@ -2,17 +2,41 @@
 Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Stop'
 
+# The console programs below a process that show a window, as "name (pid)", such as a podman that the RaC server starts
+# when it has no console of its own. Only the descendants count, so another editor's windows do not.
+function Get-ConsoleWindow {
+    param([Parameter(Mandatory)][int]$Ancestor)
+    $children = @{}
+    foreach ($entry in Get-CimInstance Win32_Process -Property ProcessId, ParentProcessId) {
+        $children[[int]$entry.ParentProcessId] += @([int]$entry.ProcessId)
+    }
+    $queue = [Collections.Generic.Queue[int]]::new()
+    $queue.Enqueue($Ancestor)
+    $seen = [Collections.Generic.HashSet[int]]::new()
+    while ($queue.Count) {
+        $id = $queue.Dequeue()
+        if (-not $seen.Add($id)) { continue }
+        foreach ($child in @($children[$id])) { if ($null -ne $child) { $queue.Enqueue($child) } }
+        if ($id -eq $Ancestor) { continue }
+        $found = Get-Process -Id $id -ErrorAction SilentlyContinue
+        if ($found -and $found.ProcessName -in 'podman', 'docker', 'dotnet', 'rac', 'pwsh', 'powershell', 'cmd' -and $found.MainWindowHandle -ne 0) {
+            "$($found.ProcessName) ($id)"
+        }
+    }
+}
+
 function Invoke-EditorTest {
     [CmdletBinding(SupportsShouldProcess)]
     param(
         [Parameter(Mandatory)][string]$WorkspaceRoot,
         [Parameter(Mandatory)][string]$Extension,
         [Parameter(Mandatory)][string]$Mode,
+        [string]$Rac,
         [string]$CodePath,
         [switch]$DownloadCode
     )
-    $rac = [IO.Path]::Combine($WorkspaceRoot, 'src/RaC.Cli/bin/Release/net11.0/rac.dll')
-    if (-not (Test-Path -LiteralPath $rac)) { throw "Build the solution in Release before starting VS Code. Missing $rac." }
+    $rac = if ($Rac) { [IO.Path]::GetFullPath($Rac, $WorkspaceRoot) } else { [IO.Path]::Combine($WorkspaceRoot, 'src/RaC.Cli/bin/Release/net11.0/rac.dll') }
+    if (-not (Test-Path -LiteralPath $rac)) { throw "Build the solution in Release before starting VS Code, or give -Rac. Missing $rac." }
     if (-not $PSCmdlet.ShouldProcess($WorkspaceRoot, "Run VS Code Insiders tests with the $Mode server")) { return }
     $profileDir = [IO.Path]::Combine($WorkspaceRoot, '.claude_tmp', "vscode-$Mode-$([Guid]::NewGuid().ToString('N'))")
     if ($DownloadCode) {
@@ -46,6 +70,11 @@ function Invoke-EditorTest {
     $start.Environment['RAC_EXECUTABLE'] = $rac
     $start.Environment['RAC_TEST_RESULT'] = $result
     $start.Environment.Remove('ELECTRON_RUN_AS_NODE') | Out-Null
+    if ($DownloadCode -and $env:GITHUB_ACTIONS -eq 'true') {
+        # Ubuntu restricts user namespaces for the unpacked Insiders binary. Match @vscode/test-electron in CI.
+        $start.ArgumentList.Add('--no-sandbox')
+        $start.ArgumentList.Add('--disable-gpu-sandbox')
+    }
     foreach ($arg in @("--user-data-dir=$profileDir", "--extensions-dir=$profileDir/extensions", '--disable-extensions',
             '--disable-workspace-trust', '--disable-updates', '--skip-welcome', '--skip-release-notes', '--disable-gpu',
             "--extensionDevelopmentPath=$Extension", "--extensionTestsPath=$Extension/host-test.js", $WorkspaceRoot)) {
@@ -53,12 +82,25 @@ function Invoke-EditorTest {
     }
     $process = [Diagnostics.Process]::Start($start)
     try {
-        # The editor writes its own logs below the isolated profile. Keep the script's output to test results.
+        # Electron can fail before the editor creates its profile logs or starts host-test.js.
         $process.BeginOutputReadLine()
-        $process.BeginErrorReadLine()
-        if (-not $process.WaitForExit(900000)) { $process.Kill($true); throw "VS Code timed out in $Mode mode." }
+        $stderr = $process.StandardError.ReadToEndAsync()
+        # The server and the programs that it starts, such as podman, run without a window: watch for one meanwhile.
+        $deadline = [DateTime]::UtcNow.AddMinutes(15)
+        $windows = [Collections.Generic.SortedSet[string]]::new()
+        while (-not $process.WaitForExit(1000)) {
+            if ([DateTime]::UtcNow -gt $deadline) { $process.Kill($true); throw "VS Code timed out in $Mode mode." }
+            if ($IsWindows) { foreach ($window in Get-ConsoleWindow -Ancestor $process.Id) { $windows.Add($window) | Out-Null } }
+        }
         $summary = if (Test-Path -LiteralPath $result) { [IO.File]::ReadAllText($result) } else { "No result. See $profileDir/logs." }
-        if ($process.ExitCode -ne 0 -or $summary -notlike 'Passed*') { throw "VS Code ($Mode) exited with $($process.ExitCode). $summary" }
+        if ($windows.Count) { throw "VS Code ($Mode): a console window opened for $($windows -join ', '). $summary" }
+        if ($process.ExitCode -ne 0 -or $summary -notlike 'Passed*') {
+            # A surviving child can still hold the pipe open after the editor exits.
+            if ($stderr.Wait(2000) -and $stderr.Result.Trim()) {
+                $summary += "`n" + (($stderr.Result.Trim() -split '\r?\n' | Select-Object -Last 30) -join "`n")
+            }
+            throw "VS Code ($Mode) exited with $($process.ExitCode). $summary"
+        }
         [pscustomobject]@{ Step = "VS Code ($Mode)"; Summary = $summary }
     }
     finally { $process.Dispose() }
@@ -81,7 +123,10 @@ function Test-Extension {
     The npm scripts to run after npm ci, always in the order build, check, test. Defaults to all three.
     The editor step by itself reuses the bundle and defaults to the host server.
     .PARAMETER ServerMode
-    Run the editor test once for each selected mode after the requested npm steps.
+    Run the editor test once for each selected mode after the requested npm steps. On Windows, it fails when a console
+    program under its VS Code shows a window.
+    .PARAMETER Rac
+    The rac that the editor test starts. Defaults to the solution's Release build of rac.dll.
     .PARAMETER SkipInstall
     Use the installed packages without running npm ci again.
     #>
@@ -90,6 +135,7 @@ function Test-Extension {
         [Parameter(Mandatory)][string]$WorkspaceRoot,
         [ValidateSet('test', 'check', 'build', 'editor')][string[]]$Step = @('build', 'check', 'test'),
         [ValidateSet('host', 'container')][string[]]$ServerMode,
+        [string]$Rac,
         [string]$CodePath,
         [switch]$DownloadCode,
         [switch]$SkipInstall
@@ -122,7 +168,7 @@ function Test-Extension {
     }
     finally { Pop-Location }
     foreach ($mode in $ServerMode) {
-        Invoke-EditorTest -WorkspaceRoot $WorkspaceRoot -Extension $extension -Mode $mode -CodePath $CodePath -DownloadCode:$DownloadCode
+        Invoke-EditorTest -WorkspaceRoot $WorkspaceRoot -Extension $extension -Mode $mode -Rac $Rac -CodePath $CodePath -DownloadCode:$DownloadCode
     }
 }
 

@@ -1,0 +1,19 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- The default PowerShell pack. Its code and golden files are under MIT-0, so generated files owe RaC nothing. -->
+  <PropertyGroup>
+    <IsPackable>true</IsPackable>
+    <Description>The PowerShell template pack of Requirements as Code (RaC): a workspace with Pester tests, one per acceptance criterion, checked by PSScriptAnalyzer.</Description>
+    <PackageLicenseExpression>MIT-0</PackageLicenseExpression>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="../RaC.Scaffold/RaC.Scaffold.csproj" />
+    <!-- A module's C# types are written by the C# pack's transformer, under the namespace of the module. -->
+    <ProjectReference Include="../RaC.Templates.CSharp/RaC.Templates.CSharp.csproj" />
+    <!-- The golden files are output to compare with, not sources of this project: a module holds C# types. -->
+    <Compile Remove="**/Golden/**" />
+    <!-- <version>/<profile>/Golden/<fixture>/: the expected output of each profile. Names keep their folders; on
+         Windows they have \ separators, which the verifier accepts. Without WithCulture, a name such as
+         AC-MAP-001.Tests.ps1 could go to a satellite assembly for a culture. -->
+    <EmbeddedResource Include="**/Golden/**" Exclude="bin/**;obj/**" LogicalName="%(RelativeDir)%(Filename)%(Extension)" WithCulture="false" />
+  </ItemGroup>
+</Project>

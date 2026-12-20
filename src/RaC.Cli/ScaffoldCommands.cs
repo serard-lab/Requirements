@@ -7,6 +7,7 @@ using RaC.Scaffold.Files;
 using RaC.Scaffold.Model;
 using RaC.Templates.CSharp;
 using RaC.Templates.PHP;
+using RaC.Templates.PowerShell;
 using RaC.Templates.Python;
 using RaC.Templates.Rust;
 using RaC.Templates.TypeScript;
@@ -17,7 +18,7 @@ internal static class ScaffoldCommands
     public const string Help = """
         rac scaffold --spec <project> --target <name>|all [--profile <target>/<version>/<profile>] [--out <dir>] [--diff] [--json]
                                                       create or update the workspace of a specification in other languages:
-                                                      its failing tests and, in Rust, TypeScript and Python, the types of its product.
+                                                      its failing tests and, in every language but C#, the types of its product.
                                                       Your files are never changed. --diff shows what would happen
         rac model --spec <project>                    show the criteria and the C# product that a specification describes
           options: --configuration <name>  --framework <tfm>
@@ -56,7 +57,8 @@ internal static class ScaffoldCommands
 
     private static int Scaffold(Options options, string spec, Lazy<string> assembly)
     {
-        var scaffolder = new ScaffolderBuilder().AddPack<CSharpPack>().AddPack<PhpPack>().AddPack<PythonPack>().AddPack<RustPack>().AddPack<TypeScriptPack>().Build();
+        var scaffolder = new ScaffolderBuilder().AddPack<CSharpPack>().AddPack<PhpPack>().AddPack<PowerShellPack>().AddPack<PythonPack>().AddPack<RustPack>()
+            .AddPack<TypeScriptPack>().Build();
         var preview = options.Flag("--diff");
         var json = options.Flag("--json");
         var output = options.Value("--out");
@@ -78,7 +80,7 @@ internal static class ScaffoldCommands
             var directory = Path.GetFullPath(target != "all" && output != null ? output : Path.Combine(output ?? Parent(spec), $"{Component(spec)}.{pack.Folder}"));
             if (pack.Name == Source && output == null)
                 throw new ArgumentException($"{Component(spec)}.{pack.Folder} is the product that the specification describes. Give another folder with --out.");
-            var writer = new FileWriter(directory, new(model.Id, name, profile.Version.Generator));
+            var writer = new FileWriter(directory, new(model.Id, name, profile.Version.Generator, Specification(spec, directory)));
             var plan = profile.Plan(model);
             return (Profile: name, Directory: directory, Writer: writer, Plan: plan, Changes: writer.Preview(plan));
         }).ToArray();
@@ -126,6 +128,10 @@ internal static class ScaffoldCommands
         var name = Path.GetFileNameWithoutExtension(spec);
         return name.EndsWith(".Rac", StringComparison.OrdinalIgnoreCase) ? name[..^4] : name;
     }
+
+    // The record names the specification's project from the workspace, so that rac lsp knows what to build for it.
+    private static string? Specification(string spec, string directory) =>
+        SpecLoader.FindProject(spec) is { } project ? Path.GetRelativePath(directory, project).Replace('\\', '/') : null;
 
     private static string Parent(string spec) => spec.EndsWith(".csproj", StringComparison.OrdinalIgnoreCase)
         ? Path.GetDirectoryName(Path.GetDirectoryName(Path.GetFullPath(spec)))!

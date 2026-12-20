@@ -15,7 +15,7 @@
        one must see what the first one restored. It also stops this target from calling itself. -->
   <PropertyGroup>
     <_RestoreOnlyProperties>MSBuildIsRestoring;EnableDefaultCompileItems;EnableDefaultEmbeddedResourceItems;EnableDefaultNoneItems</_RestoreOnlyProperties>
-    <_CallerProperties>TargetFramework;RuntimeIdentifier;SelfContained;OutputPath;PackageOutputPath;Version</_CallerProperties>
+    <_CallerProperties>TargetFramework;RacFramework;RuntimeIdentifier;SelfContained;OutputPath;PackageOutputPath;Version</_CallerProperties>
   </PropertyGroup>
   <Target Name="PublishProducts" BeforeTargets="Restore" Condition="'$(RacPublish)' == ''">
     <ItemGroup>

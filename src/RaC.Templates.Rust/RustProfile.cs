@@ -6,10 +6,14 @@ using RaC.Scaffold.Rendering;
 namespace RaC.Templates.Rust;
 
 /// <summary>The names that every Rust template derives from the model, so that they agree with each other.</summary>
-public sealed class RustWorkspace(ScaffoldModel model, RustVersion version)
+public sealed class RustWorkspace(ScaffoldModel model, RustVersion version) : PackWorkspace<RustVersion>(model, version)
 {
-    public ScaffoldModel Model => model;
-    public RustVersion Version => version;
+    public override string Target => "rust";
+
+    /// <summary>The Rust version, with its image.</summary>
+    public override IReadOnlyList<Runtime> Runtimes { get; } = [new(version.Rust, version.Image)];
+
+    public override IReadOnlyList<string> Published => Product == null ? [] : [Product.Crate];
 
     /// <summary>The specification ID in snake case, such as result. It begins each crate's name.</summary>
     public string Name { get; } = Snake(model.Id);
@@ -20,9 +24,6 @@ public sealed class RustWorkspace(ScaffoldModel model, RustVersion version)
     public string RequirementsCrate => $"{Name}_requirements";
     public string AcceptanceCrate => $"{Name}_acceptance";
     public static string CrateFolder(string crate) => $"crates/{crate}";
-
-    /// <summary>The Containerfile of the image that rac test builds, such as toolchains/rust-1.100.Containerfile.</summary>
-    public string Containerfile => $"toolchains/rust-{Version.Rust}.Containerfile";
 
     /// <summary>The unit struct of a criterion, such as AcMap001: Clippy wants types in upper camel case.</summary>
     public static string Type(AcceptanceCriterion criterion) => Naming.Pascal(criterion.LocalId);

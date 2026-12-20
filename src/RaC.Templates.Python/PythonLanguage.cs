@@ -1,4 +1,3 @@
-using System.Text;
 using System.Text.RegularExpressions;
 using RaC.Scaffold.Languages;
 using RaC.Scaffold.Rendering;
@@ -28,8 +27,7 @@ public sealed partial class PythonLanguage : ILanguage
     /// The text of a docstring, on one line. Line feeds and invisible characters become spaces, and backslashes and quotes
     /// are escaped, so that nothing ends the docstring.
     /// </summary>
-    public Code Docstring(string text) => Code.Escaped(string.Concat(text.Select(c => char.IsControl(c) || Invisible().IsMatch(c.ToString()) ? ' ' : c))
-        .Trim().Replace("\\", "\\\\").Replace("\"", "\\\""));
+    public Code Docstring(string text) => Code.Escaped(StringLiteral.Blank(text).Trim().Replace("\\", "\\\\").Replace("\"", "\\\""));
 
     /// <summary>Writes - as _, so AC-MAP-001 gives AC_MAP_001. A keyword gets a final _, as PEP 8 advises.</summary>
     /// <exception cref="ArgumentException">The text is not a plain identifier once converted.</exception>
@@ -40,29 +38,22 @@ public sealed partial class PythonLanguage : ILanguage
             : Code.Escaped(Reserved.Contains(name) ? name + "_" : name);
     }
 
-    /// <summary>A string literal with the quotes that Ruff chooses: double, unless single ones need fewer escapes.</summary>
+    /// <summary>
+    /// A string literal with the quotes that Ruff chooses: double, unless single ones need fewer escapes. Control
+    /// characters, line separators, direction marks and broken pairs are escaped: they would be invisible or invalid in the file.
+    /// </summary>
     public Code Literal(string value)
     {
         var quote = value.Count(c => c == '"') > value.Count(c => c == '\'') ? '\'' : '"';
-        var result = new StringBuilder().Append(quote);
-        for (var i = 0; i < value.Length; i++)
+        return Code.Escaped(quote + StringLiteral.Body(value, c => c == quote || c == '\\' ? "\\" + (char)c : c switch
         {
-            var c = value[i];
-            if (char.IsSurrogatePair(value, i)) result.Append(c).Append(value[++i]);
-            else if (c == quote || c == '\\') result.Append('\\').Append(c);
-            else if (c == '\n') result.Append(@"\n");
-            else if (c == '\r') result.Append(@"\r");
-            else if (c == '\t') result.Append(@"\t");
-            // Control characters, line separators, direction marks and broken pairs would be invisible or invalid in the file.
-            else if (char.IsControl(c) || char.IsSurrogate(c) || Invisible().IsMatch(c.ToString())) result.Append($@"\u{(int)c:x4}");
-            else result.Append(c);
-        }
-        return Code.Escaped(result.Append(quote).ToString());
+            '\n' => @"\n",
+            '\r' => @"\r",
+            '\t' => @"\t",
+            _ => null
+        }, code => code > 0xFFFF ? $@"\U{code:x8}" : $@"\u{code:x4}") + quote);
     }
 
     [GeneratedRegex(@"\A[A-Za-z_][A-Za-z0-9_]*\z")]
     private static partial Regex IdentifierPattern();
-
-    [GeneratedRegex(@"[\p{Cf}\p{Zl}\p{Zp}]")]
-    private static partial Regex Invisible();
 }

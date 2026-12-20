@@ -1,0 +1,202 @@
+[
+  {
+    "Name": "build-twice-under-the-lock",
+    "File": "modules/Builder/Types/AbstractBuilder.cs",
+    "Old": "        try\n        {\n            if (_reference.IsResolved)\n                return Result<Reference<TClass>>.Success(_reference);\n\n",
+    "New": "        try\n        {\n",
+    "Expect": [
+      "BUILDER:AC-BUILD-002"
+    ]
+  },
+  {
+    "Name": "accept-any-reference",
+    "File": "modules/Builder/Types/AbstractBuilder.cs",
+    "Old": "        if (ReferenceEquals(builtReference, _reference))\n            return instantiateResult;",
+    "New": "        if (instantiateResult.IsSuccess)\n            return instantiateResult;",
+    "Expect": [
+      "BUILDER:AC-BUILD-004",
+      "BUILDER:AC-BUILD-005"
+    ]
+  },
+  {
+    "Name": "ignore-cancellation",
+    "File": "modules/Builder/Types/AbstractBuilder.cs",
+    "Old": "await _buildLock.WaitAsync(cancellationToken).ConfigureAwait(false);",
+    "New": "await _buildLock.WaitAsync().ConfigureAwait(false);",
+    "Expect": [
+      "BUILDER:AC-BUILD-007"
+    ]
+  },
+  {
+    "Name": "skip-validation",
+    "File": "modules/Builder/Types/AbstractBuilder.cs",
+    "Old": "            if (HasValidationErrors(validationResult))\n                return Result<Reference<TClass>>.Failure(",
+    "New": "            if (HasValidationErrors(validationResult) && cancellationToken.IsCancellationRequested)\n                return Result<Reference<TClass>>.Failure(",
+    "Expect": [
+      "BUILDER:AC-VALID-001",
+      "BUILDER:AC-VALID-002",
+      "BUILDER:AC-GEN-004"
+    ]
+  },
+  {
+    "Name": "skip-typed-validation",
+    "File": "modules/Builder/Types/AbstractResultBuilder.cs",
+    "Old": "        if (HasValidationErrors(validationResult))\n        {\n            return Result<TClass, TException>.Failure(",
+    "New": "        if (HasValidationErrors(validationResult) && cancellationToken.IsCancellationRequested)\n        {\n            return Result<TClass, TException>.Failure(",
+    "Expect": [
+      "BUILDER:AC-TYPED-001",
+      "BUILDER:AC-GEN-009"
+    ]
+  },
+  {
+    "Name": "track-objects-by-equality",
+    "File": "modules/Builder/Types/VisitedObjects.cs",
+    "Old": "new(ReferenceEqualityComparer.Instance);",
+    "New": "new();",
+    "Expect": [
+      "BUILDER:AC-GRAPH-003"
+    ]
+  },
+  {
+    "Name": "build-list-items-in-a-graph-of-their-own",
+    "File": "modules/Builder/Types/ListBuilder.cs",
+    "Old": "var result = await b.BuildAsync(visitedObjects, cancellationToken)",
+    "New": "var result = await b.BuildAsync(new VisitedObjects(), cancellationToken)",
+    "Expect": [
+      "BUILDER:AC-LISTBUILDER-002"
+    ]
+  },
+  {
+    "Name": "build-dictionary-values-in-a-graph-of-their-own",
+    "File": "modules/Builder/Types/NestedDictionaryBuilder.cs",
+    "Old": "var result = await kvp.Value.BuildAsync(visitedObjects, cancellationToken)",
+    "New": "var result = await kvp.Value.BuildAsync(new VisitedObjects(), cancellationToken)",
+    "Expect": [
+      "BUILDER:AC-DICT-003"
+    ]
+  },
+  {
+    "Name": "resolve-again",
+    "File": "modules/Builder/Types/Reference.cs",
+    "Old": "            if (_isResolved)\n            {\n                throw new InvalidOperationException(\"Reference already resolved.\");\n            }\n\n",
+    "New": "",
+    "Expect": [
+      "BUILDER:AC-REF-002",
+      "BUILDER:AC-REF-003",
+      "BUILDER:AC-REF-004"
+    ]
+  },
+  {
+    "Name": "name-members-without-their-type",
+    "File": "modules/Builder/Types/ValidationResult.cs",
+    "Old": "memberNames.Add($\"{entry.Key.DeclaringType.FullName}.{entry.Key.Name}\");",
+    "New": "memberNames.Add(entry.Key.Name);",
+    "Expect": [
+      "BUILDER:AC-VALID-001",
+      "BUILDER:AC-ERRORS-002",
+      "BUILDER:AC-GEN-004"
+    ]
+  },
+  {
+    "Name": "join-messages-with-commas",
+    "File": "modules/Builder/Types/ValidationResult.cs",
+    "Old": "string.Join(\"; \", messages)",
+    "New": "string.Join(\", \", messages)",
+    "Expect": [
+      "BUILDER:AC-VALID-001",
+      "BUILDER:AC-ERRORS-002",
+      "BUILDER:AC-TYPED-001"
+    ]
+  },
+  {
+    "Name": "all-skips-unresolved",
+    "File": "modules/Builder/Types/ReferenceList.cs",
+    "Old": "if (!(r.IsResolved && value(r.Resolved()))) return false;",
+    "New": "if (r.IsResolved && !value(r.Resolved())) return false;",
+    "Expect": [
+      "BUILDER:AC-REFLIST-002"
+    ]
+  },
+  {
+    "Name": "keep-the-builder-of-a-replaced-entry",
+    "File": "modules/Builder/Types/NestedDictionaryBuilder.cs",
+    "Old": "        _builders.Remove(key);\n        _values[key] = value;",
+    "New": "        _values[key] = value;",
+    "Expect": [
+      "BUILDER:AC-DICT-002"
+    ]
+  },
+  {
+    "Name": "drop-given-items",
+    "File": "modules/Builder/Types/ListBuilder.cs",
+    "Old": "var list = new List<T>(_values);",
+    "New": "var list = new List<T>();",
+    "Expect": [
+      "BUILDER:AC-LISTBUILDER-001",
+      "BUILDER:AC-GEN-003"
+    ]
+  },
+  {
+    "Name": "generator-skips-item-validation",
+    "File": "modules/BuilderGen/BuilderGen.psm1",
+    "Old": "        if ($field.Kind -eq 'list') {\n            $validate += @(",
+    "New": "        if ($field.Kind -eq 'list' -and $false) {\n            $validate += @(",
+    "Expect": [
+      "BUILDER:AC-GEN-005"
+    ],
+    "Prepare": [
+      "--write",
+      "tests/Targets",
+      "--",
+      "pwsh",
+      "-NoProfile",
+      "-NonInteractive",
+      "-File",
+      "build.ps1",
+      "-Task",
+      "Generate"
+    ]
+  },
+  {
+    "Name": "generator-skips-nested-builds",
+    "File": "modules/BuilderGen/BuilderGen.psm1",
+    "Old": "\"if (`$null -ne `$this.$($field.Name)Builder) {\"",
+    "New": "\"if (`$null -ne `$this.$($field.Name)Builder -and `$null -eq `$visitedObjects) {\"",
+    "Expect": [
+      "BUILDER:AC-GEN-003"
+    ],
+    "Prepare": [
+      "--write",
+      "tests/Targets",
+      "--",
+      "pwsh",
+      "-NoProfile",
+      "-NonInteractive",
+      "-File",
+      "build.ps1",
+      "-Task",
+      "Generate"
+    ]
+  },
+  {
+    "Name": "generator-names-members-by-the-subclass",
+    "File": "modules/BuilderGen/BuilderGen.psm1",
+    "Old": "\"    `$result.AddError([MemberName]::new('$($field.Name)', [$class]), `$exception)\"",
+    "New": "\"    `$result.AddError([MemberName]::new('$($field.Name)', `$this.GetType()), `$exception)\"",
+    "Expect": [
+      "BUILDER:AC-GEN-004"
+    ],
+    "Prepare": [
+      "--write",
+      "tests/Targets",
+      "--",
+      "pwsh",
+      "-NoProfile",
+      "-NonInteractive",
+      "-File",
+      "build.ps1",
+      "-Task",
+      "Generate"
+    ]
+  }
+]

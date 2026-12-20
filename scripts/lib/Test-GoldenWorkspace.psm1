@@ -23,6 +23,10 @@ $script:linters = @{
     php = @(
         ('sh', '-c', "$script:phpTools && /tmp/rac-php-tools/vendor/bin/phpstan analyse --no-progress --memory-limit=1G"),
         ('sh', '-c', "$script:phpTools && /tmp/rac-php-tools/vendor/bin/php-cs-fixer check --diff --using-cache=no"))
+    # build.ps1 -Task Analyze runs PSScriptAnalyzer, which reads PowerShell only. The C# types of a module compile without
+    # warnings when it is imported; dotnet format, which the image's .NET SDK holds, checks their layout without a project.
+    # A workspace without a product has no modules folder.
+    powershell = @(, @('sh', '-c', 'test ! -d modules || dotnet format whitespace modules --folder --verify-no-changes'))
 }
 
 function Get-WorkspaceLinter {
@@ -73,7 +77,9 @@ function Read-TestResult {
     Reads JUnit files (*.xml), which Vitest, PHPUnit, Pester and cargo-nextest write, and TRX files (*.trx), which dotnet
     test writes. In a TRX file, the name of a test is its display name. In a JUnit file, a rac_id property, which
     pytest writes, names the test. A runner that names tests by class and method, as PHPUnit does, has a test index: a
-    JSON object from class::method to the qualified ID. Its names replace those.
+    JSON object from class::method to the qualified ID. Its names replace those. Otherwise the name of a JUnit test case
+    loses the classname and the dot that a runner puts before it, as Pester writes RESULT.RESULT:AC-MAP-001 for the
+    test RESULT:AC-MAP-001 in the block RESULT.
     .PARAMETER Index
     The test index, such as rac.test-index.g.json. Optional.
     #>
@@ -109,8 +115,10 @@ function Read-TestResult {
             $class = if ($case.GetAttribute('class')) { $case.GetAttribute('class') } else { $case.GetAttribute('classname') }
             $runnerName = "$class::$name"
             $property = $case.SelectSingleNode("properties/property[@name='rac_id']")
+            $classname = $case.GetAttribute('classname')
             [pscustomobject]@{
-                Name    = if ($property) { $property.GetAttribute('value') } elseif ($ids.ContainsKey($runnerName)) { $ids[$runnerName] } else { $name }
+                Name    = if ($property) { $property.GetAttribute('value') } elseif ($ids.ContainsKey($runnerName)) { $ids[$runnerName] }
+                elseif ($classname -and $name.StartsWith("$classname.", [StringComparison]::Ordinal)) { $name.Substring($classname.Length + 1) } else { $name }
                 Failed  = $null -ne $problem
                 # PHPUnit writes the reason as the text of the element, with no message attribute. cargo-nextest writes a
                 # short message, and the panic in the text or in system-err.
@@ -125,9 +133,9 @@ function Test-GoldenWorkspace {
     .SYNOPSIS
     Runs rac test on a copy of each golden workspace, and checks that every acceptance test fails as generated.
     .DESCRIPTION
-    A new scaffold must install, compile without errors and run, and each of its tests must fail with its qualified ID and the
-    reason from the catalogue. The linters of its language must accept it. Each version of the workspace's rac.toolchain.json
-    runs, one after the other. The copy goes to .rac/golden, so the golden files stay as they are. A golden workspace
+    A new scaffold must install, compile without errors and run: every step of rac test but the last, the tests, must
+    succeed. Each of its tests must fail with its qualified ID and the reason from the catalogue. The linters of its
+    language must accept it. Each version of the workspace's rac.toolchain.json runs, one after the other. The copy goes to .rac/golden, so the golden files stay as they are. A golden workspace
     gets registries of its own, which first receive the product that it uses. Returns one object per workspace, and
     throws when one of them does not behave like that.
     .PARAMETER Path
@@ -200,7 +208,14 @@ function Test-GoldenWorkspace {
                 $tests += $ran
                 if ($exitCode -ne 1) { $problems += "${at}rac test exited with $exitCode instead of 1, the code for failed tests." }
                 if (-not $ran.Count) { $problems += "${at}No test result was written." }
-                # rac test also returns 1 when a check such as the compiler fails, so the compiler's own messages are read too.
+                # rac test also returns 1 when a step before the tests fails, such as a compiler or a linter. The runner names
+                # each failed step, and only the last one, the tests, may fail: another step follows any other.
+                for ($line = 0; $line -lt $run.Count; $line++) {
+                    if ($run[$line] -notmatch '^Failed with exit code -?[0-9]+: (.*)$') { continue }
+                    $step = $Matches[1]
+                    if (@($run | Select-Object -Skip ($line + 1) | Where-Object { $_.StartsWith('> ') }).Count) { $problems += "${at}A step before the tests failed: $step" }
+                }
+                # A language that compiles while it tests fails in its last step, so the compiler's own messages are read too.
                 foreach ($line in $run -match '\berror (TS|CS)[0-9]+|PHP (Parse|Fatal) error|\berror\[E[0-9]+\]') { $problems += "${at}The compiler failed: $line" }
                 foreach ($test in $ran) {
                     if (-not $test.Failed) { $problems += "${at}$($test.Name) passed. A new scaffold's test must fail." }

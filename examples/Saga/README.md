@@ -16,6 +16,8 @@ own example, where Result and Builder copy outside libraries.
 | [Saga.Python.breakages.json](Saga.Python.breakages.json) | Deliberate breakages of Saga.Python, and the criteria that must catch each. |
 | [Saga.PHP](Saga.PHP) | The product in PHP, the Composer package `rac-local/saga`, written from the C# product and checked by the criteria. Version 0.1.0, published to `Registries/.composer` with `rac publish`. |
 | [Saga.PHP.breakages.json](Saga.PHP.breakages.json) | Deliberate breakages of Saga.PHP, and the criteria that must catch each. |
+| [Saga.PowerShell](Saga.PowerShell) | The product in PowerShell, the module `Saga`, written from the C# product and checked by the criteria. Version 0.1.0, published to `Registries/.powershell` with `rac publish`. |
+| [Saga.PowerShell.breakages.json](Saga.PowerShell.breakages.json) | Deliberate breakages of Saga.PowerShell, and the criteria that must catch each. |
 
 ## Scopes and pending criteria
 
@@ -85,3 +87,22 @@ The package keeps the C# names, under the namespace `Saga`. Where C# has what PH
 - A pending criterion's test calls `markTestSkipped`, with the missing capability as the reason.
 
 To publish it again, run `rac publish --workspace examples/Saga/Saga.PHP`.
+
+## In PowerShell
+
+The module keeps the C# names. PowerShell compiles C# with `Add-Type`, so a type that a PowerShell class cannot
+declare stays C#, and `rac scaffold` writes it in the module's `Types` folder, under the namespace `Saga.PowerShell`.
+`Saga.Types.psm1` compiles that folder once per change, and loads it before the module's PowerShell.
+
+- The messages, their interfaces and `OrderContext` are C#: PowerShell has neither interfaces nor records. Records
+  compare by value, so the tests compare an answer with the message they expect with `Should -Be`, as C# does.
+- `OrderSaga` is a PowerShell class, in `Saga.psm1`. `Handle`'s `switch` by type with guards is a PowerShell `switch`
+  whose cases are script blocks: each tests the type with `-is`, then the guards, and `return` leaves the method. The
+  order IDs are compared with `-ceq`, because `-eq` ignores case where C#'s `==` does not.
+- The second constructor is an overload. PowerShell cannot chain constructors, so both call a hidden `Init`. The state
+  of the saga is in `hidden` properties.
+- The tests name the C# types in full, such as `[Saga.PowerShell.OrderPlaced]`, because a `using namespace` does not
+  reach Pester's `It` blocks. Their shared samples are in `tests/Samples.ps1`, which each test dot-sources.
+- A pending criterion's test calls `Set-ItResult -Skipped`, with the missing capability as the reason.
+
+To publish it again, run `rac publish --workspace examples/Saga/Saga.PowerShell`.

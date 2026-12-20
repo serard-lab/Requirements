@@ -1,29 +1,10 @@
 using System.Text.Json.Nodes;
 using System.Xml.Linq;
+using RaC.Scaffold;
 using RaC.Scaffold.Files;
 using RaC.Scaffold.Rendering;
 
 namespace RaC.Templates.CSharp.CSharp15.MSTest.Templates;
-
-/// <summary>.gitattributes: LF in every text file, as the generated files have.</summary>
-public class GitAttributes : CSharpTemplate
-{
-    public override IEnumerable<PlannedFile> Plan(CSharpWorkspace workspace) => [File(".gitattributes", Code.Of($"* text=auto eol=lf"))];
-}
-
-/// <summary>
-/// .gitignore: what rac and the tools write into the workspace, such as the test results in .rac and the dependencies
-/// that rac install puts where editors find them.
-/// </summary>
-public class GitIgnore : CSharpTemplate
-{
-    public override IEnumerable<PlannedFile> Plan(CSharpWorkspace workspace) => [File(".gitignore", Code.Of($"""
-        .rac/
-        bin/
-        obj/
-        artifacts/
-        """))];
-}
 
 /// <summary>global.json: the lowest SDK. A later feature band of the same major version is used when it is the one installed.</summary>
 public class GlobalJson : CSharpTemplate
@@ -80,31 +61,14 @@ public class SolutionFile : CSharpTemplate
     protected virtual IEnumerable<string> Projects(CSharpWorkspace workspace) => [workspace.RequirementsProject, workspace.TestsProject];
 }
 
-/// <summary>rac.toolchain.json: the Containerfile that rac test builds the workspace's image from.</summary>
-public class Toolchain : CSharpTemplate
-{
-    public override IEnumerable<PlannedFile> Plan(CSharpWorkspace workspace)
-    {
-        var version = workspace.Version;
-        return
-        [
-            Json("rac.toolchain.json", new JsonObject
-            {
-                ["target"] = "csharp",
-                ["default"] = version.Framework,
-                ["versions"] = new JsonObject { [version.Framework] = new JsonObject { ["build"] = workspace.Containerfile } }
-            })
-        ];
-    }
-}
-
 /// <summary>The Containerfile of the workspace's image, with its base pinned by digest, so that the workspace needs nothing else to run.</summary>
 public class ToolchainImage : CSharpTemplate
 {
-    public override IEnumerable<PlannedFile> Plan(CSharpWorkspace workspace) => [File(workspace.Containerfile, Content(workspace))];
+    public override IEnumerable<PlannedFile> Plan(CSharpWorkspace workspace) =>
+        workspace.Runtimes.Select(runtime => File(workspace.Containerfile(runtime), Content(workspace, runtime)));
 
-    protected virtual Code Content(CSharpWorkspace workspace) => Code.Of($$"""
+    protected virtual Code Content(CSharpWorkspace workspace, Runtime runtime) => Code.Of($$"""
         # The image that rac test runs this workspace in. rac.toolchain.json names this file.
-        FROM {{workspace.Version.Image.Reference}}
+        FROM {{runtime.Image.Reference}}
         """);
 }

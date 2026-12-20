@@ -1,5 +1,7 @@
 <Project Sdk="Microsoft.NET.Sdk">
-  <!-- The engine. Template packs, such as RaC.Templates.TypeScript, reference it. It holds no template and no language. -->
+  <!-- The engine. Template packs, such as RaC.Templates.TypeScript, reference it. It holds no language, and only the
+       templates of files that belong to RaC or Git rather than to a language. What they write is under MIT-0, as the
+       output of the packs is. -->
   <PropertyGroup>
     <IsPackable>true</IsPackable>
     <Description>Plan, check and verify the files that Requirements as Code (RaC) template packs generate.</Description>

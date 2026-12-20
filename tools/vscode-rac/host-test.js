@@ -79,14 +79,46 @@ async function run() {
     await wait('editor undo on ' + document.fileName, () => document.version > version);
   };
   try {
-    await vscode.commands.executeCommand('rac.diagram', target);
+    // Open the diagram from a PHP product declaration, then reuse it for a method and a C# feature.
+    const php = await vscode.workspace.openTextDocument(vscode.Uri.joinPath(vscode.workspace.workspaceFolders[0].uri,
+      'examples/Builder/Builder.PHP/packages/builder/src/AbstractBuilder.php'));
+    assert.equal(php.languageId, 'php');
+    const phpEditor = await vscode.window.showTextDocument(php, vscode.ViewColumn.One);
+    const showPhp = async symbol => {
+      const offset = php.getText().indexOf(symbol);
+      assert.ok(offset >= 0, symbol);
+      const at = php.positionAt(offset);
+      phpEditor.selection = new vscode.Selection(at, at);
+      await vscode.commands.executeCommand('rac.show');
+    };
+    // The server starts without a diagram, as with VS Code, and a diagram opened meanwhile waits for that same start.
+    const prepared = api.diagrams.prepare(vscode.workspace.workspaceFolders[0]);
+    await showPhp('AbstractBuilder');
+    assert.equal(await prepared, api.diagrams.host.workspace);
+    assert.ok(api.diagrams.host.workspace.live, 'The prepared workspace starts its server');
     const editor = api.diagrams;
     const {panel, client} = editor.diagram;
-    assert.equal(panel.title, 'RaC · FEAT-PAYMENT-RETRY');
     const {host, connector, nodeId} = editor;
     const model = () => JSON.stringify(host.models.get(client) ?? {}, (key, value) => key === 'parent' ? undefined : value);
     const laidOut = () => host.layout.get(client) === false || /"routingPoints":\[\{/.test(model());
-    await wait('first model', () => model().includes(nodeId('SAGA:REQ-006')) && laidOut());
+    await wait('PHP product diagram', () => host.focus.get(client) === 'BUILDER:PRODUCT' &&
+      model().includes(nodeId('BUILDER:OP-BUILD')) && laidOut());
+    await showPhp('buildAsync');
+    await wait('PHP operation in the same diagram', () => host.focus.get(client) === 'BUILDER:OP-BUILD');
+    // Diagram to PHP: the C# product declares Add, the projection on screen declares it in ListBuilder.php.
+    await host.workspace.reveal('BUILDER:OP-LIST-BUILDER-ADD', vscode.ViewColumn.One, 'follow');
+    const listBuilder = vscode.window.visibleTextEditors.find(e => e.document.uri.path.endsWith('/packages/builder/src/ListBuilder.php'));
+    assert.ok(listBuilder, 'Selecting Add shows ListBuilder.php');
+    assert.equal(listBuilder.viewColumn, vscode.ViewColumn.One);
+    assert.equal(listBuilder.document.getText(listBuilder.selection), 'add');
+    assert.match(listBuilder.document.lineAt(listBuilder.selection.start.line).text, /^\s*public function add\(/);
+    // PHP to diagram: the cursor on that declaration names the same box, and the line below it none.
+    assert.equal(await host.workspace.locate(listBuilder.document, listBuilder.selection.start), 'BUILDER:OP-LIST-BUILDER-ADD');
+    assert.equal(await host.workspace.locate(listBuilder.document, listBuilder.selection.start.translate(1)), undefined);
+    await vscode.window.showTextDocument(doc, {viewColumn: vscode.ViewColumn.One, preview: false});
+    await vscode.commands.executeCommand('rac.diagram', target);
+    await wait('C# feature diagram', () => panel.title === 'RaC · FEAT-PAYMENT-RETRY' &&
+      model().includes(nodeId('SAGA:REQ-006')) && laidOut());
     const first = model();
     for (const text of ['RetrySwitch', 'controlledBy', 'Fuzz 256/256', 'Property 128/128', 'Seed 1729', 'PASSED retry local',
       'REQUIREMENT · REQ-006', '"type":"edge:checks"', '"type":"node:test"'])
@@ -289,6 +321,7 @@ async function run() {
     await host.workspace.reveal('SAGA:TOGGLE:RetrySwitch', vscode.ViewColumn.One, 'follow');
     assert.equal(source.document.getText(source.selection), 'RetrySwitch');
     assert.equal(host.workspace.at(doc, position), 'SAGA:FEAT-PAYMENT-RETRY');
+    assert.equal(await host.workspace.locate(doc, position), 'SAGA:FEAT-PAYMENT-RETRY');
     // Click the focused Builder test while its file is hidden, then click it again after moving the caret.
     const changeItems = nodeId('BUILDER:TEST:AC-REFLIST-003');
     const criteria = vscode.Uri.joinPath(vscode.workspace.workspaceFolders[0].uri, 'examples/Builder/Builder.Rac/Builder.Criteria.cs');
@@ -340,5 +373,5 @@ async function run() {
   await vscode.commands.executeCommand('workbench.action.revertAndCloseActiveEditor');
   console.log('RaC VS Code hover and definitions passed.');
   return 'Passed: gated Mermaid hover, diagram model, focus changes, live graph (typed relation in ' + latency +
-    ' ms), RaC output, diagnostics, unsaved edits, undo, refused stale edit, rename, stale results, layout, test navigation, definitions and impact.';
+    ' ms), RaC output, diagnostics, unsaved edits, undo, refused stale edit, rename, stale results, layout, PHP Show and navigation, test navigation, definitions and impact.';
 }
