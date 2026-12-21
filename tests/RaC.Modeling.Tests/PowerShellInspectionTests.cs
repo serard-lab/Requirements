@@ -242,4 +242,34 @@ public sealed class PowerShellInspectionTests
         Assert.IsEmpty(inspection.Files);
         SagaCopy.AssertSame(edited, copy.Snapshot());
     }
+
+    // ---- The reverse rules write what they write from C# ----
+
+    [TestMethod]
+    public void ANewFieldOfAMessageInTheCSharpOfAModuleBecomesAnAttributeOfItsItem()
+    {
+        var (copy, _) = Generated();
+        using var _1 = copy;
+        copy.Edit(Request, text => text.ReplaceOnce("int Attempt", "int Attempt, string? Currency"));
+        ReverseRules.NewFieldBecomesAnAttribute(copy, "Payments", Code(), $"{Request}(3,74)");
+    }
+
+    [TestMethod]
+    public void AnOptionalValueOrAListInTheCSharpOfAModuleBecomesAMultiplicityOfTheAttribute()
+    {
+        var (copy, _) = Generated();
+        using var _1 = copy;
+        copy.Edit(Request, text => text.ReplaceOnce("int Attempt", "int? Attempt"));
+        ReverseRules.OptionalOrListBecomesAMultiplicity(copy, "Payments", Code(),
+            () => copy.Edit(Request, text => text.ReplaceOnce("int? Attempt", "IReadOnlyList<int> Attempt")), Code());
+    }
+
+    [TestMethod]
+    public void ARenameInTheCSharpOfAModuleThatSomeoneDecidesRenamesTheAttributeAndKeepsItsId()
+    {
+        var (copy, _) = Generated();
+        using var _1 = copy;
+        copy.Edit(Request, text => text.ReplaceOnce("int Attempt", "int Tries"));
+        ReverseRules.DecidedRenameRenamesTheAttribute(copy, "Payments", Code());
+    }
 }

@@ -161,9 +161,9 @@ public static class PowerShellReader
                 case ("object", 0): return new AnyRef();
                 case ("type", 0): return new TypeInfoRef();
                 case ("exception", 0): return new ErrorRef();
-                case ("ireadonlylist", 1): return new ListRef(Map(arguments[0], ItemOf(expectedType)));
-                case ("list", 1): return new MutableListRef(Map(arguments[0], ItemOf(expectedType)));
-                case ("ienumerable", 1): return new SequenceRef(Map(arguments[0], ItemOf(expectedType)));
+                case ("ireadonlylist", 1): return new ListRef(Map(arguments[0], TypeRef.ItemOf(expectedType)));
+                case ("list", 1): return new MutableListRef(Map(arguments[0], TypeRef.ItemOf(expectedType)));
+                case ("ienumerable", 1): return new SequenceRef(Map(arguments[0], TypeRef.ItemOf(expectedType)));
                 case ("ienumerator", 1): return new IteratorRef(Map(arguments[0], (expectedType as IteratorRef)?.Item));
                 case ("dictionary", 2):
                     var map = expectedType as MapRef;
@@ -178,7 +178,7 @@ public static class PowerShellReader
                 case ("func", > 0):
                     var callback = expectedType as CallbackRef;
                     return new CallbackRef([.. arguments.SkipLast(1).Select((item, index) => Map(item, callback?.Parameters.ElementAtOrDefault(index)))], Map(arguments[^1], callback?.Returns));
-                case ("nullable", 1): return new OptionalRef(Map(arguments[0], expectedType is OptionalRef optional ? optional.Value : expectedType));
+                case ("nullable", 1): return new OptionalRef(Map(arguments[0], TypeRef.ValueOf(expectedType)));
             }
             return Declared(type);
         }
@@ -319,14 +319,6 @@ public static class PowerShellReader
 
     private static string Short(string name) => Known.FirstOrDefault(space => name.StartsWith(space, StringComparison.OrdinalIgnoreCase)) is { } space ? name[space.Length..] : name;
 
-    private static TypeRef? ItemOf(TypeRef? type) => type switch
-    {
-        ListRef list => list.Item,
-        MutableListRef list => list.Item,
-        SequenceRef sequence => sequence.Item,
-        ArrayRef array => array.Item,
-        _ => null
-    };
 
     private static DeclaredRef Unknowable(string text) => new(Unknown, text, []);
 

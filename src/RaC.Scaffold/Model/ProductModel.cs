@@ -253,6 +253,25 @@ public abstract record TypeRef
     /// <summary>This type and every type inside it.</summary>
     public IEnumerable<TypeRef> All() => Parts.SelectMany(part => part.All()).Prepend(this);
 
+    /// <summary>
+    /// What a reader of code expects for an item of a list, from the type that the design has at the same place: the item of the
+    /// design's list, or the design's own value when the code made a list of it. A language that says less than the design, such
+    /// as the number of TypeScript or the int of Python, takes its kind from there, so that a change of multiplicity in the code
+    /// does not read as a change of type too.
+    /// </summary>
+    public static TypeRef? ItemOf(TypeRef? expected) => expected switch
+    {
+        ListRef list => list.Item,
+        MutableListRef list => list.Item,
+        SequenceRef sequence => sequence.Item,
+        ArrayRef array => array.Item,
+        OptionalRef optional => ItemOf(optional.Value),
+        _ => expected
+    };
+
+    /// <summary>What a reader of code expects for the value of an optional type: the design's value without its optional, or the item of the design's list.</summary>
+    public static TypeRef? ValueOf(TypeRef? expected) => expected is OptionalRef optional ? optional.Value : ItemOf(expected);
+
     public sealed override string ToString() => Text;
 }
 

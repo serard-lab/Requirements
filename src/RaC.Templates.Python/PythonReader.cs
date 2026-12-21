@@ -567,7 +567,7 @@ public static partial class PythonReader
                 case "union":
                     var present = type.Arguments.Where(each => each.Kind != "none").ToList();
                     if (present.Count == 1 && present.Count < type.Arguments.Count)
-                        return new OptionalRef(Map(present[0], expectedType is OptionalRef optional ? optional.Value : expectedType, held));
+                        return new OptionalRef(Map(present[0], TypeRef.ValueOf(expectedType), held));
                     return Unknowable(type.Text);
                 case "name":
                     break;
@@ -586,11 +586,11 @@ public static partial class PythonReader
                 case (("typing", "Any"), 0): return new AnyRef();
                 case (("builtins", "Exception"), 0): return new ErrorRef();
                 case (("builtins", "type"), 1) when arguments[0] is { Kind: "name", Name: "object" }: return new TypeInfoRef();
-                case (("builtins", "list"), 1): return expectedType is ArrayRef ? new ArrayRef(Item(0, ItemOf(expectedType))) : new MutableListRef(Item(0, ItemOf(expectedType)));
-                case (("collections.abc", "Sequence"), 1): return List(Item(0, ItemOf(expectedType)), expectedType);
-                case (("collections.abc", "Iterable"), 1): return expectedType is ListRef ? new ListRef(Item(0, ItemOf(expectedType))) : new SequenceRef(Item(0, ItemOf(expectedType)));
+                case (("builtins", "list"), 1): return expectedType is ArrayRef ? new ArrayRef(Item(0, TypeRef.ItemOf(expectedType))) : new MutableListRef(Item(0, TypeRef.ItemOf(expectedType)));
+                case (("collections.abc", "Sequence"), 1): return List(Item(0, TypeRef.ItemOf(expectedType)), expectedType);
+                case (("collections.abc", "Iterable"), 1): return expectedType is ListRef ? new ListRef(Item(0, TypeRef.ItemOf(expectedType))) : new SequenceRef(Item(0, TypeRef.ItemOf(expectedType)));
                 case (("collections.abc", "Iterator"), 1): return new IteratorRef(Item(0, (expectedType as IteratorRef)?.Item));
-                case (("builtins", "tuple"), 2) when arguments[1].Kind == "ellipsis": return List(Item(0, ItemOf(expectedType)), expectedType);
+                case (("builtins", "tuple"), 2) when arguments[1].Kind == "ellipsis": return List(Item(0, TypeRef.ItemOf(expectedType)), expectedType);
                 case (("builtins", "tuple"), > 1): return new TupleRef([.. arguments.Select((item, index) => Map(item, (expectedType as TupleRef)?.Items.ElementAtOrDefault(index), held))]);
                 case (("builtins", "dict"), 2):
                     var map = expectedType as MapRef;
@@ -662,14 +662,6 @@ public static partial class PythonReader
             _ => new ListRef(item)
         };
 
-        private static TypeRef? ItemOf(TypeRef? type) => type switch
-        {
-            ListRef list => list.Item,
-            MutableListRef list => list.Item,
-            SequenceRef sequence => sequence.Item,
-            ArrayRef array => array.Item,
-            _ => null
-        };
 
         // ---- The place being read ----
 

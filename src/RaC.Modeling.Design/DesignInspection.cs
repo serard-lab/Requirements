@@ -189,6 +189,10 @@ public static partial class DesignInspector
                 else
                 {
                     var read = foreign!.Read(new(product.Name, project, directory, product, new Dictionary<string, IReadOnlySet<string>>(names)));
+                    // A decided rename reads the code again, against the design as the rename makes it: what the language
+                    // does not say, such as whether a TypeScript number is an integer, comes from the member that it replaces.
+                    if (Decided(product, read.Product.Model, source.Renamed) is { } decided)
+                        read = foreign.Read(new(product.Name, project, directory, decided, new Dictionary<string, IReadOnlySet<string>>(names)));
                     foreach (var (path, text) in read.Sources.OrderBy(file => file.Path, StringComparer.Ordinal))
                         digest.Append($"observed {directory}/{path}={DesignWorkspace.Digest(text.Replace("\r\n", "\n", StringComparison.Ordinal))}\n");
                     diagnostics.AddRange(read.Errors.Select(error => new ModelDiagnostic("source", DiagnosticSeverity.Error, error) { Plans = [id], Resolution = $"The file must be {source.From} that its parser reads before it is compared." }));
@@ -451,6 +455,34 @@ public static partial class DesignInspector
         var judgments = new List<ModelDiagnostic>();
         if (UmlToProduct.Project(designs, package).Model?.Product is { } product) DesignGenerator.Payloads(workspace, product, judgments);
         return judgments;
+    }
+
+    /// <summary>
+    /// The design of a product as the renames that someone decided make it, or null when no decision is about it: the one
+    /// field or property that the code no longer has takes the name of the one that is new, as ProductComparison pairs them.
+    /// </summary>
+    private static ProductModel? Decided(ProductModel expected, ProductModel read, IReadOnlySet<string> renamed)
+    {
+        if (renamed.Count == 0) return null;
+        var changed = false;
+        (string Gone, string New)? Pair(string type, IReadOnlyList<string> wanted, IReadOnlyList<string> found)
+        {
+            var missing = wanted.Except(found).ToList();
+            var extra = found.Except(wanted).ToList();
+            if (missing.Count != 1 || extra.Count != 1 || !renamed.Contains($"{type}.{extra[0]}")) return null;
+            changed = true;
+            return (missing[0], extra[0]);
+        }
+        var types = expected.Types.Select(type =>
+        {
+            if (read.Types.FirstOrDefault(candidate => candidate.Name == type.Name) is not { } found) return type;
+            if (Pair(type.Name, [.. type.Fields.Select(field => field.Name)], [.. found.Fields.Select(field => field.Name)]) is { } fields)
+                type = type with { Fields = [.. type.Fields.Select(field => field.Name == fields.Gone ? field with { Name = fields.New } : field)] };
+            if (Pair(type.Name, [.. type.Properties.Select(property => property.Name)], [.. found.Properties.Select(property => property.Name)]) is { } properties)
+                type = type with { Properties = [.. type.Properties.Select(property => property.Name == properties.Gone ? property with { Name = properties.New } : property)] };
+            return type;
+        }).ToList();
+        return changed ? expected with { Types = types } : null;
     }
 
     private static Facts Copy(Facts facts) => new(facts.ToDictionary(pair => pair.Key, pair => new SortedDictionary<string, string>(pair.Value, StringComparer.Ordinal)), StringComparer.Ordinal);

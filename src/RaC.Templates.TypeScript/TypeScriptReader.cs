@@ -605,10 +605,10 @@ public static class TypeScriptReader
                 case "union":
                     var present = type.Arguments.Where(each => each is not { Kind: "name", Name: "undefined" }).ToList();
                     if (present.Count == 1 && present.Count < type.Arguments.Count)
-                        return new OptionalRef(Map(present[0], expectedType is OptionalRef optional ? optional.Value : expectedType));
+                        return new OptionalRef(Map(present[0], TypeRef.ValueOf(expectedType)));
                     return Unknowable(type.Text);
                 case "array":
-                    var item = Map(type.Arguments[0], ItemOf(expectedType));
+                    var item = Map(type.Arguments[0], TypeRef.ItemOf(expectedType));
                     return type.Readonly ? new ListRef(item) : expectedType is ArrayRef ? new ArrayRef(item) : new MutableListRef(item);
                 case "tuple":
                     return type.Arguments.Count < 2 ? Unknowable(type.Text)
@@ -636,9 +636,9 @@ public static class TypeScriptReader
                 case ("string", 0): return new BasicRef(BasicType.Text);
                 case ("unknown", 0): return new AnyRef();
                 case ("this", 0): return new DeclaredRef(product, self, []);
-                case ("ReadonlyArray", 1): return new ListRef(Map(arguments[0], ItemOf(expectedType)));
-                case ("Array", 1): return expectedType is ArrayRef ? new ArrayRef(Map(arguments[0], ItemOf(expectedType))) : new MutableListRef(Map(arguments[0], ItemOf(expectedType)));
-                case ("Iterable", 1): return new SequenceRef(Map(arguments[0], ItemOf(expectedType)));
+                case ("ReadonlyArray", 1): return new ListRef(Map(arguments[0], TypeRef.ItemOf(expectedType)));
+                case ("Array", 1): return expectedType is ArrayRef ? new ArrayRef(Map(arguments[0], TypeRef.ItemOf(expectedType))) : new MutableListRef(Map(arguments[0], TypeRef.ItemOf(expectedType)));
+                case ("Iterable", 1): return new SequenceRef(Map(arguments[0], TypeRef.ItemOf(expectedType)));
                 case ("Iterator", 1): return new IteratorRef(Map(arguments[0], (expectedType as IteratorRef)?.Item));
                 case ("Map", 2):
                     var map = expectedType as MapRef;
@@ -665,14 +665,6 @@ public static class TypeScriptReader
                 ? new DeclaredRef(component, known, arguments) : Unknowable(type.Text);
         }
 
-        private static TypeRef? ItemOf(TypeRef? type) => type switch
-        {
-            ListRef list => list.Item,
-            MutableListRef list => list.Item,
-            SequenceRef sequence => sequence.Item,
-            ArrayRef array => array.Item,
-            _ => null
-        };
 
         // ---- The place being read ----
 

@@ -305,4 +305,41 @@ public sealed class PythonInspectionTests
         Assert.IsEmpty(inspection.Files);
         SagaCopy.AssertSame(edited, copy.Snapshot());
     }
+
+    // ---- The reverse rules write what they write from C# ----
+
+    private static ProductCode RequestAttempt(Func<PythonItem, PythonItem> change) => Code(new()
+    {
+        ["Contracts"] = declarations => Change(declarations, "RequestPayment", item => item with { Members = [.. item.Members.Select(member => member.Name == "attempt" ? change(member) : member)] })
+    });
+
+    [TestMethod]
+    public void ANewFieldOfAMessageInPythonBecomesAnAttributeOfItsItem()
+    {
+        var (copy, _) = Generated();
+        using var _1 = copy;
+        copy.Edit(Request, text => text.ReplaceOnce("    attempt: int\n", "    attempt: int\n    currency: str | None\n"));
+        var code = Code(new() { ["Contracts"] = declarations => Change(declarations, "RequestPayment", item => item with { Members = [.. item.Members, Field("currency", 8, "str | None")] }) });
+        ReverseRules.NewFieldBecomesAnAttribute(copy, "Payments", code, $"{Request}(8,5)");
+    }
+
+    [TestMethod]
+    public void AnOptionalValueOrAListInPythonBecomesAMultiplicityOfTheAttribute()
+    {
+        var (copy, _) = Generated();
+        using var _1 = copy;
+        copy.Edit(Request, text => text.ReplaceOnce("    attempt: int\n", "    attempt: int | None\n"));
+        ReverseRules.OptionalOrListBecomesAMultiplicity(copy, "Payments", RequestAttempt(member => member with { Type = "int | None" }),
+            () => copy.Edit(Request, text => text.ReplaceOnce("    attempt: int | None\n", "    attempt: tuple[int, ...]\n")),
+            RequestAttempt(member => member with { Type = "tuple[int, ...]" }));
+    }
+
+    [TestMethod]
+    public void ARenameOfPythonThatSomeoneDecidesRenamesTheAttributeAndKeepsItsId()
+    {
+        var (copy, _) = Generated();
+        using var _1 = copy;
+        copy.Edit(Request, text => text.ReplaceOnce("    attempt: int\n", "    tries: int\n"));
+        ReverseRules.DecidedRenameRenamesTheAttribute(copy, "Payments", RequestAttempt(member => member with { Name = "tries" }));
+    }
 }

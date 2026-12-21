@@ -148,9 +148,9 @@ public static partial class PhpReader
             if (unions.Count > 1)
             {
                 var values = unions.Where(part => part != "null").ToList();
-                return values.Count == 1 && unions.Count == 2 ? new OptionalRef(Type(values[0], Unwrap(expectedType), context, self)) : Unknowable(text);
+                return values.Count == 1 && unions.Count == 2 ? new OptionalRef(Type(values[0], TypeRef.ValueOf(expectedType), context, self)) : Unknowable(text);
             }
-            if (text.StartsWith('?')) return new OptionalRef(Type(text[1..], Unwrap(expectedType), context, self));
+            if (text.StartsWith('?')) return new OptionalRef(Type(text[1..], TypeRef.ValueOf(expectedType), context, self));
             if (text.StartsWith('(') && text.EndsWith(')')) return Type(text[1..^1], expectedType, context, self);
             if (Generic().Match(text) is { Success: true } generic)
             {
@@ -158,7 +158,7 @@ public static partial class PhpReader
                 switch (generic.Groups["name"].Value.ToLowerInvariant(), arguments.Count)
                 {
                     case ("list" or "array" or "non-empty-list", 1):
-                        var item = Type(arguments[0], expectedType switch { ListRef list => list.Item, MutableListRef list => list.Item, ArrayRef array => array.Item, _ => null }, context, self);
+                        var item = Type(arguments[0], TypeRef.ItemOf(expectedType), context, self);
                         return expectedType switch { MutableListRef => new MutableListRef(item), ArrayRef => new ArrayRef(item), _ => new ListRef(item) };
                     case ("array" or "iterable", 2):
                         var map = expectedType as MapRef;
@@ -446,7 +446,6 @@ public static partial class PhpReader
         return parts;
     }
 
-    private static TypeRef? Unwrap(TypeRef? type) => type is OptionalRef optional ? optional.Value : type;
 
     private static DeclaredRef Unknowable(string text) => new(Unknown, text, []);
 

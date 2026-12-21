@@ -315,4 +315,63 @@ public sealed class TypeScriptInspectionTests
         Assert.IsEmpty(inspection.Files);
         SagaCopy.AssertSame(edited, copy.Snapshot());
     }
+
+    // ---- The reverse rules write what they write from C# ----
+
+    /// <summary>The declarations with the property attempt of RequestPayment, and the parameter of its constructor, changed.</summary>
+    private static ProductCode RequestAttempt(string name, string type) => Code(new()
+    {
+        ["Contracts"] = declarations => Change(declarations, "RequestPayment", item => item with
+        {
+            Members = [.. item.Members.Select(member => member switch
+            {
+                { Kind: "property", Name: "attempt" } => member with { Name = name, Type = type },
+                { Kind: "constructor" } => member with { Parameters = [.. member.Parameters.Select(parameter => parameter.Name == "attempt" ? parameter with { Name = name, Type = type } : parameter)] },
+                _ => member
+            })]
+        })
+    });
+
+    [TestMethod]
+    public void ANewFieldOfAMessageInTypeScriptBecomesAnAttributeOfItsItem()
+    {
+        var (copy, _) = Generated();
+        using var _1 = copy;
+        copy.Edit(Request, text => text.ReplaceOnce("  readonly attempt: number;\n", "  readonly attempt: number;\n  readonly currency: string | undefined;\n")
+            .ReplaceOnce("attempt: number)", "attempt: number, currency: string | undefined)").ReplaceOnce("this.attempt = attempt;", "this.attempt = attempt;\n    this.currency = currency;"));
+        var code = Code(new()
+        {
+            ["Contracts"] = declarations => Change(declarations, "RequestPayment", item => item with
+            {
+                Members = [.. item.Members.SelectMany<TypeScriptItem, TypeScriptItem>(member => member switch
+                {
+                    { Kind: "property", Name: "attempt" } => [member, member with { Name = "currency", Line = 4, Type = "string | undefined" }],
+                    { Kind: "constructor" } => [member with { Line = 6, Parameters = [.. member.Parameters, Parameter("currency", 6, 49, "string | undefined")] }],
+                    _ => [member]
+                })]
+            })
+        });
+        ReverseRules.NewFieldBecomesAnAttribute(copy, "Orders", code, $"{Request}(4,12)");
+    }
+
+    [TestMethod]
+    public void AnOptionalValueOrAListInTypeScriptBecomesAMultiplicityOfTheAttribute()
+    {
+        var (copy, _) = Generated();
+        using var _1 = copy;
+        copy.Edit(Request, text => text.ReplaceOnce("  readonly attempt: number;", "  readonly attempt: number | undefined;").ReplaceOnce("attempt: number)", "attempt: number | undefined)"));
+        ReverseRules.OptionalOrListBecomesAMultiplicity(copy, "Orders", RequestAttempt("attempt", "number | undefined"),
+            () => copy.Edit(Request, text => text.ReplaceOnce("  readonly attempt: number | undefined;", "  readonly attempt: readonly number[];").ReplaceOnce("attempt: number | undefined)", "attempt: readonly number[])")),
+            RequestAttempt("attempt", "readonly number[]"));
+    }
+
+    [TestMethod]
+    public void ARenameOfTypeScriptThatSomeoneDecidesRenamesTheAttributeAndKeepsItsId()
+    {
+        var (copy, _) = Generated();
+        using var _1 = copy;
+        copy.Edit(Request, text => text.ReplaceOnce("  readonly attempt: number;", "  readonly tries: number;")
+            .ReplaceOnce("attempt: number)", "tries: number)").ReplaceOnce("this.attempt = attempt;", "this.tries = tries;"));
+        ReverseRules.DecidedRenameRenamesTheAttribute(copy, "Orders", RequestAttempt("tries", "number"));
+    }
 }

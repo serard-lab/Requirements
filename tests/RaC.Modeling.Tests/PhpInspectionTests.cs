@@ -244,4 +244,49 @@ public sealed class PhpInspectionTests
         Assert.IsEmpty(inspection.Files);
         SagaCopy.AssertSame(edited, copy.Snapshot());
     }
+
+    // ---- The reverse rules write what they write from C# ----
+
+    /// <summary>The declarations with the parameter attempt of RequestPayment's constructor changed.</summary>
+    private static Func<PhpDeclarations, PhpDeclarations> RequestAttempt(Func<PhpDeclaredParameter, PhpDeclaredParameter> change, string? doc = null) =>
+        declarations => Change(declarations, "RequestPayment", type => type with
+        {
+            Members = [type.Members[0] with { Doc = doc, Parameters = [.. type.Members[0].Parameters.Select(parameter => parameter.Name == "attempt" ? change(parameter) : parameter)] }]
+        });
+
+    [TestMethod]
+    public void ANewFieldOfAMessageInPhpBecomesAnAttributeOfItsItem()
+    {
+        var (copy, _) = Generated();
+        using var _1 = copy;
+        copy.Edit(Request, text => text.ReplaceOnce("public int $attempt", "public int $attempt, public ?string $currency"));
+        var code = Code(new()
+        {
+            ["Contracts"] = declarations => Change(declarations, "RequestPayment", type => type with
+            {
+                Members = [type.Members[0] with { Parameters = [.. type.Members[0].Parameters, new("currency", 9, 93, "?string", ["public"], false, false, false)] }]
+            })
+        });
+        ReverseRules.NewFieldBecomesAnAttribute(copy, "Payments", code, $"{Request}(9,93)");
+    }
+
+    [TestMethod]
+    public void AnOptionalValueOrAListInPhpBecomesAMultiplicityOfTheAttribute()
+    {
+        var (copy, _) = Generated();
+        using var _1 = copy;
+        copy.Edit(Request, text => text.ReplaceOnce("public int $attempt", "public ?int $attempt"));
+        ReverseRules.OptionalOrListBecomesAMultiplicity(copy, "Payments", Code(new() { ["Contracts"] = RequestAttempt(parameter => parameter with { Type = "?int" }) }),
+            () => copy.Edit(Request, text => text.ReplaceOnce("    public function __construct(", "    /**\n     * @param list<int> $attempt\n     */\n    public function __construct(").ReplaceOnce("public ?int $attempt", "public array $attempt")),
+            Code(new() { ["Contracts"] = RequestAttempt(parameter => parameter with { Type = "array" }, "/**\n * @param list<int> $attempt\n */") }));
+    }
+
+    [TestMethod]
+    public void ARenameOfPhpThatSomeoneDecidesRenamesTheAttributeAndKeepsItsId()
+    {
+        var (copy, _) = Generated();
+        using var _1 = copy;
+        copy.Edit(Request, text => text.ReplaceOnce("public int $attempt", "public int $tries"));
+        ReverseRules.DecidedRenameRenamesTheAttribute(copy, "Payments", Code(new() { ["Contracts"] = RequestAttempt(parameter => parameter with { Name = "tries" }) }));
+    }
 }

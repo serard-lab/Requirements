@@ -437,6 +437,26 @@ public sealed class InspectionTests
     }
 
     [TestMethod]
+    public void ARenameThatSomeoneDecidesAndANewTypeAreTwoProposals()
+    {
+        var (copy, _) = Generated();
+        using var _1 = copy;
+        copy.Edit(RequestPayment, text => text.ReplaceOnce("int Attempt", "string Tries"));
+        var decided = Code() with { Renamed = new HashSet<string>(["RequestPayment.Tries"]) };
+
+        var inspection = Inspect(copy, "Orders", decided);
+        Assert.AreEqual(DesignStatus.Pending, inspection.Status, Shown(inspection));
+        CollectionAssert.AreEqual(new[] { "name-to-name@1.2.0", "type-to-type@1.2.0" }, inspection.Findings.Select(finding => finding.Rule).Order(StringComparer.Ordinal).ToArray(), Shown(inspection));
+        Assert.IsTrue(inspection.Findings.All(finding => finding.Element == Attempt && finding.Subject == "RequestPayment.Tries"), Shown(inspection));
+        CollectionAssert.AreEqual(new[] { $"{Messages}(11,19): 'attempt' becomes 'tries'", $"{Messages}(11,29): 'Integer' becomes 'String'" },
+            inspection.Edits.Select(edit => edit.ToString()).Order(StringComparer.Ordinal).ToArray());
+
+        Assert.AreEqual(DesignStatus.Clean, Apply(copy, inspection, decided).Status);
+        Assert.AreEqual(Fixtures.SagaText(Messages).ReplaceOnce(AttemptInSysml, AttemptInSysml.Replace("attempt : Integer", "tries : String")), Text(copy, Messages));
+        Assert.AreEqual(DesignStatus.Clean, Inspect(copy).Status, Shown(Inspect(copy)));
+    }
+
+    [TestMethod]
     public void WhatNoRuleTakesBackIsReportedWithItsPlace()
     {
         var (copy, _) = Generated();

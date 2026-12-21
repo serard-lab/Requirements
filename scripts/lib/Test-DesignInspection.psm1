@@ -27,6 +27,7 @@ function Edit-TextOnce {
 # What a developer changes in the code of a plan and of Contracts, by language, as Old and New of Edit-TextOnce. Each
 # language has a private change, a public change that the design cannot read one way only, a field of a shared message
 # that changes its type, and a public operation. Subjects are those of the ambiguous finding, the operation and the field.
+# Reverse holds the changes of RequestPayment that the other reverse rules take back, in the order of $script:reverse.
 $script:edits = @{
     php = @{
         Plan       = 'Payments'
@@ -41,6 +42,13 @@ $script:edits = @{
         Operation  = @{ Path = 'Payments.PHP/packages/payments/src/PaymentAdapter.php'; Old = '    public function processPayment('
             New = "    public function refund(RequestPayment `$request): void`n    {`n        throw new \LogicException('Not yet implemented');`n    }`n`n    public function processPayment(" }
         Subjects   = 'PaymentAdapter.Pending', 'PaymentAdapter.Refund', 'RequestPayment.Attempt'
+        Reverse    = @(
+            @{ Name = 'A new optional field'; Changes = @(@{ Path = 'Contracts.PHP/packages/contracts/src/RequestPayment.php'; Old = 'public int $attempt'; New = 'public int $attempt, public ?string $currency' }) }
+            @{ Name = 'An optional value'; Changes = @(@{ Path = 'Contracts.PHP/packages/contracts/src/RequestPayment.php'; Old = 'public int $attempt'; New = 'public ?int $attempt' }) }
+            @{ Name = 'A list'; Changes = @(@{ Path = 'Contracts.PHP/packages/contracts/src/RequestPayment.php'; Old = '    public function __construct('
+                        New = "    /**`n     * @param list<int> `$attempt`n     */`n    public function __construct(" }, @{ Path = 'Contracts.PHP/packages/contracts/src/RequestPayment.php'; Old = 'public int $attempt'; New = 'public array $attempt' }) }
+            @{ Name = 'A decided rename'; Changes = @(@{ Path = 'Contracts.PHP/packages/contracts/src/RequestPayment.php'; Old = 'public int $attempt'; New = 'public int $tries' }) }
+        )
         Output     = '.rac/inspect/php-declarations.json'
     }
     rust = @{
@@ -54,6 +62,12 @@ $script:edits = @{
         Operation  = @{ Path = 'Orders.Rust/crates/orders/src/order_coordinator.rs'; Old = "    /// SAGA:OP-HANDLE`n"
             New = "    pub fn cancel(&mut self, order_id: &str) {`n        let _ = order_id;`n        todo!()`n    }`n`n    /// SAGA:OP-HANDLE`n" }
         Subjects   = 'RequestPayment.OrderRef', 'OrderCoordinator.Cancel', 'RequestPayment.Attempt'
+        Reverse    = @(
+            @{ Name = 'A new optional field'; Changes = @(@{ Path = 'Contracts.Rust/crates/contracts/src/request_payment.rs'; Old = "    pub attempt: i32,`n"; New = "    pub attempt: i32,`n    pub currency: Option<String>,`n" }) }
+            @{ Name = 'An optional value'; Changes = @(@{ Path = 'Contracts.Rust/crates/contracts/src/request_payment.rs'; Old = 'pub attempt: i32'; New = 'pub attempt: Option<i32>' }) }
+            @{ Name = 'A list'; Changes = @(@{ Path = 'Contracts.Rust/crates/contracts/src/request_payment.rs'; Old = 'pub attempt: i32'; New = 'pub attempt: Vec<i32>' }) }
+            @{ Name = 'A decided rename'; Changes = @(@{ Path = 'Contracts.Rust/crates/contracts/src/request_payment.rs'; Old = 'pub attempt: i32'; New = 'pub tries: i32' }) }
+        )
         Output     = '.rac/inspect/rust-declarations.json'
     }
     powershell = @{
@@ -67,6 +81,12 @@ $script:edits = @{
         Operation  = @{ Path = 'Payments.PowerShell/modules/Payments/Payments.psm1'; Old = '    [void] ProcessPayment('
             New = "    [void] Refund([Contracts.PowerShell.RequestPayment] `$request) {`n        throw [System.NotImplementedException]::new()`n    }`n`n    [void] ProcessPayment(" }
         Subjects   = 'RequestPayment.OrderRef', 'PaymentAdapter.Refund', 'RequestPayment.Attempt'
+        Reverse    = @(
+            @{ Name = 'A new optional field'; Changes = @(@{ Path = 'Contracts.PowerShell/modules/Contracts/Types/RequestPayment.cs'; Old = 'int Attempt'; New = 'int Attempt, string? Currency' }) }
+            @{ Name = 'An optional value'; Changes = @(@{ Path = 'Contracts.PowerShell/modules/Contracts/Types/RequestPayment.cs'; Old = 'int Attempt'; New = 'int? Attempt' }) }
+            @{ Name = 'A list'; Changes = @(@{ Path = 'Contracts.PowerShell/modules/Contracts/Types/RequestPayment.cs'; Old = 'int Attempt'; New = 'IReadOnlyList<int> Attempt' }) }
+            @{ Name = 'A decided rename'; Changes = @(@{ Path = 'Contracts.PowerShell/modules/Contracts/Types/RequestPayment.cs'; Old = 'int Attempt'; New = 'int Tries' }) }
+        )
         Output     = '.rac/inspect/powershell-declarations.json'
     }
     python = @{
@@ -80,6 +100,12 @@ $script:edits = @{
         Operation  = @{ Path = 'Payments.Python/packages/payments/src/payments/payment_adapter.py'; Old = '    def process_payment('
             New = "    def refund(self, request: RequestPayment) -> None:`n        raise NotImplementedError`n`n    def process_payment(" }
         Subjects   = 'RequestPayment.OrderRef', 'PaymentAdapter.Refund', 'RequestPayment.Attempt'
+        Reverse    = @(
+            @{ Name = 'A new optional field'; Changes = @(@{ Path = 'Contracts.Python/packages/contracts/src/contracts/request_payment.py'; Old = "    attempt: int`n"; New = "    attempt: int`n    currency: str | None`n" }) }
+            @{ Name = 'An optional value'; Changes = @(@{ Path = 'Contracts.Python/packages/contracts/src/contracts/request_payment.py'; Old = "    attempt: int`n"; New = "    attempt: int | None`n" }) }
+            @{ Name = 'A list'; Changes = @(@{ Path = 'Contracts.Python/packages/contracts/src/contracts/request_payment.py'; Old = "    attempt: int`n"; New = "    attempt: tuple[int, ...]`n" }) }
+            @{ Name = 'A decided rename'; Changes = @(@{ Path = 'Contracts.Python/packages/contracts/src/contracts/request_payment.py'; Old = "    attempt: int`n"; New = "    tries: int`n" }) }
+        )
         Output     = '.rac/inspect/python-declarations.json'
     }
     typescript = @{
@@ -95,6 +121,18 @@ $script:edits = @{
         Operation  = @{ Path = 'Orders.TypeScript/packages/orders/src/order-coordinator.ts'; Old = '  /** SAGA:OP-HANDLE */'
             New = "  cancel(orderId: string): void {`n    void orderId;`n    throw new Error(`"Not yet implemented`");`n  }`n`n  /** SAGA:OP-HANDLE */" }
         Subjects   = 'RequestPayment.OrderRef', 'OrderCoordinator.Cancel', 'RequestPayment.Attempt'
+        Reverse    = @(
+            @{ Name = 'A new optional field'; Changes = @(@{ Path = 'Contracts.TypeScript/packages/contracts/src/request-payment.ts'
+                        Old = "  readonly attempt: number;`n`n  constructor(orderId: string, attempt: number) {`n    this.orderId = orderId;`n    this.attempt = attempt;"
+                        New = "  readonly attempt: number;`n  readonly currency: string | undefined;`n`n  constructor(orderId: string, attempt: number, currency: string | undefined) {`n    this.orderId = orderId;`n    this.attempt = attempt;`n    this.currency = currency;" }) }
+            @{ Name = 'An optional value'; Changes = @(@{ Path = 'Contracts.TypeScript/packages/contracts/src/request-payment.ts'
+                        Old = "  readonly attempt: number;`n`n  constructor(orderId: string, attempt: number) {"; New = "  readonly attempt: number | undefined;`n`n  constructor(orderId: string, attempt: number | undefined) {" }) }
+            @{ Name = 'A list'; Changes = @(@{ Path = 'Contracts.TypeScript/packages/contracts/src/request-payment.ts'
+                        Old = "  readonly attempt: number;`n`n  constructor(orderId: string, attempt: number) {"; New = "  readonly attempt: readonly number[];`n`n  constructor(orderId: string, attempt: readonly number[]) {" }) }
+            @{ Name = 'A decided rename'; Changes = @(@{ Path = 'Contracts.TypeScript/packages/contracts/src/request-payment.ts'
+                        Old = "  readonly attempt: number;`n`n  constructor(orderId: string, attempt: number) {`n    this.orderId = orderId;`n    this.attempt = attempt;"
+                        New = "  readonly tries: number;`n`n  constructor(orderId: string, tries: number) {`n    this.orderId = orderId;`n    this.tries = tries;" }) }
+        )
         Output     = '.rac/inspect/typescript-declarations.json'
     }
 }
@@ -171,6 +209,15 @@ function Get-InspectionToken($Inspection) { if ($Inspection.Answer.PSObject.Prop
 # Each finding of an inspection as kind, subject and owner, such as 'proposal RequestPayment.Attempt -> models/system/SagaMessages.sysml'.
 function Get-InspectionFinding($Inspection) { @($Inspection.Answer.findings | ForEach-Object { "$($_.kind) $($_.subject)$(if ($_.PSObject.Properties['owner'] -and $_.owner) { " -> $($_.owner)" })" }) }
 
+# What each change of Reverse proposes, the same in every language: the subject, the rule, what the edit of
+# SagaMessages.sysml writes, and the decision that the inspection is given.
+$script:reverse = @(
+    @{ Subject = 'RequestPayment.Currency'; Rule = 'field-to-attribute'; After = '        attribute currency : String [0..1] { @Id { id = "request-payment-currency"; } }' }
+    @{ Subject = 'RequestPayment.Attempt'; Rule = 'multiplicity-to-multiplicity'; After = ' [0..1]' }
+    @{ Subject = 'RequestPayment.Attempt'; Rule = 'multiplicity-to-multiplicity'; After = ' [*]' }
+    @{ Subject = 'RequestPayment.Tries'; Rule = 'name-to-name'; After = 'tries'; Decide = 'RequestPayment.Tries=rename' }
+)
+
 function Test-ProductInspection {
     <#
     .SYNOPSIS
@@ -185,6 +232,9 @@ function Test-ProductInspection {
     2. A private change is clean: it is no part of the design.
     3. A public change that has two readings is ambiguous: one finding, and nothing to apply. It is undone again. In PHP,
        a method that the transformer writes the same way for a property and an operation; in Rust, a renamed field.
+       Then each change of RequestPayment that another reverse rule takes back, undone after its inspection: a new
+       optional field, an optional value, a list, and a renamed field with --decide. Each is one proposal with one edit
+       of SagaMessages.sysml, the same in every language.
     4. A field of a shared message changes its type, and the component gets a public operation: two proposals, one for
        the system text and one for the refinement of the plan, which name the other plan among those that the type
        concerns. The payloads of the message follow the new type first (Update-AttemptPayload).
@@ -247,6 +297,27 @@ function Test-ProductInspection {
     }
     [IO.File]::WriteAllBytes($changed, $beforeAmbiguous)
 
+    # 3b. The other reverse rules, with what the parser reads of each change.
+    $reversed = @(for ($index = 0; $index -lt $script:reverse.Count; $index++) {
+            $case = $edits.Reverse[$index]
+            $wanted = $script:reverse[$index]
+            $paths = @($case.Changes | ForEach-Object { [IO.Path]::Combine($Copy, $_.Path) } | Sort-Object -Unique)
+            $kept = @{}
+            foreach ($path in $paths) { $kept[$path] = [IO.File]::ReadAllBytes($path) }
+            foreach ($change in $case.Changes) { Edit $change }
+            $arguments = $inspect + @(if ($wanted['Decide']) { '--decide', $wanted['Decide'] })
+            $answer = Invoke-RacDesign -Rac $Rac -Arguments $arguments -Expect 0, 1, 2, 3
+            foreach ($path in $paths) { [IO.File]::WriteAllBytes($path, $kept[$path]) }
+            $found = @($answer.Answer.findings)
+            $written = @($answer.Answer.edits)
+            $shown = "$($case.Name): $((Get-InspectionFinding $answer) -join '; ') $(@($written | ForEach-Object { "$($_.line),$($_.column) '$($_.after)'" }) -join '; ')"
+            if ($found.Count -ne 1 -or $found[0].kind -ne 'proposal' -or $found[0].subject -cne $wanted.Subject -or $found[0].rule -notlike "$($wanted.Rule)@*" -or
+                $written.Count -ne 1 -or $written[0].after.TrimEnd("`r", "`n") -cne $wanted.After -or -not (Get-InspectionToken $answer)) {
+                $problems.Add("$($case.Name) of $($wanted.Subject) is not one proposal of $($wanted.Rule) that writes '$($wanted.After)': $shown $($answer.Answer.message)")
+            }
+            $shown
+        })
+
     # 4. A type of a shared field, and a public operation. The payloads of the message are the system's, and follow.
     Edit $edits.Field
     Edit $edits.Operation
@@ -296,6 +367,7 @@ function Test-ProductInspection {
 
     [pscustomobject]@{
         Findings  = @(@(Get-InspectionFinding $ambiguous) + @($shown))
+        Reverse   = $reversed
         Impact    = @(if ($shared) { $shared.impact })
         Edits     = @($inspection.Answer.edits | ForEach-Object { "$($_.path)($($_.line),$($_.column)): $($_.before) -> $($_.after)" })
         Written   = $written

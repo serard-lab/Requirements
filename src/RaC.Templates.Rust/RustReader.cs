@@ -539,7 +539,7 @@ public static class RustReader
                         return type.Lifetime == "'static" && expectedType is TypeInfoRef ? new TypeInfoRef() : new BasicRef(BasicType.Text);
                     if (inner.Kind == "slice")
                     {
-                        var item = Map(inner.Arguments[0], ItemOf(expectedType));
+                        var item = Map(inner.Arguments[0], TypeRef.ItemOf(expectedType));
                         return type.Kind == "refmut" ? new ArrayRef(item) : List(item, expectedType);
                     }
                     return Map(inner, expectedType);
@@ -564,7 +564,7 @@ public static class RustReader
                             var output = bound.Bindings.GetValueOrDefault("Output");
                             return new AsyncRef(output == null || output is { Kind: "tuple", Arguments.Count: 0 } ? null : Map(output, (expectedType as AsyncRef)?.Value));
                         case "IntoIterator" when bound.Bindings.TryGetValue("Item", out var item):
-                            return new SequenceRef(Map(item, ItemOf(expectedType)));
+                            return new SequenceRef(Map(item, TypeRef.ItemOf(expectedType)));
                         case "std::any::Any" or "Any":
                             return new AnyRef();
                         case "std::error::Error" or "Error":
@@ -577,7 +577,7 @@ public static class RustReader
                         : new TupleRef([.. type.Arguments.Select((item, index) => Map(item, (expectedType as TupleRef)?.Items.ElementAtOrDefault(index)))]);
 
                 case { Kind: "slice" }:
-                    return List(Map(type.Arguments[0], ItemOf(expectedType)), expectedType);
+                    return List(Map(type.Arguments[0], TypeRef.ItemOf(expectedType)), expectedType);
 
                 case { Kind: "path" }:
                     var arguments = type.Arguments;
@@ -588,8 +588,8 @@ public static class RustReader
                         case ("i32", 0): return new BasicRef(BasicType.Int32);
                         case ("i64", 0): return new BasicRef(BasicType.Int64);
                         case ("f64", 0): return new BasicRef(BasicType.Float64);
-                        case ("Vec" or "std::vec::Vec", 1): return List(Map(arguments[0], ItemOf(expectedType)), expectedType);
-                        case ("Option" or "std::option::Option", 1): return new OptionalRef(Map(arguments[0], expectedType is OptionalRef optional ? optional.Value : expectedType));
+                        case ("Vec" or "std::vec::Vec", 1): return List(Map(arguments[0], TypeRef.ItemOf(expectedType)), expectedType);
+                        case ("Option" or "std::option::Option", 1): return new OptionalRef(Map(arguments[0], TypeRef.ValueOf(expectedType)));
                         // A Box holds a trait object, or a value that holds one of its own type.
                         case ("Box" or "std::boxed::Box", 1): return Map(arguments[0], expectedType);
                         case ("std::pin::Pin" or "Pin", 1): return Map(arguments[0], expectedType);
@@ -637,14 +637,6 @@ public static class RustReader
             _ => new ListRef(item)
         };
 
-        private static TypeRef? ItemOf(TypeRef? type) => type switch
-        {
-            ListRef list => list.Item,
-            MutableListRef list => list.Item,
-            SequenceRef sequence => sequence.Item,
-            ArrayRef array => array.Item,
-            _ => null
-        };
 
         // ---- The place being read ----
 

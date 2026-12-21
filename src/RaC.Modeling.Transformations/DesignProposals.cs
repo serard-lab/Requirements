@@ -113,6 +113,10 @@ public static class ProductComparison
         // The name that a member had when the design was last accepted, when the owner renamed it since.
         string? Before(string? element) => element != null && baseline.TryGetValue(element, out var fields) && fields.TryGetValue("name", out var name) ? Pascal(name) : null;
 
+        // The member of the code that a decided rename pairs with a member of the design, by the type and the design's name.
+        var decided = new Dictionary<(string Type, string Member), string>();
+        string InCode(string type, string member) => decided.GetValueOrDefault((type, member)) ?? member;
+
         // Members that one side has and the other lacks. One that the owner renamed is not a change of the code.
         // A member that only the code has is taken back when added gives a proposal for it.
         void Members(ProductType type, string kind, IReadOnlyList<string> wanted, IReadOnlyList<string> found, string what, Func<string, bool>? added = null)
@@ -137,6 +141,8 @@ public static class ProductComparison
                 {
                     var spelled = baseline.TryGetValue(gone, out var fields) && fields.GetValueOrDefault("name") is { Length: > 0 } old && char.IsLower(old[0]) ? Camel(extra[0]) : extra[0];
                     proposals.Add(new RenameProposal(unit, gone, subject, Place(subject), spelled));
+                    // Its type is compared too: a rename that also changes the type proposes both.
+                    decided[(type.Name, missing[0])] = extra[0];
                     return;
                 }
                 Find(FindingKind.Ambiguous, subject, $"{string.Join(", ", missing)} of the design {(missing.Count == 1 ? "is" : "are")} gone, and {string.Join(", ", extra)} {(extra.Count == 1 ? "is" : "are")} new: " +
@@ -198,8 +204,8 @@ public static class ProductComparison
                 case TypeShape.Record:
                     Members(type, "field", [.. type.Fields.Select(field => field.Name)], [.. found.Fields.Select(field => field.Name)], "field", name => Field(type, found, name));
                     foreach (var field in type.Fields)
-                        if (found.Fields.FirstOrDefault(candidate => candidate.Name == field.Name) is { } other)
-                            Retype($"{type.Name}.{field.Name}", Element("field", type.Name, field.Name), field.Type, other.Type);
+                        if (found.Fields.FirstOrDefault(candidate => candidate.Name == InCode(type.Name, field.Name)) is { } other)
+                            Retype($"{type.Name}.{other.Name}", Element("field", type.Name, field.Name), field.Type, other.Type);
                     // A value is its fields. What else a record shows is its own, and the design does not have it.
                     foreach (var member in found.Properties.Select(property => property.Name).Concat(found.Methods.Select(method => method.Name)).Distinct())
                         Find(FindingKind.Unmapped, $"{type.Name}.{member}", "The code gives this value a public member besides its fields. A value of the system has fields only.", null,
@@ -238,11 +244,11 @@ public static class ProductComparison
             var component = Element("type", type.Name, null);
             Members(type, "property", [.. type.Properties.Select(property => property.Name)], [.. found.Properties.Select(property => property.Name)], "property");
             foreach (var property in type.Properties)
-                if (found.Properties.FirstOrDefault(candidate => candidate.Name == property.Name) is { } other)
+                if (found.Properties.FirstOrDefault(candidate => candidate.Name == InCode(type.Name, property.Name)) is { } other)
                 {
-                    Retype($"{type.Name}.{property.Name}", Element("property", type.Name, property.Name), property.Type, other.Type);
+                    Retype($"{type.Name}.{other.Name}", Element("property", type.Name, property.Name), property.Type, other.Type);
                     if (other.Access != property.Access)
-                        Find(FindingKind.Unmapped, $"{type.Name}.{property.Name}", "The code lets other code set this property. The design gives the value once, when the component is made.",
+                        Find(FindingKind.Unmapped, $"{type.Name}.{other.Name}", "The code lets other code set this property. The design gives the value once, when the component is made.",
                             Element("property", type.Name, property.Name), "Make the setter private.");
                 }
             if (string.Join("|", type.Implements.Select(Text)) != string.Join("|", found.Implements.Select(Text)))

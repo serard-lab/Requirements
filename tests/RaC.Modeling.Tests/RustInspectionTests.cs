@@ -258,4 +258,41 @@ public sealed class RustInspectionTests
         Assert.IsEmpty(inspection.Files);
         SagaCopy.AssertSame(edited, copy.Snapshot());
     }
+
+    // ---- The reverse rules write what they write from C# ----
+
+    private static ProductCode RequestAttempt(Func<RustField, RustField> change) => Code(new()
+    {
+        ["Contracts"] = declarations => Change(declarations, "request_payment.rs", item => item with { Fields = [.. item.Fields.Select(field => field.Name == "attempt" ? change(field) : field)] })
+    });
+
+    [TestMethod]
+    public void ANewFieldOfAMessageInRustBecomesAnAttributeOfItsItem()
+    {
+        var (copy, _) = Generated();
+        using var _1 = copy;
+        copy.Edit(Request, text => text.ReplaceOnce("    pub attempt: i32,\n", "    pub attempt: i32,\n    pub currency: Option<String>,\n"));
+        var code = Code(new() { ["Contracts"] = declarations => Change(declarations, "request_payment.rs", item => item with { Fields = [.. item.Fields, new("currency", 5, 9, true, "Option<String>", null)] }) });
+        ReverseRules.NewFieldBecomesAnAttribute(copy, "Orders", code, $"{Request}(5,9)");
+    }
+
+    [TestMethod]
+    public void AnOptionalValueOrAListInRustBecomesAMultiplicityOfTheAttribute()
+    {
+        var (copy, _) = Generated();
+        using var _1 = copy;
+        copy.Edit(Request, text => text.ReplaceOnce("pub attempt: i32", "pub attempt: Option<i32>"));
+        ReverseRules.OptionalOrListBecomesAMultiplicity(copy, "Orders", RequestAttempt(field => field with { Type = "Option<i32>" }),
+            () => copy.Edit(Request, text => text.ReplaceOnce("pub attempt: Option<i32>", "pub attempt: Vec<i32>")),
+            RequestAttempt(field => field with { Type = "Vec<i32>" }));
+    }
+
+    [TestMethod]
+    public void ARenameOfRustThatSomeoneDecidesRenamesTheAttributeAndKeepsItsId()
+    {
+        var (copy, _) = Generated();
+        using var _1 = copy;
+        copy.Edit(Request, text => text.ReplaceOnce("pub attempt: i32", "pub tries: i32"));
+        ReverseRules.DecidedRenameRenamesTheAttribute(copy, "Orders", RequestAttempt(field => field with { Name = "tries" }));
+    }
 }
