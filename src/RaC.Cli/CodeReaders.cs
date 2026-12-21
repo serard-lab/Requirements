@@ -196,7 +196,7 @@ internal static class CodeReaders
     }
 
     // Windows runs use the tools that this computer has. Linux and macOS always use the container, as rac test does.
-    private static bool Installed(string tool, Func<string, bool>? accepts)
+    internal static bool Installed(string tool, Func<string, bool>? accepts)
     {
         if (!OperatingSystem.IsWindows()) return false;
         var result = new HostCommands().RunAsync(tool, ["--version"], CancellationToken.None).GetAwaiter().GetResult();
@@ -204,7 +204,7 @@ internal static class CodeReaders
     }
 
     /// <returns>The exit code of the last command that ran, and that command.</returns>
-    private static (int ExitCode, string[] Command) Local(string workspace, IReadOnlyList<string[]> commands)
+    internal static (int ExitCode, string[] Command) Local(string workspace, IReadOnlyList<string[]> commands)
     {
         foreach (var arguments in commands)
         {
@@ -227,10 +227,11 @@ internal static class CodeReaders
     private static string? OnPath(string file) => (Environment.GetEnvironmentVariable("PATH") ?? "").Split(Path.PathSeparator, StringSplitOptions.RemoveEmptyEntries)
         .Select(folder => Path.Combine(folder.Trim('"'), file)).FirstOrDefault(File.Exists);
 
-    private static (int ExitCode, string[] Command) InContainer(string workspace, IReadOnlyList<string[]> commands)
+    /// <param name="target">The target of the toolchain, for a folder that is no workspace of its own, such as one that holds several.</param>
+    internal static (int ExitCode, string[] Command) InContainer(string workspace, IReadOnlyList<string[]> commands, string? target = null)
     {
         var overrides = new Overrides(null, null, null, null, null);
-        var toolchain = Toolchain.Resolve(Environment.CurrentDirectory, workspace, null, overrides);
+        var toolchain = Toolchain.Resolve(Environment.CurrentDirectory, workspace, target, overrides);
         var engine = ContainerEngine.ConnectAsync(new HostCommands(Console.Error), EngineSettings.Resolve(toolchain.Workspace, overrides, Environment.GetEnvironmentVariable), CancellationToken.None)
             .GetAwaiter().GetResult();
         var exitCode = new ToolchainRunner(engine, Console.Error).RunAsync(toolchain, toolchain.Default.Value, [.. commands.Select(arguments => new Step(true, arguments))], [], CancellationToken.None)

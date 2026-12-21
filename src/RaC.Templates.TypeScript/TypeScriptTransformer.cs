@@ -63,6 +63,21 @@ public sealed partial class TypeScriptTransformer : ITransformer
         return camel is "constructor" or "then" ? camel + "_" : camel;
     }
 
+    /// <summary>
+    /// A type of a field as the generator writes it, such as readonly number[]: rac design patch writes it the same way.
+    /// Null for a type that names a type of a product, which a file must import: the patch does not write imports.
+    /// </summary>
+    public static string? Written(TypeRef type) => type switch
+    {
+        BasicRef { Type: BasicType.Bool } => "boolean",
+        BasicRef { Type: BasicType.Int32 or BasicType.Float64 } => "number",
+        BasicRef { Type: BasicType.Int64 } => "bigint",
+        BasicRef { Type: BasicType.Text } => "string",
+        ListRef list => Written(list.Item) is { } item ? $"readonly {(list.Item is OptionalRef or ListRef ? $"({item})" : item)}[]" : null,
+        OptionalRef optional => Written(optional.Value) is { } value ? $"{value} | undefined" : null,
+        _ => null
+    };
+
     /// <summary>The module of a type, without .ts: RequestPayment gives request-payment. A type named Index takes index-type, since index.ts is the package's.</summary>
     public static string ModuleOf(string type)
     {

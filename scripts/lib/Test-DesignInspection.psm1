@@ -117,6 +117,11 @@ $script:edits = @{
                     @{ Path = 'Payments.Python/packages/payments/src/payments/__init__.py'; Old = '__all__ = ['; New = "from .payment_note import PaymentNote`n`n__all__ = [`"PaymentNote`", " }) }
         )
         Output     = '.rac/inspect/python-declarations.json'
+        # A private use of the field in the plan, by a keyword argument and through the type, which the patch must rename
+        # with the field when the system renames it.
+        Patch      = @{ Use = @{ Path = 'Payments.Python/packages/payments/src/payments/payment_adapter.py'; Old = '    def _remember('
+                New = "    def _last(self) -> str:`n        from contracts import RequestPayment`n`n        request = RequestPayment(order_id=`"order-1`", attempt=`"1`")`n        return request.attempt`n`n    def _remember(" }
+            Field = 'Contracts.Python/packages/contracts/src/contracts/request_payment.py'; Declared = '    try_count: str'; Used = 'return request.try_count' }
     }
     typescript = @{
         Plan       = 'Orders'
@@ -146,6 +151,10 @@ $script:edits = @{
                     @{ Path = 'Orders.TypeScript/packages/orders/src/index.ts'; Append = "export { PaymentNote } from `"./payment-note.ts`";`n" }) }
         )
         Output     = '.rac/inspect/typescript-declarations.json'
+        # A private use of the field in the plan, which the patch must rename with the field when the system renames it.
+        Patch      = @{ Use = @{ Path = 'Orders.TypeScript/packages/orders/src/order-coordinator.ts'; Old = '  #remember('
+                New = "  #last(request: import(`"@rac-local/contracts`").RequestPayment): string {`n    return request.attempt;`n  }`n`n  #remember(" }
+            Field = 'Contracts.TypeScript/packages/contracts/src/request-payment.ts'; Declared = 'readonly tryCount: string;'; Used = 'return request.tryCount;' }
     }
 }
 
@@ -278,6 +287,10 @@ function Test-ProductInspection {
     5. rac design apply with the token: only the baseline, the refinement and the messages of the system change.
     6. The round trip is then empty: inspect and derive are clean, and generate rewrites only RaC's own files, such as
        the codec of the message, after which it is clean. Only those files and the records of the code changed.
+    7. For a language that rac design patch makes (TypeScript, Python): the system renames the field, which a private method of
+       the plan uses, and the rename is accepted with the payloads. Inspect finds the code out of sync, and rac design
+       patch renames the field with its use in the other workspace, which rac design apply writes. Inspect is then
+       clean, and generate rewrites only RaC's own files.
     #>
     [CmdletBinding()]
     param(
@@ -415,7 +428,39 @@ function Test-ProductInspection {
         })
     if ($rewritten.Count) { $problems.Add("The apply or the generation changed files of the code: $($rewritten -join ', ').") }
 
+    # 7. The system renames a field that the code of the plan uses, and the patch follows it.
+    $patched = @()
+    $patchedFiles = @()
+    if ($edits['Patch']) {
+        Edit $edits.Patch.Use
+        Edit-TextOnce -Path $messages -Old 'attribute attempt : String {' -New 'attribute tryCount : String {'
+        Rename-PayloadField -Models ([IO.Path]::Combine($Copy, 'models')) -Message 'RequestPayment' -Old 'attempt' -New 'tryCount'
+        $renamed = Invoke-RacDesign -Rac $Rac -Arguments 'derive', $manifest -Expect 1
+        $null = Invoke-RacDesign -Rac $Rac -Arguments 'apply', $manifest, '--proposal', $renamed.Answer.token
+        $behind = Invoke-RacDesign -Rac $Rac -Arguments $inspect -Expect 0, 1, 2, 3
+        $behindShown = @(Get-InspectionFinding $behind)
+        if ("$behindShown" -ne 'out-of-sync RequestPayment.Attempt') { $problems.Add("After the system renamed the field, rac design inspect finds '$($behindShown -join "', '")', not one out-of-sync RequestPayment.Attempt.") }
+        $patch = Invoke-RacDesign -Rac $Rac -Arguments 'patch', $manifest, '--plan', $plan, '--target', $Target -Expect 0, 1, 2, 3
+        $patched = @($patch.Answer.patched | ForEach-Object { "$($_.subject): $($_.fix)" })
+        $patchedFiles = @($patch.Answer.files | ForEach-Object { "$($_.action) $($_.path)" })
+        if ($patch.ExitCode -ne 1 -or -not $patch.Answer.token -or $patched.Count -ne 1) { $problems.Add("rac design patch exited with $($patch.ExitCode) and patches '$($patched -join "', '")', not the one field: $($patch.Answer.message)") }
+        else {
+            $applied = Invoke-RacDesign -Rac $Rac -Arguments 'apply', $manifest, '--proposal', $patch.Answer.token -Expect 0, 1, 2, 3
+            if ($applied.ExitCode -ne 0) { $problems.Add("rac design apply of the patch exited with $($applied.ExitCode): $($applied.Answer.message)") }
+        }
+        if (-not [IO.File]::ReadAllText([IO.Path]::Combine($Copy, $edits.Patch.Field)).Contains($edits.Patch.Declared) -or
+            -not [IO.File]::ReadAllText([IO.Path]::Combine($Copy, $edits.Patch.Use.Path)).Contains($edits.Patch.Used)) {
+            $problems.Add("The patch did not rename the field of RequestPayment and its use in $($edits.Patch.Use.Path).")
+        }
+        $followed = Invoke-RacDesign -Rac $Rac -Arguments $inspect -Expect 0, 1, 2, 3
+        if ($followed.Answer.status -ne 'clean') { $problems.Add("After the patch, rac design inspect says '$($followed.Answer.status)': $((Get-InspectionFinding $followed) -join '; ')") }
+        $repatched = Invoke-Regeneration -Rac $Rac -Generate $generate -Manifest $manifest
+        foreach ($problem in $repatched.Problems) { $problems.Add($problem) }
+    }
+
     [pscustomobject]@{
+        Patched   = $patched
+        Patch     = $patchedFiles
         Findings  = @(@(Get-InspectionFinding $ambiguous) + @($shown))
         Reverse   = $reversed
         Impact    = @(if ($shared) { $shared.impact })

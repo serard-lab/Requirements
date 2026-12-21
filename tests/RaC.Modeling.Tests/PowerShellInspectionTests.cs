@@ -245,6 +245,58 @@ public sealed class PowerShellInspectionTests
 
     // ---- The reverse rules write what they write from C# ----
 
+    // ---- rac design patch with a patcher of files ----
+
+    [TestMethod]
+    public void APatcherOfFilesChangesACopyThatIsReadAgainBeforeAnythingIsWritten()
+    {
+        var (copy, _) = Generated();
+        using var _1 = copy;
+        const string attempt = "attribute attempt : Integer {\n            doc /* 1 for";
+        copy.Edit(Messages, text => text.ReplaceOnce(attempt, attempt.Replace("attempt", "tryCount")));
+        copy.Accept();
+        var before = copy.Snapshot();
+
+        // A stand-in for the rename of a language: it renames the field where it is declared, in the copy that it is given.
+        var calls = new List<(string Root, IReadOnlyList<PatchedProduct> Products, IReadOnlyList<CodeChange> Changes)>();
+        IReadOnlyList<string> Rename(string root, IReadOnlyList<PatchedProduct> products, IReadOnlyList<CodeChange> changes, string tools)
+        {
+            Assert.AreEqual(Path.Combine(copy.Root, ".rac", "patch-tools"), tools);
+            calls.Add((root, products, changes));
+            foreach (var change in changes)
+                File.WriteAllText(Path.Combine(root, change.File), File.ReadAllText(Path.Combine(root, change.File)).Replace("int Attempt", "int TryCount"));
+            return [];
+        }
+        var patching = DesignPatcher.Preview(copy.Load(), "Payments", Code(), Rename);
+        Assert.AreEqual(DesignStatus.Pending, patching.Status, string.Join("\n", patching.Diagnostics.Select(each => each.ToString()).Append(patching.Message)));
+        var (root, products, changes) = calls.Single();
+        StringAssert.StartsWith(root, Path.Combine(copy.Root, ".rac", "patch"));
+        Assert.IsFalse(Directory.Exists(root), "The copy is removed once it is read.");
+        CollectionAssert.AreEquivalent(new[] { "Contracts Contracts.PowerShell ", "Payments Payments.PowerShell Contracts" },
+            products.Select(product => $"{product.Name} {product.Directory} {string.Join(",", product.Imports)}").ToArray());
+        Assert.AreEqual(new CodeChange("Contracts", Request, 3, 57, new CodeRename("RequestPayment", "Attempt", "TryCount")), changes.Single());
+        Assert.AreEqual("RequestPayment.Attempt", patching.Patched.Single().Subject);
+        Assert.IsEmpty(patching.Left);
+        CollectionAssert.AreEqual(new[] { $"update {Request}", "update Contracts.PowerShell/.rac-design.json" }, patching.Files.Select(file => $"{file.Action} {file.Path}").ToArray());
+        StringAssert.Contains(patching.Texts.Single().After, "int TryCount");
+        StringAssert.Matches(patching.Token, new(@"\Apatch:payments@powershell:[0-9a-f]{32}\z"));
+        Assert.AreEqual(("payments", "powershell"), DesignPatcher.Selection(patching.Token!));
+        SagaCopy.AssertSame(before, copy.Snapshot());
+
+        var applied = DesignPatcher.Apply(copy.Manifest, patching.Token!, Code(), Rename);
+        Assert.AreEqual(DesignStatus.Clean, applied.Status, applied.Message);
+        StringAssert.Contains(File.ReadAllText(Path.Combine(copy.Root, Request)), "int TryCount");
+        Assert.AreEqual(DesignStatus.Clean, Inspect(copy).Status);
+
+        // A patcher that refuses leaves the finding, and there is nothing to apply.
+        copy.Edit(Messages, text => text.ReplaceOnce("attribute tryCount : Integer {", "attribute tries : Integer {"));
+        copy.Accept();
+        var refused = DesignPatcher.Preview(copy.Load(), "Payments", Code(), (_, _, _, _) => ["RequestPayment.TryCount: no tool renames it."]);
+        Assert.IsNull(refused.Token);
+        Assert.AreEqual("RequestPayment.TryCount", refused.Left.Single().Subject);
+        Assert.AreEqual("patch-refused", refused.Diagnostics.Single(diagnostic => diagnostic.Severity == DiagnosticSeverity.Warning).Code);
+    }
+
     [TestMethod]
     public void ANewRecordOfAPlanInTheCSharpOfAModuleBecomesATypeOfItsRefinement()
     {

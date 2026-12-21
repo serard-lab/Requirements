@@ -104,6 +104,19 @@ public static partial class PythonReader
     /// <summary>The script: python declarations.py &lt;output.json&gt; &lt;folder&gt;...</summary>
     public static string Script { get; } = Load();
 
+    /// <summary>The file name of the script that rac design patch runs with node: the renames of pyright's language server.</summary>
+    public const string PatcherName = "rename.mjs";
+
+    /// <summary>The version of what the patcher reads and writes, which the script writes in its output.</summary>
+    public const string PatcherVersion = "1.0.0";
+
+    /// <summary>The files of the patcher's npm package, by their path in it: the script, its package.json and its lock file.</summary>
+    public static IReadOnlyList<(string Path, string Text)> Patcher { get; } =
+        [("package.json", Load("Patcher.package.json")), ("package-lock.json", Load("Patcher.package-lock.json")), (PatcherName, Load("Patcher." + PatcherName))];
+
+    /// <summary>The version of pyright that the patcher's lock file pins.</summary>
+    public static string Renamer { get; } = JsonDocument.Parse(Load("Patcher.package-lock.json")).RootElement.GetProperty("packages").GetProperty("node_modules/pyright").GetProperty("version").GetString()!;
+
     /// <summary>The folder of a product's module in its workspace, which the script reads: packages/payments/src/payments for Payments.</summary>
     public static string Folder(string product)
     {
@@ -831,10 +844,10 @@ public static partial class PythonReader
 
     private static string Identifier(string name) => PythonLanguage.Instance.Identifier(name).Text;
 
-    private static string Load()
+    private static string Load(string name = ScriptName)
     {
-        using var stream = typeof(PythonReader).Assembly.GetManifestResourceStream("RaC.Templates.Python." + ScriptName)
-            ?? throw new InvalidOperationException($"{ScriptName} is not a resource of {typeof(PythonReader).Assembly.GetName().Name}.");
+        using var stream = typeof(PythonReader).Assembly.GetManifestResourceStream("RaC.Templates.Python." + name)
+            ?? throw new InvalidOperationException($"{name} is not a resource of {typeof(PythonReader).Assembly.GetName().Name}.");
         using var reader = new StreamReader(stream);
         return reader.ReadToEnd();
     }

@@ -78,6 +78,21 @@ public sealed partial class PythonTransformer : ITransformer
     /// <summary>The module that a distribution installs: order-saga gives order_saga.</summary>
     public static string Module(string distribution) => distribution.Replace('-', '_');
 
+    /// <summary>
+    /// The annotation of a field of a record, as the files write it, for a type that needs no import: int, str,
+    /// tuple[str, ...], int | None. Null for a type that a product or the standard library declares.
+    /// </summary>
+    public static string? Written(TypeRef type) => type switch
+    {
+        BasicRef { Type: BasicType.Bool } => "bool",
+        BasicRef { Type: BasicType.Int32 or BasicType.Int64 } => "int",
+        BasicRef { Type: BasicType.Float64 } => "float",
+        BasicRef { Type: BasicType.Text } => "str",
+        ListRef list => Written(list.Item) is { } item ? $"tuple[{item}, ...]" : null,
+        OptionalRef optional => Written(optional.Value) is { } value ? $"{value} | None" : null,
+        _ => null
+    };
+
     /// <summary>A name in snake case: IsOk gives is_ok, and HTTPServer gives http_server.</summary>
     public static string Snake(string name) => Hump().Replace(name, "_").ToLowerInvariant();
 

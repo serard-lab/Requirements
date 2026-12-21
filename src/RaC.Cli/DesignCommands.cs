@@ -42,11 +42,12 @@ internal static class DesignCommands
         rac design inspect <manifest> --from uml --plan <name> --in <dir> [--diff] [--json]
                                                       the same for the UML files of a folder, such as those that rac design
                                                       derive --out wrote and another tool changed
-        rac design patch <manifest> --plan <name> [--target csharp] [--diff] [--json] [--out <dir>]
-                                                      make the C# of a plan, and of the packages that it imports, follow
+        rac design patch <manifest> --plan <name> [--target csharp|typescript|python] [--diff] [--json] [--out <dir>]
+                                                      make the code of a plan, and of the packages that it imports, follow
                                                       a change of the system that it did not, which rac design inspect
-                                                      shows as out of sync: a rename with every use in every C# workspace,
-                                                      a new type at its declaration. --diff shows each changed line.
+                                                      shows as out of sync: a rename with every use in every workspace of
+                                                      the language, a new type at its declaration. C# with Roslyn, TypeScript
+                                                      with its language service. --diff shows each changed line.
                                                       Nothing is written
         rac design export <manifest> --reqif <file> [--as-of <time>] [--json]
                                                       write the requirements of the system, what verifies and what satisfies
@@ -64,7 +65,7 @@ internal static class DesignCommands
                                                       With the token of rac design inspect: change the system text or the
                                                       refinement file of the plan where the proposals say, derive again and
                                                       accept the result, with the --decide of the inspection. With the token
-                                                      of rac design patch: change the C#, read it again, and move the
+                                                      of rac design patch: change the code, read it again, and move the
                                                       records of what it agrees with. A failure gives every file its bytes back
         rac design facts <manifest> [--uml]           the resolved facts of the system, or of the designs, one per line
         rac design serve <manifest> [--code <dir>]    serve the designs to an editor over stdio, as rac design derive derives
@@ -196,7 +197,9 @@ internal static class DesignCommands
         }
         else if (proposal != null && DesignPatcher.IsPatch(proposal))
         {
-            result = DesignPatcher.Apply(manifest, proposal, (CSharpCode)Source("csharp", output, null), CSharpTransformer.Written);
+            var (_, language) = DesignPatcher.Selection(proposal) ?? throw new ArgumentException($"'{proposal}' is not a token of rac design patch.");
+            result = language == "csharp" ? DesignPatcher.Apply(manifest, proposal, (CSharpCode)Source("csharp", output, null), CSharpTransformer.Written)
+                : DesignPatcher.Apply(manifest, proposal, (ProductCode)Source(language, output, null), CodePatchers.For(language) ?? throw new ArgumentException($"rac design patch does not patch {language}: {CodePatchers.Missing(language)}."));
             workspace = DesignWorkspace.Load(manifest);
         }
         else if (proposal != null && DesignGenerator.IsProposal(proposal))
@@ -320,9 +323,10 @@ internal static class DesignCommands
         var target = options.Value("--target") ?? "csharp";
         var output = options.Value("--out");
         options.End();
-        if (target != "csharp")
-            throw new ArgumentException($"rac design patch makes C# only in this version of RaC, not {target}: a rename needs the semantic rename of each language. rac design inspect --from {target} shows each change to make.");
-        var patching = DesignPatcher.Preview(DesignWorkspace.Load(manifest), plan, (CSharpCode)Source("csharp", output, null), CSharpTransformer.Written);
+        Patching patching;
+        if (target == "csharp") patching = DesignPatcher.Preview(DesignWorkspace.Load(manifest), plan, (CSharpCode)Source("csharp", output, null), CSharpTransformer.Written);
+        else if (CodePatchers.For(target) is { } patcher) patching = DesignPatcher.Preview(DesignWorkspace.Load(manifest), plan, (ProductCode)Source(target, output, null), patcher);
+        else throw new ArgumentException($"rac design patch makes C# and TypeScript in this version of RaC, not {target}: {CodePatchers.Missing(target)}. rac design inspect --from {target} shows each change to make.");
         // The changed lines of each file. A patch renames and retypes, so a file keeps its count of lines.
         IEnumerable<(string Path, int Line, string? Before, string? After)> Lines() => patching.Texts.SelectMany(text =>
         {

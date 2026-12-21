@@ -111,9 +111,15 @@ public static class TypeScriptReader
 
     private static readonly JsonSerializerOptions Options = new(JsonSerializerDefaults.Web);
 
-    /// <summary>The files of the reader's npm package, by their path in it: the script, its package.json and its lock file.</summary>
+    /// <summary>The file name of the script that rac design patch runs: the renames of TypeScript's language service.</summary>
+    public const string PatcherName = "rename.mjs";
+
+    /// <summary>The version of what the patcher reads and writes, which the script writes in its output.</summary>
+    public const string PatcherVersion = "1.0.0";
+
+    /// <summary>The files of the reader's npm package, by their path in it: the scripts, its package.json and its lock file.</summary>
     public static IReadOnlyList<(string Path, string Text)> Program { get; } =
-        [("package.json", Load("package.json")), ("package-lock.json", Load("package-lock.json")), (ScriptName, Load(ScriptName))];
+        [("package.json", Load("package.json")), ("package-lock.json", Load("package-lock.json")), (ScriptName, Load(ScriptName)), (PatcherName, Load(PatcherName))];
 
     /// <summary>The version of the typescript package that the lock file pins.</summary>
     public static string Parser { get; } = JsonDocument.Parse(Load("package-lock.json")).RootElement.GetProperty("packages").GetProperty("node_modules/typescript").GetProperty("version").GetString()!;
