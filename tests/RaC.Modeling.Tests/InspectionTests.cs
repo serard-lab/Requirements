@@ -110,7 +110,7 @@ public sealed class InspectionTests
         Assert.AreEqual("orders", finding.Unit);
         Assert.AreEqual("OrderCoordinator.CancelOrder", finding.Subject);
         Assert.AreEqual(Refinement, finding.Owner);
-        Assert.AreEqual("operation-to-refinement@1.2.0", finding.Rule);
+        Assert.AreEqual("operation-to-refinement@1.3.0", finding.Rule);
         Assert.AreEqual("Orders.CSharp/Orders.CSharp/OrderCoordinator.cs(8,17)", finding.Location);
         StringAssert.Contains(finding.Message, "Only an explicit binding in the system makes it an obligation.");
         // The operation is local to Orders: nobody else uses it, and no text of the system changes.
@@ -184,7 +184,7 @@ public sealed class InspectionTests
         Assert.AreEqual("RequestPayment.Attempt", finding.Subject);
         Assert.AreEqual(Attempt, finding.Element);
         Assert.AreEqual(Messages, finding.Owner);
-        Assert.AreEqual("type-to-type@1.2.0", finding.Rule);
+        Assert.AreEqual("type-to-type@1.3.0", finding.Rule);
         StringAssert.Contains(finding.Message, "Its type was Integer, and this side has String.");
         // Every consumer is named with its languages, PHP included, and the check to run again.
         CollectionAssert.AreEqual(new[]
@@ -242,7 +242,7 @@ public sealed class InspectionTests
         var inspection = Inspect(copy);
         Assert.AreEqual(DesignStatus.Pending, inspection.Status, Shown(inspection));
         var finding = inspection.Findings.Single();
-        Assert.AreEqual((FindingKind.Proposal, "contracts", "RequestPayment.Currency", Messages, "field-to-attribute@1.2.0"), (finding.Kind, finding.Unit, finding.Subject, finding.Owner, finding.Rule));
+        Assert.AreEqual((FindingKind.Proposal, "contracts", "RequestPayment.Currency", Messages, "field-to-attribute@1.3.0"), (finding.Kind, finding.Unit, finding.Subject, finding.Owner, finding.Rule));
         StringAssert.Contains(finding.Message, "currency : String [0..1], with the ID request-payment-currency.");
         // One line before the } of the item, indented as its members, with an ID of its own.
         var added = "        attribute currency : String [0..1] { @Id { id = \"request-payment-currency\"; } }\n";
@@ -266,7 +266,7 @@ public sealed class InspectionTests
         var inspection = Inspect(copy);
         Assert.AreEqual(DesignStatus.Pending, inspection.Status, Shown(inspection));
         var finding = inspection.Findings.Single();
-        Assert.AreEqual((FindingKind.Proposal, Attempt, Messages, "multiplicity-to-multiplicity@1.2.0"), (finding.Kind, finding.Element, finding.Owner, finding.Rule));
+        Assert.AreEqual((FindingKind.Proposal, Attempt, Messages, "multiplicity-to-multiplicity@1.3.0"), (finding.Kind, finding.Element, finding.Owner, finding.Rule));
         StringAssert.Contains(finding.Message, "Its multiplicity was 1..1, and this side has 0..1.");
         Assert.AreEqual($"{Messages}(11,36): '' becomes ' [0..1]'", inspection.Edits.Single().ToString());
         Assert.AreEqual(DesignStatus.Clean, Apply(copy, inspection).Status);
@@ -419,7 +419,7 @@ public sealed class InspectionTests
         var inspection = Inspect(copy, "Orders", decided);
         Assert.AreEqual(DesignStatus.Pending, inspection.Status, Shown(inspection));
         var finding = inspection.Findings.Single();
-        Assert.AreEqual((FindingKind.Proposal, Attempt, Messages, "name-to-name@1.2.0"), (finding.Kind, finding.Element, finding.Owner, finding.Rule));
+        Assert.AreEqual((FindingKind.Proposal, Attempt, Messages, "name-to-name@1.3.0"), (finding.Kind, finding.Element, finding.Owner, finding.Rule));
         Assert.AreEqual($"{Messages}(11,19): 'attempt' becomes 'tries'", inspection.Edits.Single().ToString());
         SagaCopy.AssertSame(edited, copy.Snapshot());
 
@@ -446,7 +446,7 @@ public sealed class InspectionTests
 
         var inspection = Inspect(copy, "Orders", decided);
         Assert.AreEqual(DesignStatus.Pending, inspection.Status, Shown(inspection));
-        CollectionAssert.AreEqual(new[] { "name-to-name@1.2.0", "type-to-type@1.2.0" }, inspection.Findings.Select(finding => finding.Rule).Order(StringComparer.Ordinal).ToArray(), Shown(inspection));
+        CollectionAssert.AreEqual(new[] { "name-to-name@1.3.0", "type-to-type@1.3.0" }, inspection.Findings.Select(finding => finding.Rule).Order(StringComparer.Ordinal).ToArray(), Shown(inspection));
         Assert.IsTrue(inspection.Findings.All(finding => finding.Element == Attempt && finding.Subject == "RequestPayment.Tries"), Shown(inspection));
         CollectionAssert.AreEqual(new[] { $"{Messages}(11,19): 'attempt' becomes 'tries'", $"{Messages}(11,29): 'Integer' becomes 'String'" },
             inspection.Edits.Select(edit => edit.ToString()).Order(StringComparer.Ordinal).ToArray());
@@ -465,7 +465,7 @@ public sealed class InspectionTests
             // The signature of an operation that an action of the system is allocated to.
             .ReplaceOnce("HandlePaymentRejection(PaymentRejected rejection)", "HandlePaymentRejection(PaymentRejected rejection, bool final)")
             .ReplaceOnce("    public bool PaymentRetry", "    public int Seen;\n    public Task<bool> CancelLater(string orderId) => Task.FromResult(false);\n    public bool PaymentRetry")
-            + "\npublic sealed record Receipt(string OrderId);\n\npublic struct Money { }\n");
+            + "\npublic sealed record Receipt(string OrderId) { public int Total() => 0; }\n\npublic struct Money { }\n");
         copy.Edit("Orders.CSharp/Orders.CSharp/PaymentPortInput.cs", text => text.ReplaceOnce("void Rejected(PaymentRejected message);", "void Rejected(PaymentRejected message);\n    void Settled(string orderId);"));
         var edited = copy.Snapshot();
 
@@ -477,7 +477,7 @@ public sealed class InspectionTests
         StringAssert.Contains(found["OrderCoordinator.HandlePaymentRejection"].Message, "Only the action in the system changes a signature that it is traced to.");
         StringAssert.Contains(found["OrderCoordinator.Seen"].Message, "It is a public field or event.");
         StringAssert.Contains(found["OrderCoordinator.CancelLater"].Message, "Task<bool> has no plain type in UML");
-        StringAssert.Contains(found["Receipt"].Message, "No rule proposes a new type yet.");
+        StringAssert.Contains(found["Receipt"].Message, "no rule takes it to the refinement of the plan: it has public members besides its fields.");
         StringAssert.Contains(found["Money"].Message, "It is a struct.");
         StringAssert.Contains(found["PaymentPortInput.Settled"].Message, "The code adds an operation to the contract of a port");
         Assert.IsTrue(inspection.Findings.All(finding => finding.Location != null && finding.Location.StartsWith("Orders.CSharp/Orders.CSharp/", StringComparison.Ordinal)), Shown(inspection));
@@ -619,7 +619,7 @@ public sealed class InspectionTests
         Assert.AreEqual(FindingKind.Proposal, finding.Kind);
         Assert.AreEqual(Attempt, finding.Element);
         Assert.AreEqual(Messages, finding.Owner);
-        Assert.AreEqual("name-to-name@1.2.0", finding.Rule);
+        Assert.AreEqual("name-to-name@1.3.0", finding.Rule);
         CollectionAssert.Contains(finding.Impact.ToArray(), "uses it: Orders (csharp, rust, typescript)");
         CollectionAssert.Contains(finding.Impact.ToArray(), "uses it: Payments (php, powershell, python)");
         Assert.AreEqual($"{Messages}(11,19): 'attempt' becomes 'tryCount'", inspection.Edits.Single().ToString());
@@ -716,7 +716,7 @@ public sealed class InspectionTests
         var inspection = Inspect(copy, "Orders", source);
         Assert.AreEqual(DesignStatus.Pending, inspection.Status, Shown(inspection));
         var finding = inspection.Findings.Single();
-        Assert.AreEqual((FindingKind.Proposal, "OrderCoordinator.archive", Refinement, "operation-to-refinement@1.2.0"), (finding.Kind, finding.Subject, finding.Owner, finding.Rule));
+        Assert.AreEqual((FindingKind.Proposal, "OrderCoordinator.archive", Refinement, "operation-to-refinement@1.3.0"), (finding.Kind, finding.Subject, finding.Owner, finding.Rule));
         Assert.IsEmpty(inspection.Edits);
 
         var result = Apply(copy, inspection, source);
@@ -812,10 +812,133 @@ public sealed class InspectionTests
         var finding = inspection.Findings.Single();
         Assert.AreEqual(FindingKind.Unmapped, finding.Kind);
         Assert.AreEqual("OrderCoordinator.CancelOrder", finding.Subject);
-        StringAssert.Contains(finding.Message, "writing the operation would rewrite the rest of the file: it is left as it is.");
-        Assert.AreEqual($"Add the operation to {Refinement} yourself.", finding.Resolution);
+        StringAssert.Contains(finding.Message, "writing it there would rewrite the rest of the file: it is left as it is.");
+        Assert.AreEqual($"Add it to {Refinement} yourself.", finding.Resolution);
         Assert.IsFalse(inspection.Files.Any(planned => planned.Path == Refinement));
         SagaCopy.AssertSame(edited, copy.Snapshot());
+    }
+
+    // ---- Types of a plan ----
+
+    private const string Note = "Orders.CSharp/Orders.CSharp/OrderNote.cs", Urgency = "Orders.CSharp/Orders.CSharp/Urgency.cs";
+
+    private static RefinedType NoteType(params RefinedAttribute[] more) =>
+        new("OrderNote", false, [new("text", Uml.Primitive("String")), new("urgency", new(null, "orders.design.urgency"), 0, 1), .. more], []);
+
+    private static RefinedType UrgencyType() => new("Urgency", true, [], ["Low", "High"]);
+
+    [TestMethod]
+    public void ATypeOfARefinementIsATypeOfThePlanAndOfItsProduct()
+    {
+        using var copy = new SagaCopy();
+        var file = Path.Combine(copy.Root, Refinement);
+        Directory.CreateDirectory(Path.GetDirectoryName(file)!);
+        UmlResource Refined(RefinedType note) => Refinements.With(Refinements.With(Refinements.With(null, ("orders", "Orders"), UrgencyType()), ("orders", "Orders"), note),
+            ("orders", "Orders", "Orders.uml"), "OrderCoordinator", new("orders.component.part-orders", "annotate", [new("note", "in", new(null, "orders.design.order-note")), new("result", "return", Uml.Primitive("Boolean"))]));
+
+        // The types get IDs from their names, and so do their members. The operation takes a type of the file.
+        var refinement = Refined(NoteType());
+        CollectionAssert.AreEqual(new[] { "orders.design.urgency", "orders.design.urgency.low", "orders.design.urgency.high", "orders.design.order-note", "orders.design.order-note.text", "orders.design.order-note.urgency" },
+            refinement.Root.Descendants().Where(element => element.Metaclass is "Enumeration" or "EnumerationLiteral" or "DataType" || element is { Metaclass: "Property" }).Select(element => element.Id).ToArray());
+        // Giving a type again with another attribute replaces it, and keeps the IDs of what it had.
+        var again = Refinements.With(refinement, ("orders", "Orders"), NoteType(new RefinedAttribute("author", Uml.Primitive("String"), 0, 1)));
+        CollectionAssert.AreEqual(new[] { "orders.design.order-note.text", "orders.design.order-note.urgency", "orders.design.order-note.author" },
+            again.Root.Descendants().Single(element => element.Name == "OrderNote").Owned("ownedAttribute").Select(element => element.Id).ToArray());
+
+        File.WriteAllText(file, Xmi.Write(refinement));
+        var workspace = copy.Load();
+        Assert.IsFalse(workspace.IsInvalid, string.Join("\n", workspace.Diagnostics));
+        Assert.IsFalse(workspace.Diagnostics.Any(diagnostic => diagnostic.Code == "refinement-ignored"), string.Join("\n", workspace.Diagnostics));
+        var model = UmlToProduct.Derive(workspace.Designs!, "orders").Model!.Product!;
+        var described = model.Describe();
+        StringAssert.Contains(described, "Annotate(note: OrderNote): bool");
+        var note = model.Types.Single(type => type.Name == "OrderNote");
+        CollectionAssert.AreEqual(new[] { "Text: text", "Urgency: Urgency?" }, note.Fields.Select(field => $"{field.Name}: {field.Type}").ToArray());
+        CollectionAssert.AreEqual(new[] { "Low", "High" }, model.Types.Single(type => type.Name == "Urgency").Cases.ToArray());
+        var correspondence = workspace.Designs!.Correspondences.Single(each => each.Target == "Orders.uml#orders.design.order-note");
+        Assert.AreEqual(("refinement", "refinement-type@1.3.0"), (correspondence.Role, correspondence.Rule));
+
+        // A type that the system gives already is the system's.
+        File.WriteAllText(file, Xmi.Write(Refinements.With(null, ("orders", "Orders"), new RefinedType("OrderCoordinator", true, [], ["A"]))));
+        CollectionAssert.AreEqual(new[] { "refinement-conflict" }, copy.Load().Diagnostics.Errors());
+        // A type that points to an element of the file that is not a type is refused.
+        File.WriteAllText(file, Xmi.Write(Refinements.With(null, ("orders", "Orders"), NoteType())));
+        CollectionAssert.AreEqual(new[] { "refinement" }, copy.Load().Diagnostics.Errors());
+    }
+
+    [TestMethod]
+    public void GenerationWritesTheTypesOfAPlanAndTheCodeAgrees()
+    {
+        var (copy, _) = Generated(copy => copy.Write(Refinement, Xmi.Write(Refinements.With(Refinements.With(null, ("orders", "Orders"), UrgencyType()), ("orders", "Orders"), NoteType()))));
+        using var _1 = copy;
+        StringAssert.Contains(Text(copy, Note), "public sealed record OrderNote(string Text, Urgency? Urgency);");
+        StringAssert.Contains(Text(copy, Urgency), "enum Urgency");
+        Assert.AreEqual(DesignStatus.Clean, Inspect(copy).Status, Shown(Inspect(copy)));
+    }
+
+    [TestMethod]
+    public void ANewRecordOrEnumerationOfAPlanBecomesATypeOfItsRefinement()
+    {
+        var (copy, _) = Generated();
+        using var _1 = copy;
+        copy.Write(Urgency, "namespace Orders.CSharp;\n\npublic enum Urgency { Low, High }\n");
+        copy.Write(Note, "namespace Orders.CSharp;\n\npublic sealed record OrderNote(string Text, Urgency? Urgency, IReadOnlyList<PaymentRejected> Rejections);\n");
+        copy.Edit(Coordinator, text => text.ReplaceOnce("    public bool PaymentRetry", "    public bool Annotate(OrderNote note) => true;\n    public bool PaymentRetry"));
+
+        var inspection = Inspect(copy);
+        Assert.AreEqual(DesignStatus.Pending, inspection.Status, Shown(inspection));
+        CollectionAssert.AreEquivalent(new[] { "OrderCoordinator.Annotate operation-to-refinement@1.3.0", "OrderNote type-to-refinement@1.3.0", "Urgency type-to-refinement@1.3.0" },
+            inspection.Findings.Select(finding => $"{finding.Subject} {finding.Rule}").ToArray(), Shown(inspection));
+        Assert.IsTrue(inspection.Findings.All(finding => finding.Kind == FindingKind.Proposal && finding.Owner == Refinement));
+        var proposed = inspection.Findings.Single(finding => finding.Subject == "OrderNote");
+        StringAssert.Contains(proposed.Message, "A type that the system does not have: a value OrderNote of text : String, urgency : orders.design.urgency [0..1], rejections : Contracts.uml#contracts.type.item-payment-rejected [*].");
+        Assert.AreEqual($"{Note}(3,22)", proposed.Location);
+        var result = Apply(copy, inspection);
+        Assert.AreEqual(DesignStatus.Clean, result.Status, result.Message);
+
+        // The refinement file has both types, pointing to each other inside the file, and the operation takes the value.
+        var refinement = Xmi.Read("Orders.design.uml", Text(copy, Refinement));
+        var note = refinement.Root.Owned("packagedElement").Single(element => element.Name == "OrderNote");
+        CollectionAssert.AreEqual(new[] { "text PrimitiveTypes#String 1..1", "urgency #orders.design.urgency 0..1", "rejections Contracts.uml#contracts.type.item-payment-rejected 0..*" },
+            note.Owned("ownedAttribute").Select(attribute => $"{attribute.Name} {Short(attribute.Targets("type").Single())} {Uml.BoundsOf(attribute).Lower}..{Uml.BoundsOf(attribute).Upper?.ToString() ?? "*"}").ToArray());
+        Assert.AreEqual("#orders.design.order-note", Short(refinement.Root.Descendants().Single(element => element.Name == "note").Targets("type").Single()));
+        var after = copy.Snapshot();
+        Assert.AreEqual(DesignStatus.Clean, Inspect(copy).Status, Shown(Inspect(copy)));
+        Assert.AreEqual(DesignStatus.Clean, Generate(copy).Status);
+
+        // A change of a type of the plan gives the type again, whole: what it had keeps its ID.
+        copy.Write(Note, "namespace Orders.CSharp;\n\npublic sealed record OrderNote(string Text, Urgency? Urgency, IReadOnlyList<PaymentRejected> Rejections, string? Author);\n");
+        var changed = Inspect(copy);
+        var finding = changed.Findings.Single();
+        Assert.AreEqual(("OrderNote", FindingKind.Proposal, "type-to-refinement@1.3.0", "Orders.uml#orders.design.order-note"), (finding.Subject, finding.Kind, finding.Rule, finding.Element), Shown(changed));
+        StringAssert.StartsWith(finding.Message, "The code changed a type of the plan:");
+        Assert.AreEqual(DesignStatus.Clean, Apply(copy, changed).Status);
+        CollectionAssert.AreEqual(new[] { "orders.design.order-note.text", "orders.design.order-note.urgency", "orders.design.order-note.rejections", "orders.design.order-note.author" },
+            Xmi.Read("Orders.design.uml", Text(copy, Refinement)).Root.Owned("packagedElement").Single(element => element.Name == "OrderNote").Owned("ownedAttribute").Select(attribute => attribute.Id).ToArray());
+        Assert.AreEqual(DesignStatus.Clean, Inspect(copy).Status);
+        Assert.AreNotEqual(after[Refinement], copy.Snapshot()[Refinement]);
+    }
+
+    [TestMethod]
+    public void ANewTypeThatNoRuleTakesToTheRefinementIsNamed()
+    {
+        var (copy, _) = Generated();
+        using var _1 = copy;
+        // A shared package holds the values of the system. A class, or a record with behavior, is not a value of the plan.
+        copy.Write("Contracts.CSharp/Contracts.CSharp/Receipt.cs", "namespace Contracts.CSharp;\n\npublic sealed record Receipt(string Number);\n");
+        copy.Write("Orders.CSharp/Orders.CSharp/Ledger.cs", "namespace Orders.CSharp;\n\npublic sealed class Ledger { public int Count() => 0; }\n");
+        copy.Write(Note, "namespace Orders.CSharp;\n\npublic sealed record OrderNote(string Text) { public int Length() => Text.Length; }\n");
+        copy.Write(Urgency, "namespace Orders.CSharp;\n\npublic sealed record Urgency(System.DateTime Since);\n");
+
+        var inspection = Inspect(copy);
+        var shared = inspection.Findings.Single(finding => finding.Subject == "Receipt");
+        Assert.AreEqual(("contracts", FindingKind.Unmapped), (shared.Unit, shared.Kind));
+        StringAssert.Contains(shared.Message, "The system owns the definitions that plans share");
+        var findings = inspection.Findings.Where(finding => finding.Subject is "Ledger" or "OrderNote" or "Urgency").OrderBy(finding => finding.Subject).ToArray();
+        CollectionAssert.AreEqual(new[] { FindingKind.Unmapped, FindingKind.Unmapped, FindingKind.Unmapped }, findings.Select(finding => finding.Kind).ToArray(), string.Join("\n", findings.Select(finding => finding.ToString())));
+        StringAssert.Contains(findings[0].Message, "A plan adds values and enumerations of its own");
+        StringAssert.Contains(findings[1].Message, "it has public members besides its fields");
+        StringAssert.Contains(findings[2].Message, "has no plain type in UML");
     }
 
     // ---- The reader of C# sources ----

@@ -301,25 +301,28 @@ public static partial class DesignInspector
         var sysml = new List<(string Path, IReadOnlyList<SysmlEdit> Edits, string Text)>();
         var authored = new List<DesignFile>();
         var operations = routing.Operations.ToList();
-        if (routing.Edits.Count + operations.Count > 0 && conflict)
+        var types = routing.Types.ToList();
+        var refined = operations.Count + types.Count;
+        if (routing.Edits.Count + refined > 0 && conflict)
             message = "Nothing can be applied: a conflict blocks every write. Resolve it, then inspect again.";
-        else if (routing.Edits.Count + operations.Count > 0 && pending)
+        else if (routing.Edits.Count + refined > 0 && pending)
             message = derivation.IsInitial ? "Nothing can be applied: the designs have no accepted baseline yet. Review rac design derive --diff and apply it, then inspect again."
                 : $"Nothing can be applied: the designs have {derivation.Changes.Count} changes that nobody accepted. Review rac design derive --diff and apply it, then inspect again.";
-        else if (routing.Edits.Count + operations.Count > 0)
+        else if (routing.Edits.Count + refined > 0)
         {
             // A refinement file that RaC would not write the same way holds something of its author: it is not rewritten.
-            foreach (var path in operations.Select(operation => Refined(operation.Plan)).Distinct().ToArray())
+            foreach (var path in operations.Select(operation => Refined(operation.Plan)).Concat(types.Select(type => Refined(type.Plan))).Distinct().ToArray())
             {
                 var name = path[(path.LastIndexOf('/') + 1)..];
                 if (!workspace.Refinements.TryGetValue(name, out var existing) || Xmi.Write(existing) == File.ReadAllText(Path.Combine(workspace.Root, path)).Replace("\r\n", "\n", StringComparison.Ordinal)) continue;
                 operations.RemoveAll(operation => Refined(operation.Plan) == path);
+                types.RemoveAll(type => Refined(type.Plan) == path);
                 for (var index = 0; index < findings.Count; index++)
                     if (findings[index] is { Kind: FindingKind.Proposal, Owner: { } owner } finding && owner == path)
                         findings[index] = finding with
                         {
-                            Kind = FindingKind.Unmapped, Rule = null, Resolution = $"Add the operation to {path} yourself.",
-                            Message = finding.Message + $" RaC did not write {path} as it is now, so writing the operation would rewrite the rest of the file: it is left as it is."
+                            Kind = FindingKind.Unmapped, Rule = null, Resolution = $"Add it to {path} yourself.",
+                            Message = finding.Message + $" RaC did not write {path} as it is now, so writing it there would rewrite the rest of the file: it is left as it is."
                         };
             }
 
@@ -334,18 +337,21 @@ public static partial class DesignInspector
                     sysml.Add((file.Key, [.. file], text));
                     texts[file.Key] = text;
                 }
-                foreach (var file in operations.GroupBy(operation => operation.Plan))
+                foreach (var plan in operations.Select(operation => operation.Plan).Concat(types.Select(type => type.Plan)).Distinct().ToArray())
                 {
-                    var owner = designs.Allocation.Plans.First(candidate => candidate.Plan.Id == file.Key).Plan;
+                    var owner = designs.Allocation.Plans.First(candidate => candidate.Plan.Id == plan).Plan;
                     var resource = workspace.Refinements.GetValueOrDefault(Transformations.Refinements.FileOf(owner.Name));
-                    foreach (var (_, component, operation) in file) resource = Transformations.Refinements.With(resource, (owner.Id, owner.Name, DesignSet.FileOf(owner.Name)), component, operation);
-                    authored.Add(new(Refined(file.Key), Xmi.Write(resource!)));
+                    // The types first: the operations may take or give them.
+                    foreach (var (_, type) in types.Where(type => type.Plan == plan)) resource = Transformations.Refinements.With(resource, (owner.Id, owner.Name), type);
+                    foreach (var (_, component, operation) in operations.Where(operation => operation.Plan == plan))
+                        resource = Transformations.Refinements.With(resource, (owner.Id, owner.Name, DesignSet.FileOf(owner.Name)), component, operation);
+                    authored.Add(new(Refined(plan), Xmi.Write(resource!)));
                     texts[authored[^1].Path] = authored[^1].Content;
                 }
                 return texts;
             }
 
-            if (routing.Edits.Count + operations.Count > 0)
+            if (routing.Edits.Count + operations.Count + types.Count > 0)
             {
                 var manifest = Path.Combine(workspace.Root, workspace.ManifestPath);
                 try

@@ -225,7 +225,7 @@ public sealed class AllocationTests
         var directions = allocation.Diagnostics.Where(diagnostic => diagnostic.Code == "flow-direction").ToArray();
         Assert.AreEqual(2, directions.Length);
         Assert.AreEqual("The flow requestPayment starts from payments.orders.request, which payments receives: it is 'in' there.", directions[0].Message);
-        Assert.AreEqual("flow-ends@1.2.0", directions[0].Rule);
+        Assert.AreEqual("flow-ends@1.3.0", directions[0].Rule);
         CollectionAssert.AreEqual(new[] { "payments", "orders" }, directions[0].Plans.ToArray());
 
         // Another message than the one that the port takes.

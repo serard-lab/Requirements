@@ -241,7 +241,7 @@ public sealed class PythonInspectionTests
         Assert.AreEqual("RequestPayment.Attempt", finding.Subject);
         Assert.AreEqual(Attempt, finding.Element);
         Assert.AreEqual(Messages, finding.Owner);
-        Assert.AreEqual("type-to-type@1.2.0", finding.Rule);
+        Assert.AreEqual("type-to-type@1.3.0", finding.Rule);
         Assert.AreEqual($"{Request}(7,5)", finding.Location);
         CollectionAssert.Contains(finding.Impact.ToArray(), "uses it: Orders (csharp, rust, typescript)");
         Assert.AreEqual($"{Messages}(11,29): 'Integer' becomes 'String'", inspection.Edits.Single().ToString());
@@ -273,7 +273,7 @@ public sealed class PythonInspectionTests
         Assert.AreEqual("PaymentAdapter.Refund", finding.Subject);
         Assert.AreEqual($"{Adapter}(13,5)", finding.Location);
         Assert.AreEqual(Refinement, finding.Owner);
-        Assert.AreEqual("operation-to-refinement@1.2.0", finding.Rule);
+        Assert.AreEqual("operation-to-refinement@1.3.0", finding.Rule);
         Assert.IsEmpty(inspection.Edits);
 
         Assert.AreEqual(DesignStatus.Clean, DesignInspector.Apply(copy.Manifest, inspection.Token!, code).Status);
@@ -332,6 +332,33 @@ public sealed class PythonInspectionTests
         ReverseRules.OptionalOrListBecomesAMultiplicity(copy, "Payments", RequestAttempt(member => member with { Type = "int | None" }),
             () => copy.Edit(Request, text => text.ReplaceOnce("    attempt: int | None\n", "    attempt: tuple[int, ...]\n")),
             RequestAttempt(member => member with { Type = "tuple[int, ...]" }));
+    }
+
+    [TestMethod]
+    public void ANewDataclassOfAPlanInPythonBecomesATypeOfItsRefinement()
+    {
+        var (copy, _) = Generated();
+        using var _1 = copy;
+        const string note = "packages/payments/src/payments/payment_note.py";
+        copy.Write($"Payments.Python/{note}", File.ReadAllText(Path.Combine(copy.Root, Request)).Replace("RequestPayment", "PaymentNote"));
+        var code = Code(new()
+        {
+            ["Payments"] = declarations =>
+            {
+                var request = Fixture("Contracts").Files.Single(file => file.Path.EndsWith("/request_payment.py", StringComparison.Ordinal));
+                var package = declarations.Files.Single(file => file.Path.EndsWith("/__init__.py", StringComparison.Ordinal));
+                var import = package.Items!.First(item => item.Kind == "import") with { Name = ".payment_note", Names = ["PaymentNote"] };
+                return declarations with
+                {
+                    Files = [.. declarations.Files.Select(file => file == package ? file with
+                        {
+                            Items = [import, .. file.Items!.Select(item => item is { Kind: "assign", Name: "__all__" } ? item with { Value = item.Value!.Replace("]", ", 'PaymentNote']") } : item)]
+                        } : file),
+                        request with { Path = note, Items = [.. request.Items!.Select(item => item.Name == "RequestPayment" ? item with { Name = "PaymentNote" } : item)] }]
+                };
+            }
+        });
+        ReverseRules.NewValueBecomesATypeOfThePlan(copy, "Payments", code, $"Payments.Python/{note}(5,1)");
     }
 
     [TestMethod]

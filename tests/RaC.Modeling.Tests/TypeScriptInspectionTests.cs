@@ -248,7 +248,7 @@ public sealed class TypeScriptInspectionTests
         Assert.AreEqual("RequestPayment.Attempt", finding.Subject);
         Assert.AreEqual(Attempt, finding.Element);
         Assert.AreEqual(Messages, finding.Owner);
-        Assert.AreEqual("type-to-type@1.2.0", finding.Rule);
+        Assert.AreEqual("type-to-type@1.3.0", finding.Rule);
         Assert.AreEqual($"{Request}(3,12)", finding.Location);
         CollectionAssert.Contains(finding.Impact.ToArray(), "uses it: Payments (php, powershell, python)");
         Assert.AreEqual($"{Messages}(11,29): 'Integer' becomes 'String'", inspection.Edits.Single().ToString());
@@ -274,7 +274,7 @@ public sealed class TypeScriptInspectionTests
         Assert.AreEqual("OrderCoordinator.Cancel", finding.Subject);
         Assert.AreEqual($"{Coordinator}(31,3)", finding.Location);
         Assert.AreEqual(Refinement, finding.Owner);
-        Assert.AreEqual("operation-to-refinement@1.2.0", finding.Rule);
+        Assert.AreEqual("operation-to-refinement@1.3.0", finding.Rule);
         Assert.IsEmpty(inspection.Edits);
 
         Assert.AreEqual(DesignStatus.Clean, DesignInspector.Apply(copy.Manifest, inspection.Token!, code).Status);
@@ -363,6 +363,32 @@ public sealed class TypeScriptInspectionTests
         ReverseRules.OptionalOrListBecomesAMultiplicity(copy, "Orders", RequestAttempt("attempt", "number | undefined"),
             () => copy.Edit(Request, text => text.ReplaceOnce("  readonly attempt: number | undefined;", "  readonly attempt: readonly number[];").ReplaceOnce("attempt: number | undefined)", "attempt: readonly number[])")),
             RequestAttempt("attempt", "readonly number[]"));
+    }
+
+    [TestMethod]
+    public void ANewClassOfValuesOfAPlanInTypeScriptBecomesATypeOfItsRefinement()
+    {
+        var (copy, _) = Generated();
+        using var _1 = copy;
+        const string note = "packages/orders/src/payment-note.ts";
+        copy.Write($"Orders.TypeScript/{note}", File.ReadAllText(Path.Combine(copy.Root, Request)).Replace("RequestPayment", "PaymentNote"));
+        copy.Edit("Orders.TypeScript/packages/orders/src/index.ts", text => text + "export { PaymentNote } from \"./payment-note.ts\";\n");
+        var code = Code(new()
+        {
+            ["Orders"] = declarations =>
+            {
+                var request = Fixture("Contracts").Files.Single(file => file.Path.EndsWith("/request-payment.ts", StringComparison.Ordinal));
+                var exported = declarations.Files.Single(file => file.Path.EndsWith("/index.ts", StringComparison.Ordinal));
+                var export = exported.Items!.First(item => item.Kind == "export") with { Name = "./payment-note.ts", Line = exported.Items!.Count + 1, Names = ["PaymentNote"] };
+                return declarations with
+                {
+                    Files = [.. declarations.Files.Select(file => file == exported ? file with { Items = [.. file.Items!, export] } : file),
+                        request with { Path = note, Items = [.. request.Items!.Select(item => item.Name == "RequestPayment" ? item with { Name = "PaymentNote" } : item)] }]
+                };
+            }
+        });
+        // A number is a Real when no design says that it is an Integer.
+        ReverseRules.NewValueBecomesATypeOfThePlan(copy, "Orders", code, $"Orders.TypeScript/{note}(1,14)", "Real");
     }
 
     [TestMethod]

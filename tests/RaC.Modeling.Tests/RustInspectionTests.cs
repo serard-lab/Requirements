@@ -200,7 +200,7 @@ public sealed class RustInspectionTests
         Assert.AreEqual("RequestPayment.Attempt", finding.Subject);
         Assert.AreEqual(Attempt, finding.Element);
         Assert.AreEqual(Messages, finding.Owner);
-        Assert.AreEqual("type-to-type@1.2.0", finding.Rule);
+        Assert.AreEqual("type-to-type@1.3.0", finding.Rule);
         Assert.AreEqual($"{Request}(4,9)", finding.Location);
         CollectionAssert.Contains(finding.Impact.ToArray(), "uses it: Payments (php, powershell, python)");
         Assert.AreEqual($"{Messages}(11,29): 'Integer' becomes 'String'", inspection.Edits.Single().ToString());
@@ -226,7 +226,7 @@ public sealed class RustInspectionTests
         Assert.AreEqual("OrderCoordinator.Cancel", finding.Subject);
         Assert.AreEqual($"{Coordinator}(35,12)", finding.Location);
         Assert.AreEqual(Refinement, finding.Owner);
-        Assert.AreEqual("operation-to-refinement@1.2.0", finding.Rule);
+        Assert.AreEqual("operation-to-refinement@1.3.0", finding.Rule);
         Assert.IsEmpty(inspection.Edits);
 
         Assert.AreEqual(DesignStatus.Clean, DesignInspector.Apply(copy.Manifest, inspection.Token!, code).Status);
@@ -285,6 +285,32 @@ public sealed class RustInspectionTests
         ReverseRules.OptionalOrListBecomesAMultiplicity(copy, "Orders", RequestAttempt(field => field with { Type = "Option<i32>" }),
             () => copy.Edit(Request, text => text.ReplaceOnce("pub attempt: Option<i32>", "pub attempt: Vec<i32>")),
             RequestAttempt(field => field with { Type = "Vec<i32>" }));
+    }
+
+    [TestMethod]
+    public void ANewStructOfAPlanInRustBecomesATypeOfItsRefinement()
+    {
+        var (copy, _) = Generated();
+        using var _1 = copy;
+        const string note = "crates/orders/src/payment_note.rs";
+        copy.Write($"Orders.Rust/{note}", File.ReadAllText(Path.Combine(copy.Root, Request)).Replace("RequestPayment", "PaymentNote"));
+        copy.Edit("Orders.Rust/crates/orders/src/lib.rs", text => text + "mod payment_note;\npub use payment_note::PaymentNote;\n");
+        var code = Code(new()
+        {
+            ["Orders"] = declarations =>
+            {
+                var request = Fixture("Contracts").Files.Single(file => file.Path.EndsWith("/request_payment.rs", StringComparison.Ordinal));
+                var library = declarations.Files.Single(file => file.Path.EndsWith("/lib.rs", StringComparison.Ordinal));
+                var module = library.Items!.First(item => item.Kind == "mod") with { Name = "payment_note" };
+                var use = library.Items!.First(item => item.Kind == "use") with { Name = "payment_note::PaymentNote", Paths = ["payment_note::PaymentNote"] };
+                return declarations with
+                {
+                    Files = [.. declarations.Files.Select(file => file == library ? file with { Items = [.. file.Items!, module, use] } : file),
+                        request with { Path = note, Items = [.. request.Items!.Select(item => item.Name == "RequestPayment" ? item with { Name = "PaymentNote" } : item)] }]
+                };
+            }
+        });
+        ReverseRules.NewValueBecomesATypeOfThePlan(copy, "Orders", code, $"Orders.Rust/{note}(2,12)");
     }
 
     [TestMethod]

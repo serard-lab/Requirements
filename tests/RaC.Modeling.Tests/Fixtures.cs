@@ -126,6 +126,12 @@ internal sealed class SagaCopy : IDisposable
 
     public DesignWorkspace Load() => DesignWorkspace.Load(Manifest);
 
+    public void Write(string path, string text)
+    {
+        Directory.CreateDirectory(Path.GetDirectoryName(Path.Combine(Root, path))!);
+        File.WriteAllText(Path.Combine(Root, path), text);
+    }
+
     public void Edit(string path, Func<string, string> edit) => File.WriteAllText(Path.Combine(Root, path), edit(File.ReadAllText(Path.Combine(Root, path)).Replace("\r\n", "\n")));
 
     /// <summary>Every file of the workspace with its bytes, to tell whether anything moved.</summary>

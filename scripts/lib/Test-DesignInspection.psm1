@@ -27,7 +27,9 @@ function Edit-TextOnce {
 # What a developer changes in the code of a plan and of Contracts, by language, as Old and New of Edit-TextOnce. Each
 # language has a private change, a public change that the design cannot read one way only, a field of a shared message
 # that changes its type, and a public operation. Subjects are those of the ambiguous finding, the operation and the field.
-# Reverse holds the changes of RequestPayment that the other reverse rules take back, in the order of $script:reverse.
+# Reverse holds the changes of RequestPayment that the other reverse rules take back, in the order of $script:reverse,
+# then a new value of the plan: a copy of RequestPayment named PaymentNote, which the plan exports. A change with From
+# makes a new file of another one, with Replace in order; one with Append adds to the end of a file.
 $script:edits = @{
     php = @{
         Plan       = 'Payments'
@@ -48,6 +50,8 @@ $script:edits = @{
             @{ Name = 'A list'; Changes = @(@{ Path = 'Contracts.PHP/packages/contracts/src/RequestPayment.php'; Old = '    public function __construct('
                         New = "    /**`n     * @param list<int> `$attempt`n     */`n    public function __construct(" }, @{ Path = 'Contracts.PHP/packages/contracts/src/RequestPayment.php'; Old = 'public int $attempt'; New = 'public array $attempt' }) }
             @{ Name = 'A decided rename'; Changes = @(@{ Path = 'Contracts.PHP/packages/contracts/src/RequestPayment.php'; Old = 'public int $attempt'; New = 'public int $tries' }) }
+            @{ Name = 'A new value of the plan'; Changes = @(@{ Path = 'Payments.PHP/packages/payments/src/PaymentNote.php'; From = 'Contracts.PHP/packages/contracts/src/RequestPayment.php'
+                        Replace = [ordered]@{ 'RequestPayment' = 'PaymentNote'; 'namespace Contracts;' = 'namespace Payments;' } }) }
         )
         Output     = '.rac/inspect/php-declarations.json'
     }
@@ -67,6 +71,8 @@ $script:edits = @{
             @{ Name = 'An optional value'; Changes = @(@{ Path = 'Contracts.Rust/crates/contracts/src/request_payment.rs'; Old = 'pub attempt: i32'; New = 'pub attempt: Option<i32>' }) }
             @{ Name = 'A list'; Changes = @(@{ Path = 'Contracts.Rust/crates/contracts/src/request_payment.rs'; Old = 'pub attempt: i32'; New = 'pub attempt: Vec<i32>' }) }
             @{ Name = 'A decided rename'; Changes = @(@{ Path = 'Contracts.Rust/crates/contracts/src/request_payment.rs'; Old = 'pub attempt: i32'; New = 'pub tries: i32' }) }
+            @{ Name = 'A new value of the plan'; Changes = @(@{ Path = 'Orders.Rust/crates/orders/src/payment_note.rs'; From = 'Contracts.Rust/crates/contracts/src/request_payment.rs'; Replace = [ordered]@{ 'RequestPayment' = 'PaymentNote' } }
+                    @{ Path = 'Orders.Rust/crates/orders/src/lib.rs'; Append = "mod payment_note;`npub use payment_note::PaymentNote;`n" }) }
         )
         Output     = '.rac/inspect/rust-declarations.json'
     }
@@ -86,6 +92,8 @@ $script:edits = @{
             @{ Name = 'An optional value'; Changes = @(@{ Path = 'Contracts.PowerShell/modules/Contracts/Types/RequestPayment.cs'; Old = 'int Attempt'; New = 'int? Attempt' }) }
             @{ Name = 'A list'; Changes = @(@{ Path = 'Contracts.PowerShell/modules/Contracts/Types/RequestPayment.cs'; Old = 'int Attempt'; New = 'IReadOnlyList<int> Attempt' }) }
             @{ Name = 'A decided rename'; Changes = @(@{ Path = 'Contracts.PowerShell/modules/Contracts/Types/RequestPayment.cs'; Old = 'int Attempt'; New = 'int Tries' }) }
+            @{ Name = 'A new value of the plan'; Changes = @(@{ Path = 'Payments.PowerShell/modules/Payments/Types/PaymentNote.cs'; From = 'Contracts.PowerShell/modules/Contracts/Types/RequestPayment.cs'
+                        Replace = [ordered]@{ 'RequestPayment' = 'PaymentNote'; 'namespace Contracts.PowerShell' = 'namespace Payments.PowerShell' } }) }
         )
         Output     = '.rac/inspect/powershell-declarations.json'
     }
@@ -105,6 +113,8 @@ $script:edits = @{
             @{ Name = 'An optional value'; Changes = @(@{ Path = 'Contracts.Python/packages/contracts/src/contracts/request_payment.py'; Old = "    attempt: int`n"; New = "    attempt: int | None`n" }) }
             @{ Name = 'A list'; Changes = @(@{ Path = 'Contracts.Python/packages/contracts/src/contracts/request_payment.py'; Old = "    attempt: int`n"; New = "    attempt: tuple[int, ...]`n" }) }
             @{ Name = 'A decided rename'; Changes = @(@{ Path = 'Contracts.Python/packages/contracts/src/contracts/request_payment.py'; Old = "    attempt: int`n"; New = "    tries: int`n" }) }
+            @{ Name = 'A new value of the plan'; Changes = @(@{ Path = 'Payments.Python/packages/payments/src/payments/payment_note.py'; From = 'Contracts.Python/packages/contracts/src/contracts/request_payment.py'; Replace = [ordered]@{ 'RequestPayment' = 'PaymentNote' } }
+                    @{ Path = 'Payments.Python/packages/payments/src/payments/__init__.py'; Old = '__all__ = ['; New = "from .payment_note import PaymentNote`n`n__all__ = [`"PaymentNote`", " }) }
         )
         Output     = '.rac/inspect/python-declarations.json'
     }
@@ -132,6 +142,8 @@ $script:edits = @{
             @{ Name = 'A decided rename'; Changes = @(@{ Path = 'Contracts.TypeScript/packages/contracts/src/request-payment.ts'
                         Old = "  readonly attempt: number;`n`n  constructor(orderId: string, attempt: number) {`n    this.orderId = orderId;`n    this.attempt = attempt;"
                         New = "  readonly tries: number;`n`n  constructor(orderId: string, tries: number) {`n    this.orderId = orderId;`n    this.tries = tries;" }) }
+            @{ Name = 'A new value of the plan'; Changes = @(@{ Path = 'Orders.TypeScript/packages/orders/src/payment-note.ts'; From = 'Contracts.TypeScript/packages/contracts/src/request-payment.ts'; Replace = [ordered]@{ 'RequestPayment' = 'PaymentNote' } }
+                    @{ Path = 'Orders.TypeScript/packages/orders/src/index.ts'; Append = "export { PaymentNote } from `"./payment-note.ts`";`n" }) }
         )
         Output     = '.rac/inspect/typescript-declarations.json'
     }
@@ -238,6 +250,8 @@ $script:reverse = @(
     @{ Subject = 'RequestPayment.Attempt'; Rule = 'multiplicity-to-multiplicity'; After = ' [0..1]' }
     @{ Subject = 'RequestPayment.Attempt'; Rule = 'multiplicity-to-multiplicity'; After = ' [*]' }
     @{ Subject = 'RequestPayment.Tries'; Rule = 'name-to-name'; After = 'tries'; Decide = 'RequestPayment.Tries=rename' }
+    # No text of the system changes: the type goes to the refinement of the plan.
+    @{ Subject = 'PaymentNote'; Rule = 'type-to-refinement'; After = $null; Refined = $true }
 )
 
 function Test-ProductInspection {
@@ -256,7 +270,8 @@ function Test-ProductInspection {
        a method that the transformer writes the same way for a property and an operation; in Rust, a renamed field.
        Then each change of RequestPayment that another reverse rule takes back, undone after its inspection: a new
        optional field, an optional value, a list, and a renamed field with --decide. Each is one proposal with one edit
-       of SagaMessages.sysml, the same in every language.
+       of SagaMessages.sysml, the same in every language. Last, a new value of the plan, PaymentNote: one proposal for
+       the refinement file of the plan, and no edit of the system.
     4. A field of a shared message changes its type, and the component gets a public operation: two proposals, one for
        the system text and one for the refinement of the plan, which name the other plan among those that the type
        concerns. The payloads of the message follow the new type first (Update-AttemptPayload).
@@ -280,7 +295,17 @@ function Test-ProductInspection {
     $plan = $edits.Plan
     $refinement = "design/$plan.design.uml"
     $inspect = 'inspect', $manifest, '--from', $Target, '--plan', $plan
-    function Edit([hashtable]$Edit) { Edit-TextOnce -Path ([IO.Path]::Combine($Copy, $Edit.Path)) -Old $Edit.Old -New $Edit.New }
+    function Edit([hashtable]$Edit) {
+        $path = [IO.Path]::Combine($Copy, $Edit.Path)
+        if ($Edit['From']) {
+            $text = [IO.File]::ReadAllText([IO.Path]::Combine($Copy, $Edit.From))
+            foreach ($pair in $Edit.Replace.GetEnumerator()) { $text = $text.Replace($pair.Key, $pair.Value) }
+            New-Item -ItemType Directory -Path (Split-Path $path -Parent) -Force | Out-Null
+            [IO.File]::WriteAllText($path, $text, [Text.UTF8Encoding]::new($false))
+        }
+        elseif ($Edit['Append']) { [IO.File]::AppendAllText($path, $Edit.Append, [Text.UTF8Encoding]::new($false)) }
+        else { Edit-TextOnce -Path $path -Old $Edit.Old -New $Edit.New }
+    }
 
     # 1. Accept the designs, generate the code, and inspect it as it was written.
     $derived = Invoke-RacDesign -Rac $Rac -Arguments 'derive', $manifest -Expect 1
@@ -325,17 +350,20 @@ function Test-ProductInspection {
             $wanted = $script:reverse[$index]
             $paths = @($case.Changes | ForEach-Object { [IO.Path]::Combine($Copy, $_.Path) } | Sort-Object -Unique)
             $kept = @{}
-            foreach ($path in $paths) { $kept[$path] = [IO.File]::ReadAllBytes($path) }
+            foreach ($path in $paths) { if (Test-Path -LiteralPath $path) { $kept[$path] = [IO.File]::ReadAllBytes($path) } }
             foreach ($change in $case.Changes) { Edit $change }
             $arguments = $inspect + @(if ($wanted['Decide']) { '--decide', $wanted['Decide'] })
             $answer = Invoke-RacDesign -Rac $Rac -Arguments $arguments -Expect 0, 1, 2, 3
-            foreach ($path in $paths) { [IO.File]::WriteAllBytes($path, $kept[$path]) }
+            # A file that the case made is removed again.
+            foreach ($path in $paths) { if ($kept.ContainsKey($path)) { [IO.File]::WriteAllBytes($path, $kept[$path]) } else { Remove-Item -LiteralPath $path } }
             $found = @($answer.Answer.findings)
             $written = @($answer.Answer.edits)
             $shown = "$($case.Name): $((Get-InspectionFinding $answer) -join '; ') $(@($written | ForEach-Object { "$($_.line),$($_.column) '$($_.after)'" }) -join '; ')"
-            if ($found.Count -ne 1 -or $found[0].kind -ne 'proposal' -or $found[0].subject -cne $wanted.Subject -or $found[0].rule -notlike "$($wanted.Rule)@*" -or
-                $written.Count -ne 1 -or $written[0].after.TrimEnd("`r", "`n") -cne $wanted.After -or -not (Get-InspectionToken $answer)) {
-                $problems.Add("$($case.Name) of $($wanted.Subject) is not one proposal of $($wanted.Rule) that writes '$($wanted.After)': $shown $($answer.Answer.message)")
+            $wrong = if ($wanted['Refined']) { $written.Count -ne 0 -or $found.Count -ne 1 -or "$($found[0].PSObject.Properties['owner'].Value)" -cne "models/$refinement" }
+            else { $written.Count -ne 1 -or $written[0].after.TrimEnd("`r", "`n") -cne $wanted.After }
+            if ($found.Count -ne 1 -or $found[0].kind -ne 'proposal' -or $found[0].subject -cne $wanted.Subject -or $found[0].rule -notlike "$($wanted.Rule)@*" -or $wrong -or -not (Get-InspectionToken $answer)) {
+                $what = if ($wanted['Refined']) { "that goes to models/$refinement" } else { "that writes '$($wanted.After)'" }
+                $problems.Add("$($case.Name) of $($wanted.Subject) is not one proposal of $($wanted.Rule) $what`: $shown $($answer.Answer.message)")
             }
             $shown
         })

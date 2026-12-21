@@ -84,9 +84,40 @@ Matching type names give no transport guarantee. The agreed wire representation 
   - (done) a list or an optional value of the same type becomes a multiplicity of the attribute (`multiplicity-to-multiplicity`): `[0..1]`, `[*]` or `[1]`;
   - (done) a rename in code is ambiguous until someone decides it with `--decide <subject>=rename` on `rac design inspect` and `rac design apply`; the token covers the decision, the element keeps its ID and takes the name through `name-to-name`;
   - (done, after N8) the same three rules are tested in the five other languages, with the parsers' declarations in the unit tests and with the real parsers in `Test-DesignInspection.ps1`. On the way: a reader binds what its language does not say (the integer of a TypeScript `number`, of a Python or PHP `int`) to the design's type at the same place, also from an optional value to a list (`TypeRef.ItemOf`, `TypeRef.ValueOf`); a decided rename reads the code again against the design as the rename makes it; and a rename that also changes the type proposes both, where the type change was lost before;
-  - (not done) a new type in a plan's code becomes a class of its refinement file: a refinement holds operations only, and a class there needs its own forward rule, its views and its generation.
+  - (done in N9) a new type in a plan's code becomes a type of its refinement file.
 - **Payloads follow a change of a message** (done, found on the way): an inspection that changes a field of a message warns about each payload that the change contradicts (`payload`), as generation would judge it. `Test-DesignInspection.ps1` corrects the payloads with the change, expects the regeneration to rewrite only RaC's files (codec, payload tests, `.rac-scaffold.json`), and builds the C# after it, since the old codec no longer compiles against the changed record.
 - **A patcher** (done for C#, after N8): `rac design patch --plan <name>` makes the C# follow what `inspect` finds out of sync. An out-of-sync finding carries its `CodeFix` (a rename of a type or a member, a new type with its multiplicity); `CSharpPatcher` renames with Roslyn's `Renamer` over every C# workspace of the system, with project references along the imports, and rewrites the declaration of a new type; a renamed type moves to the file of its name. The patched code is read again through an overlay of the inspection, in rounds, so that a type that a rename hid is patched too; `rac design apply` writes the files and the records, reads the code again and rolls back when it still does not follow. RaC's own `.g.cs` files are left to `generate`. [PatchTests](tests/RaC.Modeling.Tests/PatchTests.cs); `Test-DesignInspection.ps1` step 7 renames a field that Orders uses, patches, regenerates and builds. (not done) The other languages: each needs its own semantic rename (PHP, Python, Rust, TypeScript, PowerShell), and until then an out-of-sync finding shows the change to make.
+
+### N9 · New types of a plan (done)
+
+A plan's software has types that the system does not: a value that only one component passes around, a choice that only its code makes. They belong to the plan, not to the system.
+
+- **Forward, `refinement-type`**: a `DataType` or an `Enumeration` of a refinement file, which no abstraction makes refine a component, becomes a type of the plan's effective design, with its ID. Its attributes are typed by a primitive of UML, a type of the plan's design, of a package that the plan imports, or another type of the file. An operation of a refining class may take or give it. The projection, the views and the generation of every language follow from the design.
+- **Reverse, `type-to-refinement`**: a public record (fields only) or enumeration that the code of a plan has and its design does not becomes one in the plan's refinement file, with IDs `<plan>.design.<type>` and `<type>.<member>`. Its fields must have a type that UML has (primitive, a type of the designs, optional or a list of one). A new type of a shared package stays unmapped: the system owns the definitions that plans share. A class with behavior stays unmapped.
+- A changed type of the plan is proposed again whole, by `type-to-refinement`: what it had keeps its ID, and a renamed member is a new one. A method of a component may take a new type of the plan in the same inspection: the operation points to it inside the refinement file.
+- The forward rule gives another result for a file that it ignored before, so the rules are 1.3.0.
+- Tests: [InspectionTests](tests/RaC.Modeling.Tests/InspectionTests.cs) (the IDs, a type given again, the product, the correspondence, a name of the system and a pointer to a class refused; generation writes the C# of the types and the code agrees; a C# record and enumeration that point to each other and to a value of Contracts, with a method that takes the record, then a field added; a type of a shared package, a class, a record with a method and a field without a plain type stay unmapped); a copy of `RequestPayment` in the plan of each other language through [ReverseRules](tests/RaC.Modeling.Tests/ReverseRules.cs), where a TypeScript `number` reads as `Real` without a design; `Test-DesignInspection.ps1` makes the same copy in the files of each language and reads it with the real parser.
+
+### N10 · Patchers of the other languages
+
+A rename that follows the system needs the semantic rename of each language, run by RaC without an editor, as `rac design inspect` runs each parser.
+
+- TypeScript: the language service of the pinned typescript (`findRenameLocations`), over the workspaces of the plan and of the packages that it imports.
+- The other languages, where a tool renames by meaning from a command line or a language server that RaC can drive: each is tried, and recorded as done or as not done with its reason. A text rename at the declaration alone is never offered: code that compiled would no longer compile.
+- A new type changes the declaration, as in C#, from the type writer of the language's transformer.
+
+### N11 · The editor
+
+- The design views drawn by the GLSP diagram of the extension, beside the Mermaid ones.
+- `rac design serve` in the toolchain container when the computer has no .NET.
+- Edits beyond a rename from the editor: a new type and a new multiplicity of an attribute, as reviewed proposals.
+- `Test-Extension.ps1` drives the design commands of the extension.
+
+### N12 · Activities and the actions inside a state
+
+- SysML: `entry`, `do` and `exit` actions of a state, and an action definition whose steps are ordered by `first … then …` successions.
+- UML: the behaviors of a state, and an `Activity` with its actions and control flows, with persistent IDs; Mermaid views of them.
+- What code gets of them is decided after the model is read: no body is generated from an activity before a test says what it must do.
 
 ## Checks at the end
 

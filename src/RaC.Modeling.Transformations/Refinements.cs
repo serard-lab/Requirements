@@ -21,11 +21,30 @@ public sealed record RefinedOperation(string Component, string Name, IReadOnlyLi
     public string? Id { get; init; }
 }
 
+/// <summary>A field of a value that a plan adds.</summary>
+/// <param name="Type">As the refinement file points to it: a primitive of UML, a type of the plan's resource or of a package that it imports, or another type of the file.</param>
+/// <param name="Upper">Null for any number.</param>
+public sealed record RefinedAttribute(string Name, UmlReference Type, int Lower = 1, int? Upper = 1)
+{
+    /// <summary>The ID that the attribute already has. RaC derives one from the names when null.</summary>
+    public string? Id { get; init; }
+}
+
+/// <summary>A value or an enumeration that the software of a plan has, and the system does not.</summary>
+/// <param name="Name">The name in UML, such as OrderNote.</param>
+/// <param name="Literals">The values of an enumeration, in their order. Empty for a value.</param>
+public sealed record RefinedType(string Name, bool IsEnumeration, IReadOnlyList<RefinedAttribute> Attributes, IReadOnlyList<string> Literals)
+{
+    /// <summary>The ID that the type already has. RaC derives one from the names when null.</summary>
+    public string? Id { get; init; }
+}
+
 /// <summary>
 /// The refinements that a plan authors, in models/design/&lt;Name&gt;.design.uml: what its software has besides what the
 /// system asks of it. The file is a UML package of its own. A class of it refines a derived component through an
 /// Abstraction whose supplier is the component, by ID, and the operations of the class become operations of the
-/// component in the effective design. A refinement adds: it never changes what the system gave.
+/// component in the effective design. A data type or an enumeration of the file, which refines nothing, is a type of the
+/// plan: the effective design has it beside those of the system. A refinement adds: it never changes what the system gave.
 /// </summary>
 public static class Refinements
 {
@@ -52,8 +71,8 @@ public static class Refinements
         {
             var location = $"{folder}/{refinement.Name}(1,1)";
             var plan = designs.Allocation.Plans.FirstOrDefault(plan => FileOf(plan.Plan.Name) == refinement.Name);
-            void Error(string code, string message, string? resolution = null) =>
-                diagnostics.Add(new(code, DiagnosticSeverity.Error, message) { Location = location, Plans = plan == null ? [] : [plan.Plan.Id], Resolution = resolution, Rule = Rules.Named("refinement-operation") });
+            void Error(string code, string message, string? resolution = null, string rule = "refinement-operation") =>
+                diagnostics.Add(new(code, DiagnosticSeverity.Error, message) { Location = location, Plans = plan == null ? [] : [plan.Plan.Id], Resolution = resolution, Rule = Rules.Named(rule) });
             if (plan == null)
             {
                 Error("orphaned-refinement", $"{refinement.Name} refines no plan of the manifest: its name is not that of a plan, followed by {Suffix}.",
@@ -64,14 +83,46 @@ public static class Refinements
             var index = resources.FindIndex(resource => resource.Root.Id == unit);
             var derived = resources[index];
             var known = derived.Elements();
-            var local = refinement.Elements();
+            var owned = refinement.Elements();
             var added = new List<(string Component, UmlElement Operation)>();
+
+            // The types of the plan: values and enumerations that the system does not give.
+            var types = new List<UmlElement>();
+            var given = derived.Root.Owned("packagedElement").Select(element => element.Name).OfType<string>().ToHashSet(StringComparer.Ordinal);
+            var candidates = refinement.Root.Owned("packagedElement").Where(element => element.Metaclass is "DataType" or "Enumeration").ToArray();
+            var named = candidates.Select(candidate => candidate.Id).ToHashSet(StringComparer.Ordinal);
+            foreach (var type in candidates)
+            {
+                if (type.Name == null || known.ContainsKey(type.Id))
+                {
+                    Error("refinement-conflict", type.Name == null ? $"{type} of {refinement.Name} has no name." : $"{refinement.Name} has a type with the ID {type.Id}, which another element of {derived.Name} has.",
+                        type.Name == null ? "Name it." : "Give it an ID of its own.", "refinement-type");
+                    continue;
+                }
+                if (!given.Add(type.Name))
+                {
+                    Error("refinement-conflict", $"{refinement.Name} gives {plan.Plan.Name} a type {type.Name}, which {derived.Name} already has. A refinement adds, and never changes a type of the system.",
+                        "Give the type of the plan another name, or change the type in the system, which owns it.", "refinement-type");
+                    continue;
+                }
+                // A type of the plan is made of what the designs have, and of the other types of the file.
+                var outside = type.Descendants().SelectMany(element => element.References)
+                    .Where(reference => reference.Target.Resource == null && reference.Property != "annotatedElement" && !named.Contains(reference.Target.Id)).ToArray();
+                if (outside.Length > 0)
+                {
+                    Error("refinement", $"{type.Name} of {refinement.Name} points to {outside[0].Target.Id}, which is not a type of the file.",
+                        $"Type its attributes by a primitive of UML, by a type of {derived.Name}, of a package that the plan imports, or by another data type or enumeration of the file.", "refinement-type");
+                    continue;
+                }
+                types.Add(type);
+            }
+            var local = types.Select(type => type.Id).ToHashSet(StringComparer.Ordinal);
 
             foreach (var abstraction in refinement.Root.Owned("packagedElement").Where(element => element.Metaclass == "Abstraction"))
             {
                 var supplier = abstraction.Targets("supplier").FirstOrDefault();
                 var client = abstraction.Targets("client").FirstOrDefault();
-                if (client is not { Resource: null } || !local.TryGetValue(client.Id, out var refining))
+                if (client is not { Resource: null } || !owned.TryGetValue(client.Id, out var refining))
                 {
                     Error("refinement", $"The abstraction {abstraction.Id} has no client in {refinement.Name}: the class whose operations refine the component.");
                     continue;
@@ -98,26 +149,31 @@ public static class Refinements
                         Error("refinement-conflict", $"{refinement.Name} has an operation with the ID {operation.Id}, which another element of {derived.Name} has.", "Give it an ID of its own.");
                         continue;
                     }
-                    var outside = operation.Descendants().SelectMany(element => element.References).Where(reference => reference.Target.Resource == null && reference.Property != "annotatedElement").ToArray();
+                    var outside = operation.Descendants().SelectMany(element => element.References)
+                        .Where(reference => reference.Target.Resource == null && reference.Property != "annotatedElement" && !local.Contains(reference.Target.Id)).ToArray();
                     if (outside.Length > 0)
                     {
-                        Error("refinement", $"The operation {operation.Name} of {refinement.Name} is typed by {outside[0].Target.Id}, an element of the refinement file. RaC applies operations only.",
-                            $"Type it by a primitive of UML, by a type of {derived.Name} or by a type of a package that the plan imports.");
+                        Error("refinement", $"The operation {operation.Name} of {refinement.Name} is typed by {outside[0].Target.Id}, an element of the refinement file that is not a type of the plan.",
+                            $"Type it by a primitive of UML, by a type of {derived.Name}, of a package that the plan imports, or by a data type or an enumeration of the file.");
                         continue;
                     }
                     added.Add((component.Id, operation));
                     inherited.Add(operation.Name);
                 }
             }
-            foreach (var other in refinement.Root.Owned("packagedElement").Where(element => element.Metaclass is not ("Abstraction" or "Class")))
-                diagnostics.Add(new("refinement-ignored", DiagnosticSeverity.Information, $"{other} of {refinement.Name} stays in the file: RaC applies the operations of a class that refines a component, and nothing else yet.")
+            foreach (var other in refinement.Root.Owned("packagedElement").Where(element => element.Metaclass is not ("Abstraction" or "Class" or "DataType" or "Enumeration")))
+                diagnostics.Add(new("refinement-ignored", DiagnosticSeverity.Information,
+                    $"{other} of {refinement.Name} stays in the file: RaC applies the operations of a class that refines a component, and the data types and enumerations of the plan, and nothing else yet.")
                     { Location = location, Plans = [unit] });
-            if (added.Count == 0) continue;
+            if (added.Count == 0 && types.Count == 0) continue;
 
             // In the effective design, what pointed to the derived resource points inside it.
             UmlReference Inside(UmlReference reference) => reference.Resource == derived.Name ? new(null, reference.Id) : reference;
             resources[index] = new(derived.Name, Clone(derived.Root, reference => reference, element =>
-                added.Where(pair => pair.Component == element.Id).Select(pair => ("ownedOperation", Clone(pair.Operation, Inside, _ => [])))));
+                added.Where(pair => pair.Component == element.Id).Select(pair => ("ownedOperation", Clone(pair.Operation, Inside, _ => [])))
+                    .Concat(element == derived.Root ? types.Select(type => ("packagedElement", Clone(type, Inside, _ => []))) : [])));
+            foreach (var type in types)
+                correspondences.Add(new(type.Id, "refinement", Outcome.Exact, Rules.Named("refinement-type")) { Unit = unit, Target = $"{derived.Name}#{type.Id}", Location = location });
             foreach (var (_, operation) in added)
                 correspondences.Add(new(operation.Id, "refinement", Outcome.Exact, Rules.Named("refinement-operation")) { Unit = unit, Target = $"{derived.Name}#{operation.Id}", Location = location });
         }
@@ -128,7 +184,7 @@ public static class Refinements
         return new(designs.Allocation) { Resources = resources, Correspondences = correspondences, Requirements = designs.Requirements, Diagnostics = diagnostics };
     }
 
-    /// <summary>The correspondences of the operations that refinements added, by their target.</summary>
+    /// <summary>The correspondences of the operations and the types that refinements added, by their target.</summary>
     public static bool IsRefinement(Correspondence correspondence) => correspondence.Role == "refinement";
 
     /// <summary>
@@ -162,6 +218,35 @@ public static class Refinements
         // The operation of that name, or of that ID, gives way to the new one.
         var replaced = refining.Owned("ownedOperation").Where(known => known.Name == operation.Name || known.Id == operationId).Select(known => known.Id).ToHashSet(StringComparer.Ordinal);
         return new(FileOf(plan.Name), Clone(root, reference => reference, element => element.Id == classId ? [("ownedOperation", made)] : [], element => !replaced.Contains(element.Id)));
+    }
+
+    /// <summary>
+    /// The refinement resource of a plan with one more type, or with the type of that name replaced. The type, its
+    /// attributes and its literals keep the IDs that they have; what is new gets an ID from the names.
+    /// </summary>
+    public static UmlResource With(UmlResource? existing, (string Id, string Name) plan, RefinedType type)
+    {
+        var root = existing?.Root ?? Uml.Package($"{plan.Id}.design", $"{plan.Name}Design");
+        var elements = existing?.Elements() ?? new Dictionary<string, UmlElement>();
+        var known = root.Owned("packagedElement").FirstOrDefault(element => element.Metaclass is "DataType" or "Enumeration" && (element.Name == type.Name || element.Id == type.Id));
+        var id = type.Id ?? known?.Id ?? Free(elements, $"{plan.Id}.design.{Slug(type.Name)}");
+        // A member of the type it replaces keeps its ID; another element of the file keeps its own.
+        string Member(string name, string? given)
+        {
+            if (given != null) return given;
+            if (known?.Children.FirstOrDefault(child => child.Name == name && child.Role is "ownedAttribute" or "ownedLiteral") is { } same) return same.Id;
+            var taken = elements.Where(element => known == null || !known.Descendants().Contains(element.Value)).ToDictionary(element => element.Key, element => element.Value);
+            return Free(taken, $"{id}.{Slug(name)}");
+        }
+
+        var made = type.IsEnumeration ? Uml.Enumeration(id, type.Name) : Uml.DataType(id, type.Name);
+        foreach (var literal in type.Literals) made.Add("ownedLiteral", Uml.Literal(Member(literal, null), literal));
+        foreach (var attribute in type.Attributes)
+        {
+            var property = Uml.Property(Member(attribute.Name, attribute.Id), attribute.Name, attribute.Type);
+            made.Add("ownedAttribute", property.Bounds(attribute.Lower, attribute.Upper));
+        }
+        return new(FileOf(plan.Name), Clone(root, reference => reference, element => element == root ? [("packagedElement", made)] : [], element => element != known));
     }
 
     private static string Free(IReadOnlyDictionary<string, UmlElement> elements, string id)

@@ -218,7 +218,7 @@ public sealed class PowerShellInspectionTests
         Assert.AreEqual("PaymentAdapter.Refund", finding.Subject);
         Assert.AreEqual($"{Script}(9,5)", finding.Location);
         Assert.AreEqual(Refinement, finding.Owner);
-        Assert.AreEqual("operation-to-refinement@1.2.0", finding.Rule);
+        Assert.AreEqual("operation-to-refinement@1.3.0", finding.Rule);
 
         Assert.AreEqual(DesignStatus.Clean, DesignInspector.Apply(copy.Manifest, inspection.Token!, code).Status);
         StringAssert.Contains(File.ReadAllText(Path.Combine(copy.Root, Refinement)), "name=\"refund\"");
@@ -244,6 +244,16 @@ public sealed class PowerShellInspectionTests
     }
 
     // ---- The reverse rules write what they write from C# ----
+
+    [TestMethod]
+    public void ANewRecordOfAPlanInTheCSharpOfAModuleBecomesATypeOfItsRefinement()
+    {
+        var (copy, _) = Generated();
+        using var _1 = copy;
+        const string note = "Payments.PowerShell/modules/Payments/Types/PaymentNote.cs";
+        copy.Write(note, File.ReadAllText(Path.Combine(copy.Root, Request)).Replace("RequestPayment", "PaymentNote").Replace("namespace Contracts.PowerShell", "namespace Payments.PowerShell"));
+        ReverseRules.NewValueBecomesATypeOfThePlan(copy, "Payments", Code(), $"{note}(3,22)");
+    }
 
     [TestMethod]
     public void ANewFieldOfAMessageInTheCSharpOfAModuleBecomesAnAttributeOfItsItem()

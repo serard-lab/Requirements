@@ -118,7 +118,7 @@ public sealed class DerivationTests
         Assert.AreEqual("Charges the order, and reports a rejection with the attempt that it is about.", receiving.Owned("ownedOperation").Single().Owned("ownedComment").Single()["body"]);
         var handler = designs.Correspondences.Single(correspondence => correspondence.Source == "action-process-payment");
         Assert.AreEqual("Payments.uml#payments.handler.part-payments.payment-adapter-orders.payment-port-request", handler.Target);
-        Assert.AreEqual("message-to-handler@1.2.0", handler.Rule);
+        Assert.AreEqual("message-to-handler@1.3.0", handler.Rule);
         Assert.AreEqual(Outcome.Convention, handler.Outcome);
 
         // The retry decision was allocated to orders: nothing of it is here.
@@ -160,7 +160,7 @@ public sealed class DerivationTests
         var call = designs.Correspondences.Single(correspondence => correspondence.Source == "action-handle-payment-rejection");
         Assert.AreEqual("Orders.uml#orders.operation.action-handle-payment-rejection", call.Target);
         Assert.AreEqual("SAGA:OP-HANDLE", call.Binding);
-        Assert.AreEqual("call-to-operation@1.2.0", call.Rule);
+        Assert.AreEqual("call-to-operation@1.3.0", call.Rule);
         CollectionAssert.AreEqual(new[] { "part-orders" }, call.Path.ToArray());
         Assert.AreEqual("models/system/Saga.sysml(90,16)", call.Location);
 

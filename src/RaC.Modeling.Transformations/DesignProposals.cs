@@ -92,6 +92,12 @@ public sealed record AttributeProposal(string Unit, string Element, string Subje
 /// <summary>An operation of a component that the system does not ask for. The element is the component.</summary>
 public sealed record OperationProposal(string Unit, string Element, string Subject, string? Location, RefinedOperation Operation) : UmlProposal(Unit, Element, Subject, Location);
 
+/// <summary>
+/// A value or an enumeration that the code of a plan has, and the system does not, or one of the plan's own that the code
+/// changed. The element is the type when the plan has it already, and the root of the plan's design otherwise.
+/// </summary>
+public sealed record TypeProposal(string Unit, string Element, string Subject, string? Location, RefinedType Type) : UmlProposal(Unit, Element, Subject, Location);
+
 /// <summary>The public declarations of a product as its sources have them, read without running or building them.</summary>
 /// <param name="Locations">Where each declaration is written, by Type or Type.Member.</param>
 /// <param name="Unreadable">The public declarations that the reader cannot express, each with its place and the reason.</param>
@@ -185,7 +191,27 @@ public static class ProductComparison
                 owner.Symbols.FirstOrDefault(symbol => symbol.Kind == "type" && symbol.Type == declared.Name)?.Element,
             _ => null
         };
-        UmlReference? Reference(TypeRef type) => Pointer(type) is { } pointer ? new(pointer[..pointer.LastIndexOf('#')], pointer[(pointer.LastIndexOf('#') + 1)..]) : null;
+        // A type of the plan's refinement, or one that the code adds and the refinement gets, is pointed to inside the refinement file.
+        var plan = designs.Allocation.Plans.FirstOrDefault(candidate => candidate.Plan.Id == unit);
+        var added = new Dictionary<string, string>(StringComparer.Ordinal);
+        UmlReference? Reference(TypeRef type) => type is DeclaredRef { Arguments.Count: 0 } declared && declared.Component == observed.Model.Name && added.TryGetValue(declared.Name, out var id) ? new(null, id)
+            : Pointer(type) is not { } pointer ? null
+            : refined.Contains(pointer) ? new(null, pointer[(pointer.LastIndexOf('#') + 1)..])
+            : new(pointer[..pointer.LastIndexOf('#')], pointer[(pointer.LastIndexOf('#') + 1)..]);
+
+        // The records and the enumerations that only the code of a plan has, and that UML of the subset can say: each
+        // with the ID that the refinement file gives it. A record of them may have a field of another of them.
+        if (plan != null)
+        {
+            var candidates = observed.Model.Types.Where(type => model.Types.All(known => known.Name != type.Name) && Plain(type) == null).ToList();
+            foreach (var candidate in candidates) added[candidate.Name] = $"{unit}.design.{Refinements.Slug(candidate.Name)}";
+            for (var changed = true; changed;)
+            {
+                changed = false;
+                foreach (var candidate in candidates.Where(candidate => added.ContainsKey(candidate.Name) && candidate.Fields.Any(field => Reference(Bounds(field.Type).Plain) == null)).ToArray())
+                    changed = added.Remove(candidate.Name);
+            }
+        }
 
         void Retype(string subject, string? element, TypeRef wanted, TypeRef found)
         {
@@ -212,6 +238,13 @@ public static class ProductComparison
             if (found.Shape != type.Shape)
             {
                 Find(FindingKind.Unmapped, type.Name, $"The design makes it {Shape(type.Shape)}, and the code {Shape(found.Shape)}.", element);
+                continue;
+            }
+            // A type of the plan: the refinement file owns it, and the code gives it whole.
+            if (element != null && refined.Contains(element) && type.Shape is TypeShape.Record or TypeShape.Enum)
+            {
+                if (Local(found, element[(element.LastIndexOf('#') + 1)..]) is { } local && !Same(type, found))
+                    proposals.Add(new TypeProposal(unit, element, type.Name, Place(type.Name), local));
                 continue;
             }
             switch (type.Shape)
@@ -245,8 +278,18 @@ public static class ProductComparison
             }
         }
         foreach (var type in observed.Model.Types.Where(type => model.Types.All(known => known.Name != type.Name) && findings.All(finding => finding.Subject != type.Name)))
-            Find(FindingKind.Unmapped, type.Name, $"The code has this public {Shape(type.Shape)[(Shape(type.Shape).IndexOf(' ') + 1)..]}, and the design does not. No rule proposes a new type yet.", null,
-                "Make it internal, or add it where the design gets its types from.");
+        {
+            var what = Shape(type.Shape)[(Shape(type.Shape).IndexOf(' ') + 1)..];
+            if (plan == null)
+                Find(FindingKind.Unmapped, type.Name, $"The code has this public {what}, and the design does not. The system owns the definitions that plans share: no rule adds one from the code of a package.", null,
+                    "Make it internal, or add it as an item or an enumeration of the system.");
+            else if (type.Shape is not (TypeShape.Record or TypeShape.Enum))
+                Find(FindingKind.Unmapped, type.Name, $"The code has this public {what}, and the design does not. A plan adds values and enumerations of its own, and operations to its components: no rule proposes a new {what}.", null,
+                    "Make it internal, or give its operations to a component of the plan.");
+            // A type that Local cannot say is reported there.
+            else if (Local(type, added.GetValueOrDefault(type.Name)) is { } local)
+                proposals.Add(new TypeProposal(unit, $"{DesignSet.FileOf(plan.Plan.Name)}#{designs.Resource(unit)!.Root.Id}", type.Name, Place(type.Name), local));
+        }
         foreach (var (location, subject, reason) in observed.Unreadable)
             findings.Add(new(FindingKind.Unmapped, unit, subject, reason) { Location = location });
         foreach (var (location, subject, reason) in observed.Ambiguous)
@@ -298,6 +341,35 @@ public static class ProductComparison
                 else if (component != null && Operation(type, same.First(), subject) is { } added) proposals.Add(new OperationProposal(unit, component, subject, Place(subject), added));
             }
         }
+
+        // Why UML of the subset cannot say a record or an enumeration as a type of the plan, or null when it can.
+        string? Plain(ProductType type) => type.TypeParameters.Count > 0 ? "it has type parameters"
+            : type.Base != null || type.Implements.Count > 0 ? "it extends another type"
+            : type.Properties.Count + type.Methods.Count > 0 ? "it has public members besides its fields"
+            : null;
+
+        // A record or an enumeration of the code as a type of the plan. Null, with a finding, when UML of the subset cannot say it.
+        RefinedType? Local(ProductType type, string? id)
+        {
+            var reason = Plain(type);
+            if (reason == null && type.Fields.Select(field => field.Type).FirstOrDefault(each => Reference(Bounds(each).Plain) == null) is { } unknown) reason = $"{unknown} has no plain type in UML";
+            if (reason != null)
+            {
+                Find(FindingKind.Unmapped, type.Name, $"The code has this public {Shape(type.Shape)[(Shape(type.Shape).IndexOf(' ') + 1)..]}, and no rule takes it to the refinement of the plan: {reason}.", null,
+                    "A value of the plan has fields only, typed by primitives, types of the designs or other types of the plan.");
+                return null;
+            }
+            return new(type.Name, type.Shape == TypeShape.Enum,
+                [.. type.Fields.Select(field =>
+                {
+                    var ((lower, upper), plain) = Bounds(field.Type);
+                    return new RefinedAttribute(Camel(field.Name), Reference(plain)!, lower, upper);
+                })], type.Cases) { Id = id };
+        }
+
+        // Whether the code gives a type of the plan as the design has it.
+        static bool Same(ProductType type, ProductType found) => type.Shape == TypeShape.Enum ? type.Cases.SequenceEqual(found.Cases)
+            : type.Fields.Count == found.Fields.Count && type.Fields.Zip(found.Fields).All(pair => pair.First.Name == pair.Second.Name && Text(pair.First.Type) == Text(pair.Second.Type));
 
         // A field that only the code has, as a new attribute of the item that gives the value. False when UML has no plain type for it.
         bool Field(ProductType type, ProductType found, string name)
@@ -404,8 +476,12 @@ public sealed record RoutedEdit(IReadOnlyList<SysmlEdit> Short, IReadOnlyList<Sy
 public sealed record Expectation(InspectionFinding Finding, string Description, Func<Facts, bool> Holds);
 
 /// <param name="Operations">The operations to write in the refinement file of each plan, with the name of the component.</param>
+/// <param name="Types">The values and the enumerations to write in the refinement file of each plan.</param>
 public sealed record Routing(IReadOnlyList<InspectionFinding> Findings, IReadOnlyList<RoutedEdit> Edits,
-    IReadOnlyList<(string Plan, string ComponentName, RefinedOperation Operation)> Operations, IReadOnlyList<Expectation> Expectations);
+    IReadOnlyList<(string Plan, string ComponentName, RefinedOperation Operation)> Operations, IReadOnlyList<Expectation> Expectations)
+{
+    public IReadOnlyList<(string Plan, RefinedType Type)> Types { get; init; } = [];
+}
 
 /// <summary>
 /// The second boundary, from UML to the owner of each fact: a field that the system gave goes back to the text of the
@@ -428,6 +504,7 @@ public static class DesignRouter
         var findings = new List<InspectionFinding>();
         var edits = new List<RoutedEdit>();
         var operations = new List<(string, string, RefinedOperation)>();
+        var types = new List<(string, RefinedType)>();
         var expectations = new List<Expectation>();
         var current = DesignFacts.Of(designs);
         var model = designs.Allocation.Model;
@@ -455,6 +532,32 @@ public static class DesignRouter
                 expectations.Add(new(finding, $"{component.Name} has the operation {added.Operation.Name}", facts => facts.Any(element =>
                     element.Key.StartsWith(resource + "#", StringComparison.Ordinal) && element.Value.GetValueOrDefault(UmlFacts.Owner) == component.Id
                     && element.Value[UmlFacts.Metaclass] == "Operation" && element.Value.GetValueOrDefault("name") == added.Operation.Name)));
+                continue;
+            }
+
+            if (proposal is TypeProposal typed)
+            {
+                var plan = designs.Allocation.Plans.FirstOrDefault(plan => plan.Plan.Id == proposal.Unit);
+                if (plan == null)
+                {
+                    findings.Add(Found(FindingKind.Unmapped, "Only a plan takes a type of its own. A shared package holds the values of the system, which owns them."));
+                    continue;
+                }
+                var type = typed.Type;
+                var resource = DesignSet.FileOf(plan.Plan.Name);
+                var shown = type.IsEnumeration ? $"an enumeration {type.Name} of {string.Join(", ", type.Literals)}"
+                    : $"a value {type.Name} of {string.Join(", ", type.Attributes.Select(attribute => $"{attribute.Name} : {Short(attribute.Type.ToString())}" +
+                        ((attribute.Lower, attribute.Upper) == (1, 1) ? "" : $" {Written(new BoundsProposal(proposal.Unit, proposal.Element, proposal.Subject, null, attribute.Lower, attribute.Upper))}")))}";
+                var finding = Found(FindingKind.Proposal, (proposal.Element.EndsWith("#" + designs.Resource(plan.Plan.Id)!.Root.Id, StringComparison.Ordinal) ? "A type that the system does not have: " : "The code changed a type of the plan: ") +
+                    $"{shown}. It stays local to the design of the plan. Only the system makes it a value that plans share.", $"{refinements}/{Refinements.FileOf(plan.Plan.Name)}", Rules.Named("type-to-refinement"));
+                findings.Add(finding);
+                types.Add((plan.Plan.Id, type));
+                var members = type.IsEnumeration ? type.Literals : [.. type.Attributes.Select(attribute => attribute.Name)];
+                expectations.Add(new(finding, $"{plan.Plan.Name} has the type {type.Name}", facts => facts.Any(element =>
+                    element.Key.StartsWith(resource + "#", StringComparison.Ordinal) && element.Value.GetValueOrDefault("name") == type.Name
+                    && element.Value.GetValueOrDefault(UmlFacts.Metaclass) == (type.IsEnumeration ? "Enumeration" : "DataType")
+                    && members.All(member => facts.Any(owned => owned.Key.StartsWith(resource + "#", StringComparison.Ordinal) && owned.Value.GetValueOrDefault(UmlFacts.Owner) == element.Key[(resource.Length + 1)..]
+                        && owned.Value.GetValueOrDefault("name") == member)))));
                 continue;
             }
 
@@ -494,7 +597,7 @@ public static class DesignRouter
             var sources = designs.Correspondences.Where(correspondence => correspondence.Target == proposal.Element).ToArray();
             if (sources.Any(Refinements.IsRefinement) || sources.Length == 0 && Owned(designs, proposal.Element))
             {
-                findings.Add(Found(FindingKind.Unmapped, $"A refinement of the plan owns this element. RaC writes whole operations there, not a change of one {field}.", resolution: "Change it in the refinement file of the plan."));
+                findings.Add(Found(FindingKind.Unmapped, $"A refinement of the plan owns this element. RaC writes whole operations and types there, not a change of one {field}.", resolution: "Change it in the refinement file of the plan."));
                 continue;
             }
             var allowed = field == "name" ? Renamed : field == Multiplicity ? Rebounded : Retyped;
@@ -533,7 +636,7 @@ public static class DesignRouter
             findings.Add(proposed);
             expectations.Add(new(proposed, $"{proposal.Element} has the {field} {Short(wanted)}", facts => facts.ContainsKey(proposal.Element) && Value(facts, proposal.Element, field) == wanted));
         }
-        return new(findings, edits, operations, expectations);
+        return new(findings, edits, operations, expectations) { Types = types };
 
         // A field of a value: a new attribute of the item of the system that gives the value, with an ID of its own.
         void Attribute(AttributeProposal attribute, Func<FindingKind, string, string?, string?, string?, InspectionFinding> found)
@@ -621,7 +724,7 @@ public static class DesignRouter
         return lines;
     }
 
-    // Whether an element is an operation that a refinement added, or a part of one.
+    // Whether an element is an operation or a type that a refinement added, or a part of one.
     private static bool Owned(DesignSet designs, string element)
     {
         var at = element.LastIndexOf('#');

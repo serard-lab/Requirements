@@ -182,7 +182,7 @@ public sealed class PhpInspectionTests
         Assert.AreEqual("RequestPayment.Attempt", finding.Subject);
         Assert.AreEqual(Attempt, finding.Element);
         Assert.AreEqual(Messages, finding.Owner);
-        Assert.AreEqual("type-to-type@1.2.0", finding.Rule);
+        Assert.AreEqual("type-to-type@1.3.0", finding.Rule);
         Assert.AreEqual($"{Request}(9,71)", finding.Location);
         CollectionAssert.Contains(finding.Impact.ToArray(), "uses it: Orders (csharp, rust, typescript)");
         Assert.AreEqual($"{Messages}(11,29): 'Integer' becomes 'String'", inspection.Edits.Single().ToString());
@@ -213,7 +213,7 @@ public sealed class PhpInspectionTests
         Assert.AreEqual(FindingKind.Proposal, finding.Kind);
         Assert.AreEqual("PaymentAdapter.Refund", finding.Subject);
         Assert.AreEqual(Refinement, finding.Owner);
-        Assert.AreEqual("operation-to-refinement@1.2.0", finding.Rule);
+        Assert.AreEqual("operation-to-refinement@1.3.0", finding.Rule);
         Assert.IsEmpty(inspection.Edits);
         Assert.IsFalse(inspection.Files.Any(file => file.Path.EndsWith(".sysml")));
 
@@ -279,6 +279,27 @@ public sealed class PhpInspectionTests
         ReverseRules.OptionalOrListBecomesAMultiplicity(copy, "Payments", Code(new() { ["Contracts"] = RequestAttempt(parameter => parameter with { Type = "?int" }) }),
             () => copy.Edit(Request, text => text.ReplaceOnce("    public function __construct(", "    /**\n     * @param list<int> $attempt\n     */\n    public function __construct(").ReplaceOnce("public ?int $attempt", "public array $attempt")),
             Code(new() { ["Contracts"] = RequestAttempt(parameter => parameter with { Type = "array" }, "/**\n * @param list<int> $attempt\n */") }));
+    }
+
+    [TestMethod]
+    public void ANewReadonlyClassOfAPlanInPhpBecomesATypeOfItsRefinement()
+    {
+        var (copy, _) = Generated();
+        using var _1 = copy;
+        const string note = "packages/payments/src/PaymentNote.php";
+        copy.Write($"Payments.PHP/{note}", File.ReadAllText(Path.Combine(copy.Root, Request)).Replace("RequestPayment", "PaymentNote").Replace("namespace Contracts", "namespace Payments"));
+        var code = Code(new()
+        {
+            ["Payments"] = declarations =>
+            {
+                var request = Fixture("Contracts").Files.Single(file => file.Path.EndsWith("/RequestPayment.php", StringComparison.Ordinal));
+                return declarations with
+                {
+                    Files = [.. declarations.Files, request with { Path = note, Types = [.. request.Types!.Select(type => type with { Name = "PaymentNote", Namespace = "Payments" })] }]
+                };
+            }
+        });
+        ReverseRules.NewValueBecomesATypeOfThePlan(copy, "Payments", code, $"Payments.PHP/{note}(7,22)");
     }
 
     [TestMethod]

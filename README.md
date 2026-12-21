@@ -225,11 +225,12 @@ Once the code exists, people change it. `rac design inspect --from csharp --plan
 | `out-of-sync` | The system changed, and the code still has what it agreed with before. | Nothing. The finding shows the change to make in the code. For C#, `rac design patch` makes it. |
 | `conflict` | The system and the code both changed the same field, each its own way. | Nothing, for any finding, until one side gives way. Exit code 3. |
 | `ambiguous` | The difference has two readings, such as a field that is gone and another that is new. RaC never matches by name. | Nothing. The finding names the decision: give `--decide RequestPayment.Tries=rename` to `inspect`, then the same to `apply`, and the element takes the new name where the system declares it and keeps its ID. A new type that comes with the rename is a second proposal. |
-| `unmapped` | No rule takes the difference back: a new type, a changed signature of an operation that the system allocates, a public field of a component class. | Nothing. The finding says where to make the change. |
+| `unmapped` | No rule takes the difference back: a new type of a shared package, a changed signature of an operation that the system allocates, a public field of a component class. | Nothing. The finding says where to make the change. |
 
-Four rules write, and each is tested on the Saga fixture:
+Five rules write, and each is tested on the Saga fixture:
 
 - **A public method added to the component class** becomes an operation in `models/design/Orders.design.uml`, the refinement file of the plan. It stays local to Orders. Nothing of it becomes an obligation of the system: only an explicit binding in SysML does that.
+- **A new public record or enumeration of a plan** becomes a data type or an enumeration of the same refinement file, with IDs such as `orders.design.order-note`. Generation writes it in every language as it writes the system's types. A change of it in the code gives it again, whole. A new type of a shared package stays a finding: the system owns what plans share.
 - **A new field of a value** of a shared package, such as `string? Currency`, becomes an attribute of the item in the system, on a line of its own before the `}` of the item, with the ID `request-payment-currency`.
 - **An optional value or a list** of the type that the design has, such as `int?` or `IReadOnlyList<int>` for an `Integer`, becomes the multiplicity of the SysML attribute: `[0..1]` or `[*]`.
 - **A changed type of a field of a value** goes through the UML property to the SysML attribute that owns it. The type name is the only text that changes in the system file: the line ends, a byte order mark and the comments of its author keep their bytes. The finding lists every plan that uses the field with its languages, whichever plan was selected, and the verification cases to run again.
@@ -254,7 +255,7 @@ Three scripts check this path with tools that RaC did not write. `scripts/Test-M
 
 `rac design patch <manifest> --plan Orders` makes the C# of a plan, and of the packages that it imports, follow a change of the system that `inspect` shows as out of sync. A rename is Roslyn's own, over every C# workspace of the system, so that each use of a field of Contracts in Orders follows it, and a type keeps its file name: `RequestPayment.cs` becomes `PaymentRequest.cs`. A new type or multiplicity changes the declaration only, as the generator writes it: the code that uses the member is yours to adapt. RaC's own files, such as the codec, are not patched: `rac design generate` writes them again. The patched code is read again in memory, and patched again when a rename hid a new type, before anything is written. `--diff` shows each changed line, and `rac design apply` with the token writes the files and the record of what the code agrees with, reads the code once more, and gives every file its bytes back when it still does not follow. Nothing is patched while the system has changes that nobody accepted. `Test-DesignInspection.ps1` renames a field in the system that Orders uses, patches, generates and builds.
 
-Not there yet: a patcher for the languages other than C#, which needs the semantic rename of each one, a new type in the code of a plan, activities and the actions inside a state.
+Not there yet: a patcher for the languages other than C#, which needs the semantic rename of each one, activities and the actions inside a state.
 
 ## Exchange requirements with ReqIF
 
