@@ -160,6 +160,28 @@ function Update-AttemptPayload {
     }
 }
 
+function Rename-PayloadField {
+    <#
+    .SYNOPSIS
+    Renames a field in every payload of a message, valid or invalid, so that each one keeps its verdict when the system
+    renames the attribute.
+    #>
+    [CmdletBinding(SupportsShouldProcess)]
+    param(
+        [Parameter(Mandatory)][string]$Models,
+        [Parameter(Mandatory)][string]$Message,
+        [Parameter(Mandatory)][string]$Old,
+        [Parameter(Mandatory)][string]$New
+    )
+    foreach ($file in Get-ChildItem -LiteralPath ([IO.Path]::Combine($Models, 'payloads', $Message)) -Recurse -Filter '*.json') {
+        $text = [IO.File]::ReadAllText($file.FullName)
+        $renamed = $text.Replace("`"$Old`":", "`"$New`":")
+        if ($renamed -cne $text -and $PSCmdlet.ShouldProcess($file.FullName, "Rename the field $Old to $New")) {
+            [IO.File]::WriteAllText($file.FullName, $renamed, [Text.UTF8Encoding]::new($false))
+        }
+    }
+}
+
 function Invoke-Regeneration {
     <#
     .SYNOPSIS
@@ -398,6 +420,10 @@ function Test-DesignInspection {
        workspaces are then built, so that what was inspected is C# that compiles with what RaC writes.
     6. The designs are exported for another tool, with the record of what the files hold (.rac-uml.json), and rac design
        inspect --from uml must find them unchanged.
+    7. The system renames the field, which a private method of Orders uses, and the rename is accepted with the payloads
+       (Rename-PayloadField). rac design inspect finds the code out of sync, and rac design patch renames the field with
+       its use, which rac design apply writes. Inspect is then clean, generate rewrites only RaC's own files, and the
+       workspaces build again.
     Returns one object with the findings, the files that were written and the problems. Throws when there is a problem,
     unless -PassThru is given.
     .PARAMETER Keep
@@ -518,6 +544,37 @@ function Test-DesignInspection {
         $uml = Invoke-RacDesign -Rac $rac -Arguments 'inspect', $manifest, '--from', 'uml', '--plan', 'Orders', '--in', $exported -Expect 0, 1, 2, 3
         if ($uml.Answer.status -ne 'clean') { $problems.Add("rac design inspect --from uml says '$($uml.Answer.status)' about an export that nobody changed.") }
 
+        # 7. The system renames a field that the code of Orders uses, and the patch follows it.
+        $coordinator = [IO.Path]::Combine($copy, 'Orders.CSharp', 'Orders.CSharp', 'OrderCoordinator.cs')
+        $request = [IO.Path]::Combine($copy, 'Contracts.CSharp', 'Contracts.CSharp', 'RequestPayment.cs')
+        Edit-TextOnce -Path $coordinator -Old '    public bool PaymentRetry' -New "    private static string LastAttempt(Contracts.CSharp.RequestPayment request) => request.Attempt;`n`n    public bool PaymentRetry"
+        Edit-TextOnce -Path $messages -Old 'attribute attempt : String {' -New 'attribute tryCount : String {'
+        Rename-PayloadField -Models ([IO.Path]::Combine($copy, 'models')) -Message 'RequestPayment' -Old 'attempt' -New 'tryCount'
+        $renamed = Invoke-RacDesign -Rac $rac -Arguments 'derive', $manifest -Expect 1
+        $null = Invoke-RacDesign -Rac $rac -Arguments 'apply', $manifest, '--proposal', $renamed.Answer.token
+        $behind = Invoke-RacDesign -Rac $rac -Arguments $inspect -Expect 0, 1, 2, 3
+        $behindShown = @(Get-InspectionFinding $behind)
+        if ("$behindShown" -ne 'out-of-sync RequestPayment.Attempt') { $problems.Add("After the system renamed the field, rac design inspect finds '$($behindShown -join "', '")', not one out-of-sync RequestPayment.Attempt.") }
+        $patch = Invoke-RacDesign -Rac $rac -Arguments 'patch', $manifest, '--plan', 'Orders' -Expect 0, 1, 2, 3
+        $patched = @($patch.Answer.patched | ForEach-Object { "$($_.subject): $($_.fix)" })
+        $patchedFiles = @($patch.Answer.files | ForEach-Object { "$($_.action) $($_.path)" })
+        if ($patch.ExitCode -ne 1 -or -not $patch.Answer.token -or $patched.Count -ne 1) { $problems.Add("rac design patch exited with $($patch.ExitCode) and patches '$($patched -join "', '")', not the one field: $($patch.Answer.message)") }
+        else {
+            $applied = Invoke-RacDesign -Rac $rac -Arguments 'apply', $manifest, '--proposal', $patch.Answer.token -Expect 0, 1, 2, 3
+            if ($applied.ExitCode -ne 0) { $problems.Add("rac design apply of the patch exited with $($applied.ExitCode): $($applied.Answer.message)") }
+        }
+        if (-not [IO.File]::ReadAllText($request).Contains('string TryCount') -or -not [IO.File]::ReadAllText($coordinator).Contains('request.TryCount;')) {
+            $problems.Add('The patch did not rename the field of RequestPayment and its use in OrderCoordinator.')
+        }
+        $followed = Invoke-RacDesign -Rac $rac -Arguments $inspect -Expect 0, 1, 2, 3
+        if ($followed.Answer.status -ne 'clean') { $problems.Add("After the patch, rac design inspect says '$($followed.Answer.status)': $((Get-InspectionFinding $followed) -join '; ')") }
+        $repatched = Invoke-Regeneration -Rac $rac -Generate $generate -Manifest $manifest
+        foreach ($problem in $repatched.Problems) { $problems.Add($problem) }
+        # Contracts is packed again with the same version: a cache of its own restores it, as a new version would be.
+        $env:NUGET_PACKAGES = [IO.Path]::Combine($run, 'nuget-packages-patched')
+        $rebuilt = Build-GeneratedWorkspace -Root $copy -Workspaces $workspaces
+        if (-not $rebuilt.Built) { $problems.Add("dotnet build $($rebuilt.Solution) failed after the patch:`n$($rebuilt.Log -join "`n")") }
+
         $result = [pscustomobject]@{
             Folder    = if ($Keep) { $copy } else { $null }
             Built     = $build.Built
@@ -527,6 +584,9 @@ function Test-DesignInspection {
             Written   = $written
             Rewritten = $rewritten
             Generated = $regenerated.Updated
+            Patched   = $patched
+            Patch     = $patchedFiles
+            Rebuilt   = $rebuilt.Built
             Problems  = @($problems)
         }
     }

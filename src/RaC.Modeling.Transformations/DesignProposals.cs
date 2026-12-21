@@ -41,12 +41,28 @@ public sealed record InspectionFinding(FindingKind Kind, string Unit, string Sub
     /// <summary>Who else the change concerns: the plans that use the element, their targets and the checks of what they realize.</summary>
     public IReadOnlyList<string> Impact { get; init; } = [];
 
+    /// <summary>For an out-of-sync finding of code, the change that makes the code follow its design, which rac design patch makes.</summary>
+    public CodeFix? Fix { get; init; }
+
     /// <summary>The kind as the commands show it: proposal, out-of-sync, conflict, ambiguous or unmapped.</summary>
     public string KindName => Kind == FindingKind.OutOfSync ? "out-of-sync" : Kind.ToString().ToLowerInvariant();
 
     public override string ToString() =>
         $"{(Location == null ? "" : $"{Location}: ")}{KindName}: {Subject}: {Message}{(Owner == null ? "" : $" Owner: {Owner}.")}{(Resolution == null ? "" : $" {Resolution}")}";
 }
+
+/// <summary>A change that code must make to follow its design. It names the declaration as the code names it now.</summary>
+/// <param name="Type">The type, as the code names it, such as RequestPayment.</param>
+public abstract record CodeFix(string Type);
+
+/// <summary>A type, or a member of it, that the system renamed.</summary>
+/// <param name="Member">The member as the code names it, or null for the type itself.</param>
+/// <param name="Name">The name that the design gives it now.</param>
+public sealed record CodeRename(string Type, string? Member, string Name) : CodeFix(Type);
+
+/// <summary>A field or a property whose type the system changed, with its multiplicity.</summary>
+/// <param name="To">The type that the design gives it now.</param>
+public sealed record CodeRetype(string Type, string Member, TypeRef To) : CodeFix(Type);
 
 /// <summary>A change of a UML design that an observed side asks for. It names the element by ID, never by name.</summary>
 /// <param name="Unit">The unit whose observed side asks.</param>
@@ -107,8 +123,8 @@ public static class ProductComparison
         var refined = designs.Correspondences.Where(Refinements.IsRefinement).Select(correspondence => correspondence.Target!).ToHashSet(StringComparer.Ordinal);
         string? Place(string subject) => observed.Locations.GetValueOrDefault(subject);
         string? Element(string kind, string type, string? member) => expected.Symbols.FirstOrDefault(symbol => symbol.Kind == kind && symbol.Type == type && symbol.Member == member)?.Element;
-        void Find(FindingKind kind, string subject, string message, string? element = null, string? resolution = null) =>
-            findings.Add(new(kind, unit, subject, message) { Element = element, Resolution = resolution, Location = Place(subject) ?? Place(subject.Split('.')[0]) });
+        void Find(FindingKind kind, string subject, string message, string? element = null, string? resolution = null, CodeFix? fix = null) =>
+            findings.Add(new(kind, unit, subject, message) { Element = element, Resolution = resolution, Location = Place(subject) ?? Place(subject.Split('.')[0]), Fix = fix });
 
         // The name that a member had when the design was last accepted, when the owner renamed it since.
         string? Before(string? element) => element != null && baseline.TryGetValue(element, out var fields) && fields.TryGetValue("name", out var name) ? Pascal(name) : null;
@@ -129,7 +145,8 @@ public static class ProductComparison
                 if (Before(element) is { } old && old != name && extra.Remove(old))
                 {
                     missing.Remove(name);
-                    Find(FindingKind.OutOfSync, $"{type.Name}.{old}", $"The system renamed this {what} to {name}, and the code still has {old}.", element, $"Rename {type.Name}.{old} to {name} in the code.");
+                    Find(FindingKind.OutOfSync, $"{type.Name}.{old}", $"The system renamed this {what} to {name}, and the code still has {old}.", element, $"Rename {type.Name}.{old} to {name} in the code.",
+                        new CodeRename(type.Name, old, name));
                 }
             }
             if (missing.Count > 0 && extra.Count > 0)
@@ -187,7 +204,8 @@ public static class ProductComparison
             if (observed.Model.Types.FirstOrDefault(candidate => candidate.Name == type.Name) is not { } found)
             {
                 if (Before(element) is { } old && old != type.Name && observed.Model.Types.Any(candidate => candidate.Name == old))
-                    Find(FindingKind.OutOfSync, old, $"The system renamed this type to {type.Name}, and the code still has {old}.", element, $"Rename {old} to {type.Name} in the code.");
+                    Find(FindingKind.OutOfSync, old, $"The system renamed this type to {type.Name}, and the code still has {old}.", element, $"Rename {old} to {type.Name} in the code.",
+                        new CodeRename(old, null, type.Name));
                 else Find(FindingKind.Unmapped, type.Name, "The design has this type, and the code does not.", element, "Restore it, or remove it where the design gets it from.");
                 continue;
             }
@@ -463,7 +481,10 @@ public static class DesignRouter
             if (has != had)
             {
                 findings.Add(wanted == had
-                    ? Found(FindingKind.OutOfSync, $"The owner changed its {field} from {Short(had)} to {Short(has)}, and this side still has {Short(had)}.", resolution: $"Change it to {Short(has)} here.")
+                    ? Found(FindingKind.OutOfSync, $"The owner changed its {field} from {Short(had)} to {Short(has)}, and this side still has {Short(had)}.", resolution: $"Change it to {Short(has)} here.") with
+                    {
+                        Fix = field == "name" || proposal.Subject.Split('.') is not [var type, var member] || Designed(designs, proposal) is not { } to ? null : new CodeRetype(type, member, to)
+                    }
                     : Found(FindingKind.Conflict, $"Both sides changed its {field}: {Short(had)} was accepted, the owner now has {Short(has)}, and this side has {Short(wanted)}.",
                         resolution: "Decide which one holds, and undo the other. Nothing is written while both stand."));
                 continue;
@@ -620,6 +641,16 @@ public static class DesignRouter
         if (pointer[..at] == Uml.PrimitiveTypes) return Scalars.TryGetValue(pointer[(at + 1)..], out var scalar) ? (scalar, $"ScalarValues::{scalar}") : null;
         var source = designs.Correspondences.FirstOrDefault(correspondence => correspondence.Target == pointer && correspondence.Role is "data type" or "enumeration");
         return source != null && Element(designs.Allocation.Model, source.Source) is { Name: { } name, QualifiedName: { } qualified } ? (name, qualified) : null;
+    }
+
+    /// <summary>The type, with its multiplicity, that the product of the proposal's unit gives the field or the property of its element now.</summary>
+    private static TypeRef? Designed(DesignSet designs, UmlProposal proposal)
+    {
+        var projection = UmlToProduct.Project(designs, proposal.Unit);
+        if (projection.Model?.Product is not { } product
+            || projection.Symbols.FirstOrDefault(symbol => symbol.Element == proposal.Element && symbol.Kind is "field" or "property" && symbol.Member != null) is not { } held
+            || product.Types.FirstOrDefault(type => type.Name == held.Type) is not { } owner) return null;
+        return owner.Fields.FirstOrDefault(field => field.Name == held.Member)?.Type ?? owner.Properties.FirstOrDefault(property => property.Name == held.Member)?.Type;
     }
 
     private static string Short(string? pointer) => pointer == null ? "nothing" : pointer.StartsWith(Uml.PrimitiveTypes, StringComparison.Ordinal) ? pointer[(pointer.LastIndexOf('#') + 1)..] : pointer;

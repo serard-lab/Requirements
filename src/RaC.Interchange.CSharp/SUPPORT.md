@@ -4,6 +4,14 @@ RaC.Interchange.CSharp reads the sources of a product that `rac design generate`
 
 The reader is version 1.0.0 (`CSharpSourceReader.Version`). It uses the C# parser of Roslyn and nothing else of it: no project is loaded, nothing is compiled, no assembly is referenced and no code runs. A file that the parser refuses is an error with its line and its column, and the product is then not compared.
 
+## The patcher
+
+`CSharpPatcher` makes code follow its design, for `rac design patch`. It loads every C# file of the workspaces it is given into a Roslyn workspace, one project per workspace, with a project reference to each workspace whose types it uses and the assemblies of the running .NET as references. Nothing is built and no code runs.
+
+- A new type of a field, of a property or of a parameter of a positional record replaces the type at its declaration, with its trivia. The code that uses the member is not changed.
+- A rename is `Renamer.RenameSymbolAsync`, Roslyn's own: every use that the compilation binds, in every project given, follows. A member of a positional record is renamed through its parameter, so that the property follows. A renamed type keeps the name of its file: the file moves when it was named after the type.
+- A change whose declaration is not found is refused with its reason, and nothing else of it is made.
+
 ## Which files
 
 Every `*.cs` file under the project of the product, `<Product>.CSharp/<Product>.CSharp/`, except what is under a `bin` or an `obj` folder. The tests project and the requirements project of the workspace are not read: they are not the product.

@@ -42,6 +42,12 @@ internal static class DesignCommands
         rac design inspect <manifest> --from uml --plan <name> --in <dir> [--diff] [--json]
                                                       the same for the UML files of a folder, such as those that rac design
                                                       derive --out wrote and another tool changed
+        rac design patch <manifest> --plan <name> [--target csharp] [--diff] [--json] [--out <dir>]
+                                                      make the C# of a plan, and of the packages that it imports, follow
+                                                      a change of the system that it did not, which rac design inspect
+                                                      shows as out of sync: a rename with every use in every C# workspace,
+                                                      a new type at its declaration. --diff shows each changed line.
+                                                      Nothing is written
         rac design export <manifest> --reqif <file> [--as-of <time>] [--json]
                                                       write the requirements of the system, what verifies and what satisfies
                                                       them, as a ReqIF file (.reqif, or .reqifz) for a requirements tool.
@@ -57,8 +63,9 @@ internal static class DesignCommands
                                                       rac design generate: write those workspaces. Your files are never changed.
                                                       With the token of rac design inspect: change the system text or the
                                                       refinement file of the plan where the proposals say, derive again and
-                                                      accept the result, with the --decide of the inspection. A failure gives
-                                                      every file its bytes back
+                                                      accept the result, with the --decide of the inspection. With the token
+                                                      of rac design patch: change the C#, read it again, and move the
+                                                      records of what it agrees with. A failure gives every file its bytes back
         rac design facts <manifest> [--uml]           the resolved facts of the system, or of the designs, one per line
         rac design serve <manifest> [--code <dir>]    serve the designs to an editor over stdio, as rac design derive derives
                                                       them, unsaved SysML included: the views, the trace of each requirement
@@ -79,8 +86,8 @@ internal static class DesignCommands
     public static int Run(string[] args)
     {
         var options = new Options(args[1..]);
-        var command = options.Word() ?? throw new ArgumentException("Give a command: rac design check, derive, generate, inspect, export, apply, facts or serve.");
-        if (command is not ("check" or "derive" or "generate" or "inspect" or "export" or "apply" or "facts" or "serve")) throw new ArgumentException($"'{command}' is not a command of rac design. See rac --help.");
+        var command = options.Word() ?? throw new ArgumentException("Give a command: rac design check, derive, generate, inspect, patch, export, apply, facts or serve.");
+        if (command is not ("check" or "derive" or "generate" or "inspect" or "patch" or "export" or "apply" or "facts" or "serve")) throw new ArgumentException($"'{command}' is not a command of rac design. See rac --help.");
         var manifest = options.Word() ?? throw new ArgumentException($"Give the manifest: rac design {command} models/plans.yaml.");
         var json = options.Flag("--json");
         return command switch
@@ -89,6 +96,7 @@ internal static class DesignCommands
             "derive" => Derive(options, manifest, json),
             "generate" => Generate(options, manifest, json),
             "inspect" => Inspect(options, manifest, json),
+            "patch" => Patch(options, manifest, json),
             "export" => Export(options, manifest, json),
             "apply" => Apply(options, manifest, json),
             "serve" => Serve(options, manifest, json),
@@ -186,13 +194,18 @@ internal static class DesignCommands
             result = DesignInspector.Apply(manifest, proposal, Decided(Source(from, output, input), decisions));
             workspace = DesignWorkspace.Load(manifest);
         }
+        else if (proposal != null && DesignPatcher.IsPatch(proposal))
+        {
+            result = DesignPatcher.Apply(manifest, proposal, (CSharpCode)Source("csharp", output, null), CSharpTransformer.Written);
+            workspace = DesignWorkspace.Load(manifest);
+        }
         else if (proposal != null && DesignGenerator.IsProposal(proposal))
         {
             workspace = DesignWorkspace.Load(manifest);
             var (plan, target) = DesignGenerator.Selection(proposal) ?? throw new ArgumentException($"'{proposal}' is not a token of rac design generate.");
             result = DesignGenerator.Apply(proposal, Preview(workspace, plan, target, output));
         }
-        else if (output != null) throw new ArgumentException("--out is for the token of rac design generate or inspect. The derived files go to .rac/models.");
+        else if (output != null) throw new ArgumentException("--out is for the token of rac design generate, inspect or patch. The derived files go to .rac/models.");
         else result = (workspace = DesignWorkspace.Load(manifest)).Apply(proposal);
         if (json) Print(new { status = result.Status, result.Message, written = result.Written, diagnostics = workspace.Diagnostics });
         else
@@ -298,6 +311,55 @@ internal static class DesignCommands
             else if (inspection.Status != DesignStatus.Invalid) Console.WriteLine($"{inspection.Findings.Count} findings, and nothing that RaC can write: each one names what resolves it.");
         }
         return (int)inspection.Status;
+    }
+
+    private static int Patch(Options options, string manifest, bool json)
+    {
+        var diff = options.Flag("--diff");
+        var plan = options.Value("--plan") ?? throw new ArgumentException("Give the plan with --plan, such as --plan Orders.");
+        var target = options.Value("--target") ?? "csharp";
+        var output = options.Value("--out");
+        options.End();
+        if (target != "csharp")
+            throw new ArgumentException($"rac design patch makes C# only in this version of RaC, not {target}: a rename needs the semantic rename of each language. rac design inspect --from {target} shows each change to make.");
+        var patching = DesignPatcher.Preview(DesignWorkspace.Load(manifest), plan, (CSharpCode)Source("csharp", output, null), CSharpTransformer.Written);
+        // The changed lines of each file. A patch renames and retypes, so a file keeps its count of lines.
+        IEnumerable<(string Path, int Line, string? Before, string? After)> Lines() => patching.Texts.SelectMany(text =>
+        {
+            var before = (text.Before ?? "").Replace("\r\n", "\n").Split('\n');
+            var after = (text.After ?? "").Replace("\r\n", "\n").Split('\n');
+            return before.Length == after.Length
+                ? Enumerable.Range(0, before.Length).Where(index => before[index] != after[index]).Select(index => (text.Path, index + 1, (string?)before[index], (string?)after[index]))
+                : [(text.Path, 0, text.Before == null ? null : $"{before.Length} lines", text.After == null ? null : $"{after.Length} lines")];
+        });
+        object Finding(InspectionFinding finding) => new { kind = finding.KindName, finding.Unit, finding.Subject, finding.Message, finding.Element, finding.Resolution, finding.Location, fix = finding.Fix?.ToString() };
+        if (json)
+            Print(new
+            {
+                status = patching.Status, token = patching.Token, patching.Message, diagnostics = patching.Diagnostics,
+                patched = patching.Patched.Select(Finding), left = patching.Left.Select(Finding), files = patching.Files,
+                lines = diff ? Lines().Select(line => new { line.Path, line.Line, line.Before, line.After }) : null
+            });
+        else
+        {
+            Report(patching.Diagnostics);
+            foreach (var finding in patching.Patched) Console.WriteLine($"patch {finding}");
+            foreach (var finding in patching.Left) Console.WriteLine($"left {finding}");
+            foreach (var file in patching.Files) Console.WriteLine($"  {file.Action} {file.Path}");
+            if (diff)
+                foreach (var (path, line, before, after) in Lines())
+                {
+                    if (before != null) Console.WriteLine($"  {path}({line}): - {before.Trim()}");
+                    if (after != null) Console.WriteLine($"  {path}({line}): + {after.Trim()}");
+                }
+            if (patching.Message != null && patching.Diagnostics.All(diagnostic => diagnostic.Message != patching.Message)) Console.Error.WriteLine(patching.Message);
+            if (patching.Token != null)
+            {
+                Console.WriteLine($"patch: {patching.Token}");
+                Console.WriteLine($"Nothing was written. Review, then: rac design apply {manifest} --proposal {patching.Token}{(output == null ? "" : $" --out \"{output}\"")}");
+            }
+        }
+        return (int)patching.Status;
     }
 
     private static int Export(Options options, string manifest, bool json)

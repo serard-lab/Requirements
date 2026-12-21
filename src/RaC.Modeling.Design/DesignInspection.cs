@@ -24,7 +24,14 @@ public abstract record InspectionSource(string From)
 /// <param name="Folder">The name of the workspace of a product, such as Orders.CSharp for Orders.</param>
 /// <param name="Suffix">What follows the name of a product in its project and in its namespace, such as .CSharp.</param>
 /// <param name="Output">The folder that holds the workspaces. The root of the system workspace when null.</param>
-public sealed record CSharpCode(Func<string, string> Folder, string Suffix, string? Output = null) : InspectionSource("csharp");
+public sealed record CSharpCode(Func<string, string> Folder, string Suffix, string? Output = null) : InspectionSource("csharp")
+{
+    /// <summary>
+    /// Texts that stand in for the files on disk, by full path: a patch reads what it would write before it writes it.
+    /// A null text is a file that the patch moves away.
+    /// </summary>
+    internal IReadOnlyDictionary<string, string?> Overlay { get; init; } = new Dictionary<string, string?>();
+}
 
 /// <summary>
 /// The workspaces of another language, which that language's own parser reads: <see cref="Read"/> runs it. Nothing of
@@ -172,13 +179,16 @@ public static partial class DesignInspector
                 if (code != null)
                 {
                     var sources = new List<CSharpSource>();
-                    foreach (var file in Directory.EnumerateFiles(project, "*.cs", SearchOption.AllDirectories).Order(StringComparer.Ordinal))
+                    var files = Directory.EnumerateFiles(project, "*.cs", SearchOption.AllDirectories).Select(Path.GetFullPath)
+                        .Concat(code.Overlay.Keys.Where(file => file.StartsWith(Path.GetFullPath(project) + Path.DirectorySeparatorChar, StringComparison.Ordinal)))
+                        .Distinct(StringComparer.Ordinal).Where(file => !code.Overlay.TryGetValue(file, out var moved) || moved != null);
+                    foreach (var file in files.Order(StringComparer.Ordinal))
                     {
                         var relative = Path.GetRelativePath(project, file).Replace('\\', '/');
                         // What a build wrote is not what someone wrote, and RaC's .g.cs files, such as the JSON codec of a
                         // shared package, are not part of the design.
                         if (relative.Split('/')[..^1].Any(folder => folder is "bin" or "obj") || relative.EndsWith(".g.cs", StringComparison.Ordinal)) continue;
-                        var text = File.ReadAllText(file).Replace("\r\n", "\n", StringComparison.Ordinal);
+                        var text = (code.Overlay.GetValueOrDefault(file) ?? File.ReadAllText(file)).Replace("\r\n", "\n", StringComparison.Ordinal);
                         sources.Add(new($"{directory}/{product.Name}{code.Suffix}/{relative}", text));
                         digest.Append($"observed {sources[^1].Path}={DesignWorkspace.Digest(text)}\n");
                     }

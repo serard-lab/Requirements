@@ -9,7 +9,9 @@ operation to its component class and changes the type of a field of a shared mes
 .NET SDK of this computer. rac design inspect must then propose the operation as a refinement of Orders and the type as
 an edit of the system text, and name Payments among those that the type concerns. After rac design apply, the system
 text must differ by that one type, every other file of the models must keep its bytes, and inspect, derive and generate
-must be clean. An export of the designs that nobody changed must also be clean. Returns one object with the findings,
+must be clean. An export of the designs that nobody changed must also be clean. The system then renames the field,
+which a private method of Orders uses: rac design patch must rename it with that use, and the code must build again once
+it is generated. Returns one object with the findings,
 what was written and the problems, and throws when there is a problem.
 
 With -Target php, Payments and Contracts are generated in PHP instead and read with PHP's own tokenizer, through the
