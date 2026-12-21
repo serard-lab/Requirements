@@ -1,4 +1,5 @@
 using System.Text;
+using System.Text.RegularExpressions;
 using RaC.Interchange.Sysml;
 using RaC.Modeling.Transformations;
 using RaC.Scaffold;
@@ -40,7 +41,7 @@ public sealed class Generation
 /// imports as a product of its own, whose version the plan binds. Only the designs are read: no code of a product is.
 /// The files of a workspace are written as rac scaffold writes them: a file of the user is never changed.
 /// </summary>
-public static class DesignGenerator
+public static partial class DesignGenerator
 {
     private const string Operation = "generate";
 
@@ -93,7 +94,10 @@ public static class DesignGenerator
             var projection = UmlToProduct.Project(designs, id);
             diagnostics.AddRange(projection.Diagnostics);
             if (projection.Model == null) continue;
-            models.Add((id, projection.Model));
+            // A shared package is the set of messages that the plans exchange: each one gets its JSON, and a test per payload.
+            var model = id == unit.Plan.Id ? projection.Model
+                : projection.Model with { IsMessageSet = true, Payloads = Payloads(workspace, projection.Model.Product!, diagnostics) };
+            models.Add((id, model));
             projections.Add(projection);
         }
         if (diagnostics.Any(diagnostic => diagnostic.Severity == DiagnosticSeverity.Error))
@@ -138,6 +142,59 @@ public static class DesignGenerator
         };
     }
 
+    [GeneratedRegex(@"\A[a-z0-9]+(-[a-z0-9]+)*\z")]
+    private static partial Regex PayloadName();
+
+    /// <summary>The folder of the payloads of the messages, beside the manifest: payloads/&lt;Message&gt;/valid and invalid.</summary>
+    public const string PayloadFolder = "payloads";
+
+    /// <summary>
+    /// The payloads of the messages of a shared package, in the order of the messages, then valid before invalid, then by
+    /// name. A payload that <see cref="Wire.Refusal"/> judges otherwise than its folder says is an error, and is left out.
+    /// </summary>
+    internal static IReadOnlyList<Payload> Payloads(DesignWorkspace workspace, ProductModel product, List<ModelDiagnostic> diagnostics)
+    {
+        var root = Path.Combine(Path.GetDirectoryName(Path.Combine(workspace.Root, workspace.ManifestPath))!, PayloadFolder);
+        var payloads = new List<Payload>();
+        foreach (var message in Wire.Messages(product))
+        {
+            foreach (var (kind, isValid) in new[] { ("valid", true), ("invalid", false) })
+            {
+                var folder = Path.Combine(root, message.Name, kind);
+                if (!Directory.Exists(folder)) continue;
+                foreach (var file in Directory.EnumerateFiles(folder, "*.json").Order(StringComparer.Ordinal))
+                {
+                    var text = File.ReadAllText(file).Trim();
+                    var location = $"{Path.GetRelativePath(workspace.Root, file).Replace('\\', '/')}(1,1)";
+                    if (!PayloadName().IsMatch(Path.GetFileNameWithoutExtension(file)))
+                    {
+                        diagnostics.Add(new("payload", DiagnosticSeverity.Error, $"The payload {message.Name}/{Path.GetFileName(file)} has a name that each language cannot make a test of.")
+                        {
+                            Location = location, Resolution = "Name it in lower-case words joined by -, such as attempt-as-text.json."
+                        });
+                        continue;
+                    }
+                    var refusal = Wire.Refusal(message, text);
+                    if (isValid != (refusal is null))
+                    {
+                        diagnostics.Add(isValid
+                            ? new("payload", DiagnosticSeverity.Error, $"The valid payload {message.Name}/{Path.GetFileName(file)} would be refused by every program: {refusal}.")
+                            {
+                                Location = location, Resolution = "Correct the payload, or move it to invalid."
+                            }
+                            : new("payload", DiagnosticSeverity.Error, $"The invalid payload {message.Name}/{Path.GetFileName(file)} would be accepted by every program.")
+                            {
+                                Location = location, Resolution = "Break the rule it is meant to test, or move it to valid."
+                            });
+                        continue;
+                    }
+                    payloads.Add(new(message.Name, Path.GetFileNameWithoutExtension(file), isValid, text, isValid ? Wire.Expected(message, text) : null));
+                }
+            }
+        }
+        return payloads;
+    }
+
     /// <summary>
     /// Writes what a reviewed preview told. The preview is computed again from the files as they are now: when it is not
     /// the one that the token names, or when a file is in conflict, nothing is written. Every workspace is planned and
@@ -174,8 +231,13 @@ public static class DesignGenerator
     // as they are now. A file that was already there is someone's: only an inspection tells what it agrees with.
     private static FilePreview? Agree(GeneratedWorkspace workspace, string folder, string target, ProductProjection projection, SortedDictionary<string, SortedDictionary<string, string>> facts)
     {
-        var created = workspace.Changes.Where(change => change.Action == FileAction.Create).Select(change => Path.GetFileNameWithoutExtension(change.Path)).ToHashSet(StringComparer.Ordinal);
-        var elements = projection.Symbols.Where(symbol => created.Contains(symbol.Type)).Select(symbol => symbol.Element).Distinct().ToArray();
+        // Each language names the file of a type its own way: OrderCoordinator.cs, order_coordinator.rs, order-coordinator.ts.
+        static string Plain(string name) => name.Replace("_", "", StringComparison.Ordinal).Replace("-", "", StringComparison.Ordinal).ToLowerInvariant();
+        var created = workspace.Changes.Where(change => change.Action == FileAction.Create).Select(change => Plain(Path.GetFileNameWithoutExtension(change.Path))).ToHashSet(StringComparer.Ordinal);
+        var files = workspace.Changes.Select(change => Plain(Path.GetFileNameWithoutExtension(change.Path))).ToHashSet(StringComparer.Ordinal);
+        // A type without a file of its own is in the file of the product, such as Payments.psm1 for the classes of PowerShell.
+        bool Created(string type) => files.Contains(Plain(type)) ? created.Contains(Plain(type)) : created.Contains(Plain(workspace.Product));
+        var elements = projection.Symbols.Where(symbol => Created(symbol.Type)).Select(symbol => symbol.Element).Distinct().ToArray();
         if (elements.Length == 0) return null;
         var file = Path.Combine(folder, DesignAgreement.FileName);
         DesignAgreement? before;

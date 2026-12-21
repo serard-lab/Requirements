@@ -10,6 +10,8 @@
     <!-- <version>/<profile>/Golden/<fixture>/: the expected output of each profile. Names keep their folders; on
          Windows they have \ separators, which the verifier accepts. Without WithCulture, a name such as
          AcMap001Test.php could go to a satellite assembly for a culture. -->
+    <!-- The reader of declarations that rac design inspect runs with the PHP of the toolchain, for php. -->
+    <EmbeddedResource Include="Reader/declarations.php" LogicalName="RaC.Templates.PHP.declarations.php" />
     <EmbeddedResource Include="**/Golden/**" Exclude="bin/**;obj/**" LogicalName="%(RelativeDir)%(Filename)%(Extension)" WithCulture="false" />
   </ItemGroup>
 </Project>

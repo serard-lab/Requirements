@@ -29,6 +29,7 @@ package Saga {
         }
         port payment : PaymentPort { @Id { id = "order-coordinator-payment"; } }
         port stock : StockPort { @Id { id = "order-coordinator-stock"; } }
+        exhibit state retry : PaymentRetry { @Id { id = "order-coordinator-retry"; } }
     }
 
     part def PaymentAdapter {
@@ -109,6 +110,7 @@ package Saga {
         allocate releaseReservedStock to inventory;
 
         satisfy retryRejectedPaymentOnce by handlePaymentRejection;
+        satisfy reportRejectedAttempt by processPayment;
     }
 
     // ---- What is required of it ----
@@ -127,5 +129,68 @@ package Saga {
         objective {
             verify retryRejectedPaymentOnce;
         }
+        message firstRejection of PaymentRejected from system.payments to system.orders { @Id { id = "retry-only-once-first-rejection"; } }
+        message retry of RequestPayment from system.orders to system.payments { @Id { id = "retry-only-once-retry"; } }
+        message sameRejectionAgain of PaymentRejected from system.payments to system.orders { @Id { id = "retry-only-once-same-rejection-again"; } }
+        first firstRejection then retry;
+        first retry then sameRejectionAgain;
+    }
+
+    verification <'AC-RETRY-002'> releaseWithoutRetry {
+        doc /* With retry disabled, the first rejection is final at once: the stock is released, and no payment is requested again. */
+        @Id { id = "SAGA:AC-RETRY-002"; }
+        subject system : OrderSystem;
+        objective {
+            verify retryRejectedPaymentOnce;
+        }
+        message rejection of PaymentRejected from system.payments to system.orders { @Id { id = "release-without-retry-rejection"; } }
+        message release of ReleaseStock from system.orders to system.inventory { @Id { id = "release-without-retry-release"; } }
+        first rejection then release;
+    }
+
+    requirement <'REQ-013'> reportRejectedAttempt {
+        doc /* When a payment is rejected, the system shall report the rejection with the attempt that it is about. */
+        @Id { id = "SAGA:REQ-013"; }
+        subject system : OrderSystem;
+    }
+
+    verification <'AC-REJECT-001'> rejectionNamesItsAttempt {
+        doc /* The second attempt of an order is rejected: the rejection names attempt 2. */
+        @Id { id = "SAGA:AC-REJECT-001"; }
+        subject system : OrderSystem;
+        objective {
+            verify reportRejectedAttempt;
+        }
+        message secondAttempt of RequestPayment from system.orders to system.payments { @Id { id = "rejection-names-its-attempt-second-attempt"; } }
+        message rejection of PaymentRejected from system.payments to system.orders { @Id { id = "rejection-names-its-attempt-rejection"; } }
+        first secondAttempt then rejection;
+    }
+
+    state def PaymentRetry {
+        doc /* How the coordinator answers the rejections of one order. */
+        @Id { id = "def-payment-retry"; }
+        in paymentRetry : Boolean {
+            doc /* Whether a first rejection is retried before it is final, as the coordinator says. */
+            @Id { id = "payment-retry-enabled"; }
+        }
+        entry; then charging;
+        state charging { @Id { id = "payment-retry-charging"; } }
+        state retrying { @Id { id = "payment-retry-retrying"; } }
+        state released { @Id { id = "payment-retry-released"; } }
+        transition retryOnce
+            first charging
+            accept rejection : PaymentRejected
+            if paymentRetry and rejection.attempt == 1
+            then retrying { @Id { id = "payment-retry-retry-once"; } }
+        transition releaseAtOnce
+            first charging
+            accept rejection : PaymentRejected
+            if not paymentRetry
+            then released { @Id { id = "payment-retry-release-at-once"; } }
+        transition releaseAfterRetry
+            first retrying
+            accept rejection : PaymentRejected
+            if rejection.attempt == 2
+            then released { @Id { id = "payment-retry-release-after-retry"; } }
     }
 }

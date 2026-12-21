@@ -1,0 +1,11 @@
+{
+  "name": "rac-declarations",
+  "version": "1.0.0",
+  "description": "Writes the declarations of TypeScript sources as JSON, for rac design inspect.",
+  "private": true,
+  "type": "module",
+  "license": "MIT",
+  "dependencies": {
+    "typescript": "6.0.3"
+  }
+}

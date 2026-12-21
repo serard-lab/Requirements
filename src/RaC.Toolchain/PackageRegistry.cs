@@ -41,7 +41,8 @@ public sealed partial class PackageRegistry
         [.. Items(Feed).SelectMany(item => item is DirectoryInfo folder && !EntryName().IsMatch(item.Name)
             // PowerShell finds a module in <name>/<version>.
             ? Items(folder.FullName).Select(version => new RegistryPackage(item.Name, version.Name))
-            : EntryName().Match(item.Name) is { Success: true } match ? [new(match.Groups[1].Value, match.Groups[2].Value)] : [])];
+            : (EntryName().Match(item.Name) is { Success: true } match ? match : NuGetName().Match(item.Name)) is { Success: true } found
+                ? [new(found.Groups[1].Value, found.Groups[2].Value)] : [])];
 
     /// <summary>Puts a copy of a registry in the workspace, in place of the previous one. Without a registry, the copy is empty.</summary>
     public static void CopyTo(string workspace, PackageRegistry? registry)
@@ -148,4 +149,8 @@ public sealed partial class PackageRegistry
     // result-0.1.0, rac-local-result-0.1.0.tgz or result-0.1.0-py3-none-any.whl.
     [GeneratedRegex(@"\A([A-Za-z0-9_][A-Za-z0-9_.-]*?)-([0-9]+\.[A-Za-z0-9_.+-]*?)(?:\.tgz|-[^-]+-[^-]+-[^-]+\.whl)?\z")]
     private static partial Regex EntryName();
+
+    // Contracts.CSharp.0.1.0.nupkg: NuGet reads a folder of packages, each named by its ID, a dot and its version.
+    [GeneratedRegex(@"\A([A-Za-z0-9_][A-Za-z0-9_.-]*?)\.([0-9]+\.[0-9]+\.[0-9]+(?:[-+][A-Za-z0-9_.+-]*)?)\.nupkg\z")]
+    private static partial Regex NuGetName();
 }

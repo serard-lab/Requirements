@@ -32,6 +32,8 @@ public class Rust1100NextestProfile : RustProfile
         new AcceptanceLib(),
         new AcceptanceMain(),
         new ContractTest(),
-        new TestIndex()
+        new TestIndex(),
+        new WireCodec(),
+        new PayloadTests()
     ];
 }

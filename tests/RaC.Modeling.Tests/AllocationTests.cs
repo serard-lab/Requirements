@@ -22,7 +22,7 @@ public sealed class AllocationTests
         var manifest = Fixtures.SagaManifest();
         Assert.AreEqual("system/Saga.sysml", manifest.System);
         CollectionAssert.AreEqual(new[] { "orders", "payments" }, manifest.Plans.Select(plan => plan.Id).ToArray());
-        CollectionAssert.AreEqual(new[] { "csharp", "rust" }, manifest.Plans[0].Targets.ToArray());
+        CollectionAssert.AreEqual(new[] { "csharp", "rust", "typescript" }, manifest.Plans[0].Targets.ToArray());
         CollectionAssert.AreEqual(new[] { "part-payments" }, manifest.Plans[1].Usages.Select(usage => usage.Id).ToArray());
         Assert.AreEqual(PlanManifest.RealizedByComponent, manifest.Plans[0].Realization);
         CollectionAssert.AreEqual(new[] { "item-request-payment", "item-payment-rejected" }, manifest.Packages.Single().Items.Select(item => item.Id).ToArray());
@@ -192,13 +192,13 @@ public sealed class AllocationTests
         var allocation = Fixtures.SagaAllocation(manifest: text => text.ReplaceOnce(Inventory, "external: []"));
         var part = Single(allocation, "no-disposition");
         Assert.AreEqual("Saga::OrderSystem::inventory is a part of the system, and the manifest says nothing of it.", part.Message);
-        Assert.AreEqual("models/system/Saga.sysml(77,14)", part.Location);
+        Assert.AreEqual("models/system/Saga.sysml(78,14)", part.Location);
         StringAssert.Contains(part.Resolution, "'part-inventory'");
 
         allocation = Fixtures.SagaAllocation(Fixtures.SagaSystem, text => text.ReplaceOnce("        allocate handlePaymentRejection to orders;\n", ""));
         var action = Single(allocation, "unallocated");
         Assert.AreEqual("The action Saga::OrderSystem::handlePaymentRejection is allocated to no part, so nothing is responsible for it.", action.Message);
-        Assert.AreEqual("models/system/Saga.sysml(89,16)", action.Location);
+        Assert.AreEqual("models/system/Saga.sysml(90,16)", action.Location);
 
         allocation = Fixtures.SagaAllocation(Fixtures.SagaSystem, text => text.ReplaceOnce("            @Call { operation = \"SAGA:OP-HANDLE\"; }\n", ""));
         StringAssert.StartsWith(Single(allocation, "no-binding").Message, "The action Saga::OrderSystem::handlePaymentRejection is allocated to software, and the model does not say how");
@@ -225,7 +225,7 @@ public sealed class AllocationTests
         var directions = allocation.Diagnostics.Where(diagnostic => diagnostic.Code == "flow-direction").ToArray();
         Assert.AreEqual(2, directions.Length);
         Assert.AreEqual("The flow requestPayment starts from payments.orders.request, which payments receives: it is 'in' there.", directions[0].Message);
-        Assert.AreEqual("flow-ends@1.1.0", directions[0].Rule);
+        Assert.AreEqual("flow-ends@1.2.0", directions[0].Rule);
         CollectionAssert.AreEqual(new[] { "payments", "orders" }, directions[0].Plans.ToArray());
 
         // Another message than the one that the port takes.

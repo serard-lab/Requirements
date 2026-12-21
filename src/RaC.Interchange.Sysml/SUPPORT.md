@@ -2,7 +2,7 @@
 
 RaC.Interchange.Sysml reads a subset of the SysML v2 textual notation, the one that `rac design` maps. Reading a file is no claim of conformance: a declaration outside the subset stays in the source, is reported as information (`sysml-unsupported`) and nothing is derived from it.
 
-The reader is version 1.1.0 (`SysmlReader.Version`). A baseline records the version that accepted it. Version 1.1.0 reads a metadata value that names an element, and checks `Rac::Requirement`.
+The reader is version 1.2.0 (`SysmlReader.Version`). A baseline records the version that accepted it. Version 1.1.0 reads a metadata value that names an element, and checks `Rac::Requirement`. Version 1.2.0 reads states, transitions, messages and successions, which 1.1.0 skipped.
 
 ## What is read
 
@@ -21,6 +21,11 @@ The reader is version 1.1.0 (`SysmlReader.Version`). A baseline records the vers
 | `allocate a.b to c.d;` | An allocation between two feature chains. |
 | `satisfy requirement by part;`, `assert satisfy ...` | The requirement and what satisfies it. |
 | `verify requirement;` in a verification | The requirement that the case verifies. |
+| `state def`, `state`, `exhibit state` | A state definition, its states, and the state usage of a part that exhibits one. |
+| `entry; then charging;` | The state that a state definition starts in. |
+| `transition retryOnce first charging accept rejection : PaymentRejected if paymentRetry then retrying;` | A transition between two states of its definition, the type of what it accepts and the name of the parameter, and its guard as text. |
+| `message retry of RequestPayment from system.orders to system.payments;` | A message of a scenario, its payload and both ends as feature chains, as for a flow. |
+| `first retry then sameRejectionAgain;`, `succession name first a then b;` | The order of two messages of a scenario. |
 | A name between apostrophes, such as `'part'` | A name that is a reserved word of SysML. |
 
 A name is resolved from its namespace outwards, through what each namespace inherits and imports. A feature chain such as `orders.payment.request` is resolved step by step through the type of each feature, with the conjugation of the port that it crosses.
@@ -33,6 +38,7 @@ A name is resolved from its namespace outwards, through what each namespace inhe
 | `sysml-unresolved` | A name, a type, a step of a feature chain or an attribute of a metadata definition is not found, or is not what its place needs. |
 | `sysml-duplicate-name` | Two members of one namespace have the same name. |
 | `sysml-duplicate-id`, `sysml-invalid-id` | Two elements have the same `Rac::Id`, one element has two, or an ID is not made of words of letters, digits, `-` and `_` with `:` between them, such as `part-orders` or `SAGA:REQ-006`. |
+| `sysml-unresolved` (behavior) | The ends of a transition or of an entry are not states, or the ends of a succession are not messages. |
 | `sysml-metadata` | `Rac::Call` or `Rac::Message` is not on an action usage, or lacks a value. `Rac::Requirement` is not on a requirement usage, or a value of it is not a literal of the enumeration of its attribute, such as `Priority::Could` for `priority`, or not a string for `version` and `rationale`. |
 
 Every diagnostic has the path of its file from the root of the workspace, the line and the column.
@@ -41,7 +47,7 @@ A metadata usage with `about` is refused: write it in the body of the element th
 
 ## What is outside the subset
 
-States, transitions, successions, calculations, constraints and their expressions, connections and interfaces, views, variants, individuals, time slices and the KerML layer are skipped whole. An expression that is not a literal is kept as text and never evaluated. KPAR and JSON interchange are not read.
+Entry, exit and do actions of a state, a transition without `first` or `then`, an `accept` with `via`, `at` or `after`, a succession between other things than messages (such as `first start;` in an action), calculations, constraints and their expressions, connections and interfaces, views, variants, individuals, time slices and the KerML layer are skipped whole. An expression that is not a literal is kept as text and never evaluated. KPAR and JSON interchange are not read.
 
 ## The libraries
 
@@ -67,6 +73,6 @@ An element of a library is never edited. A name inside a comment or a `doc` is t
 
 ## How it is checked
 
-`scripts/Test-ModelInterchange.ps1` gives the same files to `rac design facts` and to SysML2Tools 0.3.0, a tool that shares no code with RaC, and compares the facts that both state: declarations, types, directions, multiplicities, imports, metadata, the ends of flows, allocations, satisfactions and verifications. On the Saga fixture, both accept the system and the 196 facts are the same, the values of `@Requirement` included. On a copy with an unresolved type, both refuse it at the same line and column.
+`scripts/Test-ModelInterchange.ps1` gives the same files to `rac design facts` and to SysML2Tools 0.3.0, a tool that shares no code with RaC, and compares the facts that both state: declarations, types, directions, multiplicities, imports, metadata, the ends of flows and messages, allocations, satisfactions, verifications, the states that transitions join, their guards (without spaces, which the tool drops), entries and successions. On the Saga fixture, both accept the system and the 244 facts are the same, the values of `@Requirement` and the behavior included. The tool resolves the names of a guard, so a guard must name what its state definition declares, such as `in paymentRetry : Boolean;`. On a copy with an unresolved type, both refuse it at the same line and column.
 
-The tool keeps as text, and does not resolve, the type of a conjugated port, the payload of a flow, the metadata in the body of a flow, specializations and aliases. RaC's facts about those are compared with nothing. A second independent reader, such as the OMG pilot implementation, has not been run.
+The tool keeps as text, and does not resolve, the type of a conjugated port, the payload of a flow or a message, what a transition accepts, specializations and aliases, and drops the metadata in the body of a flow, a message or a transition. RaC's facts about those are compared with nothing. A second independent reader, such as the OMG pilot implementation, has not been run.

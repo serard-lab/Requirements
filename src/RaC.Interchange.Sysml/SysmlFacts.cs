@@ -32,6 +32,21 @@ public static class SysmlFacts
                     if (element.Source != null && element.Target != null)
                         facts.Add($"flow {name ?? element.Owner?.QualifiedName} {element.Source} {element.Target} {element.Payload?.QualifiedName}");
                     break;
+                case "message":
+                    if (element.Source != null && element.Target != null)
+                        facts.Add($"message {name ?? element.Owner?.QualifiedName} {element.Source} {element.Target} {element.Payload?.QualifiedName}");
+                    break;
+                case "transition":
+                    if (element.Source != null && element.Target != null)
+                        facts.Add($"transition {name ?? element.Owner?.QualifiedName} {element.Source.Last.QualifiedName} {element.Target.Last.QualifiedName} {element.Payload?.QualifiedName}");
+                    if (element.Value != null) facts.Add($"guard {name ?? element.Owner?.QualifiedName} {element.Value.Text}");
+                    break;
+                case "entry":
+                    if (element.Target != null) facts.Add($"entry {element.Owner?.QualifiedName} {element.Target.Last.QualifiedName}");
+                    break;
+                case "succession":
+                    if (element.Source != null && element.Target != null) facts.Add($"succession {element.Owner?.QualifiedName} {element.Source.Last.QualifiedName} {element.Target.Last.QualifiedName}");
+                    break;
                 case "allocate":
                     if (element.Source != null && element.Target != null) facts.Add($"allocate {element.Source.Last.QualifiedName} {element.Target.Last.QualifiedName}");
                     break;

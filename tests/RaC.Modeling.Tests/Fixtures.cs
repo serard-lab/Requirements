@@ -93,7 +93,22 @@ internal sealed class TestDirectory : IDisposable
         return target;
     }
 
-    public void Dispose() => Directory.Delete(Root, recursive: true);
+    // A process that a test started, such as pwsh, may hold a file for a moment after it exits.
+    public void Dispose()
+    {
+        for (var attempt = 1; ; attempt++)
+        {
+            try
+            {
+                Directory.Delete(Root, recursive: true);
+                return;
+            }
+            catch (Exception error) when (error is IOException or UnauthorizedAccessException && attempt < 10)
+            {
+                Thread.Sleep(200 * attempt);
+            }
+        }
+    }
 }
 
 /// <summary>A copy of the Saga workspace that a test can change.</summary>

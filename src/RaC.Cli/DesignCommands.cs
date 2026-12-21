@@ -8,6 +8,11 @@ using RaC.Modeling.Transformations;
 using RaC.Scaffold;
 using RaC.Scaffold.Files;
 using RaC.Templates.CSharp;
+using RaC.Templates.PHP;
+using RaC.Templates.PowerShell;
+using RaC.Templates.Python;
+using RaC.Templates.Rust;
+using RaC.Templates.TypeScript;
 
 /// <summary>
 /// rac design: from a system written in SysML to one UML design per software unit, and from an accepted design to a
@@ -23,16 +28,17 @@ internal static class DesignCommands
                                                       show what the designs would change since the accepted baseline, and
                                                       the token of that proposal. --diff lists each field and each file.
                                                       --out also writes the UML files, the trace and the views to a folder
-                                                      of your choice, for another tool
+                                                      of your choice, for another tool, with .rac-uml.json, what they hold
         rac design generate <manifest> --plan <name> --target csharp [--diff] [--json] [--out <dir>]
                                                       show the files that an accepted design gives in a language: the product
                                                       of the plan, a failing test per verification case, and each shared
                                                       package that it imports as a product of its own. Nothing is written
-        rac design inspect <manifest> --from csharp --plan <name> [--diff] [--json] [--out <dir>]
+        rac design inspect <manifest> --from csharp --plan <name> [--diff] [--json] [--out <dir>] [--decide <subject>=rename]...
                                                       read the C# that someone changed since it was generated, without
                                                       building it, and tell what it asks of the design: a proposal for the
                                                       owner of each fact, or a finding that names the decision. --diff adds
-                                                      who else each change concerns and every file. Nothing is written
+                                                      who else each change concerns and every file. --decide takes an
+                                                      ambiguous finding as a rename, which keeps the ID. Nothing is written
         rac design inspect <manifest> --from uml --plan <name> --in <dir> [--diff] [--json]
                                                       the same for the UML files of a folder, such as those that rac design
                                                       derive --out wrote and another tool changed
@@ -45,14 +51,20 @@ internal static class DesignCommands
                                                       read a ReqIF file that a requirements tool changed, and tell what it asks
                                                       of the system: a new name, text or classification of a requirement is a
                                                       proposal; anything else is a finding that names the decision
-        rac design apply <manifest> [--proposal <token>] [--json] [--out <dir>] [--in <dir|file>]
+        rac design apply <manifest> [--proposal <token>] [--json] [--out <dir>] [--in <dir|file>] [--decide <subject>=rename]...
                                                       with the token of rac design derive, or none: write the derived files
                                                       under .rac/models, and accept them as the baseline. With the token of
                                                       rac design generate: write those workspaces. Your files are never changed.
                                                       With the token of rac design inspect: change the system text or the
                                                       refinement file of the plan where the proposals say, derive again and
-                                                      accept the result. A failure gives every file its bytes back
+                                                      accept the result, with the --decide of the inspection. A failure gives
+                                                      every file its bytes back
         rac design facts <manifest> [--uml]           the resolved facts of the system, or of the designs, one per line
+        rac design serve <manifest> [--code <dir>]    serve the designs to an editor over stdio, as rac design derive derives
+                                                      them, unsaved SysML included: the views, the trace of each requirement
+                                                      to the code and the tests of the workspaces under --code (the root of
+                                                      the system workspace by default), and back, and renames as reviewed
+                                                      proposals. It writes no file
           exit codes: 0 clean, 1 pending changes, 2 invalid inputs, 3 conflicts
         """;
 
@@ -67,8 +79,8 @@ internal static class DesignCommands
     public static int Run(string[] args)
     {
         var options = new Options(args[1..]);
-        var command = options.Word() ?? throw new ArgumentException("Give a command: rac design check, derive, generate, inspect, export, apply or facts.");
-        if (command is not ("check" or "derive" or "generate" or "inspect" or "export" or "apply" or "facts")) throw new ArgumentException($"'{command}' is not a command of rac design. See rac --help.");
+        var command = options.Word() ?? throw new ArgumentException("Give a command: rac design check, derive, generate, inspect, export, apply, facts or serve.");
+        if (command is not ("check" or "derive" or "generate" or "inspect" or "export" or "apply" or "facts" or "serve")) throw new ArgumentException($"'{command}' is not a command of rac design. See rac --help.");
         var manifest = options.Word() ?? throw new ArgumentException($"Give the manifest: rac design {command} models/plans.yaml.");
         var json = options.Flag("--json");
         return command switch
@@ -79,8 +91,24 @@ internal static class DesignCommands
             "inspect" => Inspect(options, manifest, json),
             "export" => Export(options, manifest, json),
             "apply" => Apply(options, manifest, json),
+            "serve" => Serve(options, manifest, json),
             _ => Facts(options, manifest)
         };
+    }
+
+    // Standard output carries the protocol: everything else goes to standard error.
+    private static int Serve(Options options, string manifest, bool json)
+    {
+        var code = options.Value("--code");
+        options.End();
+        if (json) throw new ArgumentException("rac design serve speaks JSON-RPC: --json has no use there.");
+        if (!File.Exists(manifest)) throw new FileNotFoundException($"There is no manifest at {manifest}. A system workspace has one, such as models/plans.yaml.", manifest);
+        var server = new RaC.Modeling.Design.Server.DesignServer(Console.OpenStandardInput(), Console.OpenStandardOutput(), Console.Error, manifest)
+        {
+            Code = code == null ? null : Path.GetFullPath(code)
+        };
+        server.RunAsync().GetAwaiter().GetResult();
+        return 0;
     }
 
     private static int Check(Options options, string manifest, bool json)
@@ -144,7 +172,9 @@ internal static class DesignCommands
         var proposal = options.Value("--proposal");
         var output = options.Value("--out");
         var input = options.Value("--in");
+        var decisions = options.Values("--decide");
         options.End();
+        if (decisions.Count > 0 && (proposal == null || !DesignInspector.IsProposal(proposal))) throw new ArgumentException("--decide is for the token of rac design inspect, with the decisions that the inspection was given.");
         if (input != null && (proposal == null || DesignInspector.Selection(proposal)?.From is not (DesignInspector.Uml or DesignInspector.Reqif)))
             throw new ArgumentException($"--in is for the token of rac design inspect --from {DesignInspector.Uml} or --from {DesignInspector.Reqif}.");
         ApplyResult result;
@@ -153,7 +183,7 @@ internal static class DesignCommands
         {
             var (_, from) = DesignInspector.Selection(proposal) ?? throw new ArgumentException($"'{proposal}' is not a token of rac design inspect.");
             // This apply writes inputs: it reads them itself, after it has undone an apply that did not end.
-            result = DesignInspector.Apply(manifest, proposal, Source(from, output, input));
+            result = DesignInspector.Apply(manifest, proposal, Decided(Source(from, output, input), decisions));
             workspace = DesignWorkspace.Load(manifest);
         }
         else if (proposal != null && DesignGenerator.IsProposal(proposal))
@@ -222,11 +252,12 @@ internal static class DesignCommands
         var from = options.Value("--from") ?? throw new ArgumentException($"Give the side to read with --from: csharp, {DesignInspector.Uml} or {DesignInspector.Reqif}.");
         var output = options.Value("--out");
         var input = options.Value("--in");
+        var decisions = options.Values("--decide");
         options.End();
         // A requirements tool holds the requirements of the whole system, which no plan owns.
         if (from == DesignInspector.Reqif && given != null) throw new ArgumentException($"--plan is for csharp and {DesignInspector.Uml}: a ReqIF file holds the requirements of the whole system.");
         var plan = from == DesignInspector.Reqif ? DesignInspector.System : given ?? throw new ArgumentException("Give the plan with --plan, such as --plan Orders.");
-        var source = Source(from, output, input);
+        var source = Decided(Source(from, output, input), decisions);
         var inspection = DesignInspector.Preview(DesignWorkspace.Load(manifest), plan, source);
         if (json)
             Print(new
@@ -262,7 +293,7 @@ internal static class DesignCommands
             else if (inspection.Token != null)
             {
                 Console.WriteLine($"proposal: {inspection.Token}");
-                Console.WriteLine($"Nothing was written. Review, then: rac design apply {manifest} --proposal {inspection.Token}{(output == null ? "" : $" --out \"{output}\"")}{(input == null ? "" : $" --in \"{input}\"")}");
+                Console.WriteLine($"Nothing was written. Review, then: rac design apply {manifest} --proposal {inspection.Token}{(output == null ? "" : $" --out \"{output}\"")}{(input == null ? "" : $" --in \"{input}\"")}{string.Concat(decisions.Select(decision => $" --decide {decision}"))}");
             }
             else if (inspection.Status != DesignStatus.Invalid) Console.WriteLine($"{inspection.Findings.Count} findings, and nothing that RaC can write: each one names what resolves it.");
         }
@@ -288,6 +319,16 @@ internal static class DesignCommands
         return (int)result.Status;
     }
 
+    // The renames that someone decided, as --decide <subject>=rename gives them.
+    private static InspectionSource Decided(InspectionSource source, IReadOnlyList<string> decisions)
+    {
+        var renamed = new HashSet<string>(StringComparer.Ordinal);
+        foreach (var decision in decisions)
+            renamed.Add(decision.Split('=') is [{ Length: > 0 } subject, "rename"] ? subject
+                : throw new ArgumentException($"'{decision}' is not a decision that RaC takes: give --decide <subject>=rename, with the subject of an ambiguous finding."));
+        return source with { Renamed = renamed };
+    }
+
     // The sides that rac design inspect reads. The other languages come one at a time, each with its own evidence.
     private static InspectionSource Source(string from, string? output, string? input)
     {
@@ -302,23 +343,30 @@ internal static class DesignCommands
             return new ReqifFile(input ?? throw new ArgumentException("Give the ReqIF file with --in, such as the one that rac design export --reqif wrote."));
         }
         if (input != null) throw new ArgumentException($"--in is for --from {DesignInspector.Uml} and --from {DesignInspector.Reqif}. The workspaces of code are read from --out, or from the root of the system workspace.");
-        if (from != "csharp")
-            throw new ArgumentException(PlanManifest.KnownTargets.Contains(from) ? $"rac design inspect reads csharp, {DesignInspector.Uml} and {DesignInspector.Reqif} only in this version of RaC. PLAN.RAC.MODELING.md adds the other languages one at a time."
-                : $"'{from}' is not a side that rac design inspect reads: csharp, {DesignInspector.Uml} or {DesignInspector.Reqif}.");
-        var pack = new ScaffolderBuilder().AddPack<CSharpPack>().Build().Pack(from);
-        return new CSharpCode(product => $"{product}.{pack.Folder}", CSharpTransformer.Suffix, output);
+        if (!PlanManifest.KnownTargets.Contains(from))
+            throw new ArgumentException($"'{from}' is not a side that rac design inspect reads: {string.Join(", ", Readable)}, {DesignInspector.Uml} or {DesignInspector.Reqif}.");
+        var pack = Scaffolder().Pack(from);
+        if (from == "csharp") return new CSharpCode(product => $"{product}.{pack.Folder}", CSharpTransformer.Suffix, output);
+        return CodeReaders.For(from, product => $"{product}.{pack.Folder}", output)
+            ?? throw new ArgumentException($"rac design inspect reads {string.Join(", ", Readable)}, {DesignInspector.Uml} and {DesignInspector.Reqif} in this version of RaC, not {from} yet. PLAN.RAC.MODELING.md adds the other languages one at a time.");
     }
 
-    // The profile of each language that rac design generates. The others come one at a time, each with its own evidence.
+    // The languages whose code rac design inspect reads.
+    private static readonly string[] Readable = ["csharp", .. PlanManifest.KnownTargets.Where(target => CodeReaders.For(target, _ => "", null) != null)];
+
+    // The profile of each language that rac design generates: the default one of its pack, which writes the product.
+    // C# keeps rac scaffold's default, which writes only tests, and has a profile of its own for a product.
     private static Generation Preview(DesignWorkspace workspace, string plan, string target, string? output)
     {
-        if (target != "csharp")
-            throw new ArgumentException(PlanManifest.KnownTargets.Contains(target) ? $"rac design generate writes csharp only in this version of RaC. A plan may select {target} already: PLAN.RAC.MODELING.md adds the other languages one at a time."
-                : $"'{target}' is not a language of RaC: {string.Join(", ", PlanManifest.KnownTargets)}.");
-        var scaffolder = new ScaffolderBuilder().AddPack<CSharpPack>().Build();
+        if (!PlanManifest.KnownTargets.Contains(target)) throw new ArgumentException($"'{target}' is not a language of RaC: {string.Join(", ", PlanManifest.KnownTargets)}.");
+        var scaffolder = Scaffolder();
         var pack = scaffolder.Pack(target);
-        return DesignGenerator.Preview(workspace, plan, target, scaffolder.Profile(target, "csharp15", "product"), product => $"{product}.{pack.Folder}", output);
+        var profile = target == "csharp" ? scaffolder.Profile(target, "csharp15", "product") : scaffolder.Profile(target);
+        return DesignGenerator.Preview(workspace, plan, target, profile, product => $"{product}.{pack.Folder}", output);
     }
+
+    private static Scaffolder Scaffolder() => new ScaffolderBuilder().AddPack<CSharpPack>().AddPack<PhpPack>().AddPack<PowerShellPack>().AddPack<PythonPack>()
+        .AddPack<RustPack>().AddPack<TypeScriptPack>().Build();
 
     private static int Facts(Options options, string manifest)
     {

@@ -9,6 +9,8 @@
     <ProjectReference Include="../RaC.Scaffold/RaC.Scaffold.csproj" />
     <!-- A module's C# types are written by the C# pack's transformer, under the namespace of the module. -->
     <ProjectReference Include="../RaC.Templates.CSharp/RaC.Templates.CSharp.csproj" />
+    <!-- The reader of declarations that rac design inspect runs with the pwsh of the toolchain, for powershell. -->
+    <EmbeddedResource Include="Reader/declarations.ps1" LogicalName="RaC.Templates.PowerShell.declarations.ps1" />
     <!-- The golden files are output to compare with, not sources of this project: a module holds C# types. -->
     <Compile Remove="**/Golden/**" />
     <!-- <version>/<profile>/Golden/<fixture>/: the expected output of each profile. Names keep their folders; on

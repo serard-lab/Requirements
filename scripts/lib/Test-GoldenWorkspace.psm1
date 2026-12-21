@@ -41,6 +41,32 @@ function Get-WorkspaceLinter {
     foreach ($linter in $script:linters[$Target]) { if ($linter) { , [string[]]$linter } }
 }
 
+function Invoke-WorkspaceLinter {
+    <#
+    .SYNOPSIS
+    Runs each linter of a workspace's target in its container with rac run, and returns one object per linter: its
+    command, whether it accepted the workspace, and what it wrote.
+    .PARAMETER Rac
+    The rac executable.
+    .PARAMETER Workspace
+    The workspace, with its rac.toolchain.json.
+    .PARAMETER Version
+    The version of the toolchain, such as 8.5. Optional: the default one of rac.toolchain.json.
+    #>
+    [CmdletBinding()]
+    param(
+        [Parameter(Mandatory)][string]$Rac,
+        [Parameter(Mandatory)][string]$Workspace,
+        [string]$Version
+    )
+    $toolchain = Get-Content -LiteralPath ([IO.Path]::Combine($Workspace, 'rac.toolchain.json')) -Raw | ConvertFrom-Json
+    foreach ($linter in Get-WorkspaceLinter -Target $toolchain.target) {
+        $arguments = @('run', '--workspace', $Workspace) + @(if ($Version) { '--version', $Version }) + '--' + $linter
+        $lint = @(& $Rac @arguments 2>&1 | ForEach-Object { "$_" })
+        [pscustomobject]@{ Linter = $linter[0..1] -join ' '; Passed = $LASTEXITCODE -eq 0; Output = $lint }
+    }
+}
+
 function Find-GoldenWorkspace {
     <#
     .SYNOPSIS
@@ -223,12 +249,10 @@ function Test-GoldenWorkspace {
                     elseif (-not "$($test.Message)".Contains("$($test.Name) $dash ")) { $problems += "${at}$($test.Name) failed with '$($test.Message)', not with its reason." }
                 }
                 foreach ($group in $ran | Group-Object Name | Where-Object Count -gt 1) { $problems += "${at}$($group.Name) ran $($group.Count) times." }
-                foreach ($linter in Get-WorkspaceLinter -Target $toolchain.target) {
-                    $arguments = @('run', '--workspace', $copy) + @(if ($version) { '--version', $version }) + '--' + $linter
-                    $lint = @(& $Rac @arguments 2>&1 | ForEach-Object { "$_" })
-                    if ($LASTEXITCODE -ne 0) {
-                        $problems += "${at}$($linter[0..1] -join ' ') does not accept the workspace."
-                        $output += $lint
+                foreach ($lint in Invoke-WorkspaceLinter -Rac $Rac -Workspace $copy -Version $version) {
+                    if (-not $lint.Passed) {
+                        $problems += "${at}$($lint.Linter) does not accept the workspace."
+                        $output += $lint.Output
                     }
                 }
             }
@@ -253,4 +277,4 @@ function Test-GoldenWorkspace {
     $global:LASTEXITCODE = 0
 }
 
-Export-ModuleMember -Function 'Get-WorkspaceLinter', 'Find-GoldenWorkspace', 'Read-TestResult', 'Test-GoldenWorkspace'
+Export-ModuleMember -Function 'Get-WorkspaceLinter', 'Invoke-WorkspaceLinter', 'Find-GoldenWorkspace', 'Read-TestResult', 'Test-GoldenWorkspace'

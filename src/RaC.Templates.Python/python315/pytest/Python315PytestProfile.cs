@@ -29,6 +29,8 @@ public class Python315PytestProfile : PythonProfile
         new TypedMarker(),
         new Catalogue(),
         new Conftest(),
-        new ContractTest()
+        new ContractTest(),
+        new WireCodec(),
+        new PayloadTests()
     ];
 }

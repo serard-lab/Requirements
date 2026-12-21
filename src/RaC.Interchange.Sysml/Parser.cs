@@ -44,6 +44,8 @@ internal sealed class SyntaxNode
     public List<SyntaxNode> Members = [];
     /// <summary>The values that a metadata usage gives.</summary>
     public List<(Token Name, ValueSyntax Value)> Values = [];
+    /// <summary>The parameter that a transition names for what it accepts, such as rejection.</summary>
+    public Token? Accepted;
     /// <summary>The text of a doc, or the first words of what was skipped.</summary>
     public string? Text;
     /// <summary>For a doc: the place of its comment, from /* to */.</summary>
@@ -63,7 +65,7 @@ internal sealed class SyntaxError(string message, SourceSpan span) : Exception(m
 internal sealed class Parser(List<Token> tokens, List<SysmlDiagnostic> diagnostics)
 {
     // The usages and definitions that the reader keeps. A def of the last two does not exist.
-    private static readonly HashSet<string> Declared = ["part", "item", "attribute", "port", "action", "enum", "requirement", "verification", "metadata", "subject", "objective"];
+    private static readonly HashSet<string> Declared = ["part", "item", "attribute", "port", "action", "enum", "requirement", "verification", "metadata", "subject", "objective", "state"];
     private static readonly HashSet<string> WithoutDefinition = ["subject", "objective"];
 
     /// <summary>The words that SysML keeps for itself. One of them is a name only between apostrophes.</summary>
@@ -156,6 +158,12 @@ internal sealed class Parser(List<Token> tokens, List<SysmlDiagnostic> diagnosti
         if (Word("assert") && Next.Is("satisfy")) position++;
         if (Word("satisfy")) return Finish(Satisfy(node), start);
         if (Word("verify")) return Finish(Verify(node), start);
+        // Behavior: the states of a state definition, its transitions, the messages of a scenario and their order.
+        if (Word("exhibit") && Next.Is("state")) position++;
+        if (Word("entry") && Next.Is(";") && position + 2 < tokens.Count && tokens[position + 2] is { Kind: TokenKind.Word, Text: "then" }) return Finish(Entry(node), start);
+        if (Word("transition")) return Finish(Transition(node), start);
+        if (Word("message") && !Next.Is("def")) return Finish(Flow(node), start);
+        if (Word("first") || Word("succession") && !Next.Is("def")) return Succession(node, start) is { } succession ? Finish(succession, start) : Unsupported(node, start);
         if (Word("ref") && (Next.Kind == TokenKind.Word && Declared.Contains(Next.Text) || Next.IsName && !IsReserved(Next) || Next.Is("<") || Next.Is(":>>")))
             (node.IsReference, position) = (true, position + 1);
         if (Current.Kind == TokenKind.Word && Declared.Contains(Current.Text))
@@ -351,6 +359,92 @@ internal sealed class Parser(List<Token> tokens, List<SysmlDiagnostic> diagnosti
         }
         ExpectWord("to");
         node.To = Chain("the feature that the flow ends at");
+        Body(node);
+        return node;
+    }
+
+    // entry; then waiting; names the state that a state definition starts in.
+    private SyntaxNode Entry(SyntaxNode node)
+    {
+        node.Keyword = Take().Text;
+        Expect(";");
+        ExpectWord("then");
+        node.To = Chain("the state that is entered first");
+        Body(node);
+        return node;
+    }
+
+    // transition name first source accept parameter : Type if guard then target;
+    private SyntaxNode Transition(SyntaxNode node)
+    {
+        node.Keyword = Take().Text;
+        if (Current.Is("<")) ShortName(node);
+        if (Current.IsName && !IsReserved(Current)) node.Name = Take();
+        ExpectWord("first");
+        node.From = Chain("the state that the transition leaves");
+        if (Word("accept"))
+        {
+            position++;
+            if (Current.IsName && !IsReserved(Current) && Next.Is(":"))
+            {
+                node.Accepted = Take();
+                position++;
+            }
+            node.Payload = QualifiedName("the type of what the transition accepts");
+        }
+        if (Word("if"))
+        {
+            position++;
+            node.Value = Guard();
+        }
+        ExpectWord("then");
+        node.To = Chain("the state that the transition enters");
+        Body(node);
+        return node;
+    }
+
+    // A guard, up to then, kept as text: the reader evaluates no expression.
+    private ValueSyntax Guard()
+    {
+        var start = position;
+        var depth = 0;
+        while (Current.Kind != TokenKind.End && !(depth == 0 && (Word("then") || Current.Is(";") || Current.Is("{") || Current.Is("}"))))
+        {
+            if (Current.Is("(") || Current.Is("[")) depth++;
+            else if (Current.Is(")") || Current.Is("]")) depth--;
+            position++;
+        }
+        if (position == start) throw new SyntaxError($"A condition is expected after 'if', not {Describe(Current)}.", Current.Span);
+        return new(SysmlValueKind.Expression, Text(start, position), Cover(tokens[start].Span, tokens[position - 1].Span));
+    }
+
+    // The tokens as they are written: a space only where the text has one.
+    private string Text(int start, int end)
+    {
+        var text = new System.Text.StringBuilder(tokens[start].Text);
+        for (var at = start + 1; at < end; at++) text.Append(tokens[at].Span.Start > tokens[at - 1].Span.End ? " " : "").Append(tokens[at].Text);
+        return text.ToString();
+    }
+
+    // first a then b; or succession name first a then b;. Null for what is outside the subset, such as first start;.
+    private SyntaxNode? Succession(SyntaxNode node, int start)
+    {
+        if (Word("succession"))
+        {
+            position++;
+            if (Current.IsName && !IsReserved(Current)) node.Name = Take();
+        }
+        node.Keyword = "succession";
+        ExpectWord("first");
+        if (!Current.IsName || IsReserved(Current)) return null;
+        node.From = Chain("what comes first");
+        if (!Word("then"))
+        {
+            position = start;
+            return null;
+        }
+        position++;
+        node.To = Chain("what comes next");
         Body(node);
         return node;
     }

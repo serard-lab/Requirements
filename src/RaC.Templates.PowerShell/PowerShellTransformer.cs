@@ -33,7 +33,7 @@ public sealed partial class PowerShellTransformer : ITransformer
     public const string GlobalUsings = "Types/GlobalUsings.g.cs";
 
     // PowerShell sets these itself, so a parameter cannot take their names.
-    private static readonly HashSet<string> Automatic = new(StringComparer.OrdinalIgnoreCase)
+    internal static readonly HashSet<string> Automatic = new(StringComparer.OrdinalIgnoreCase)
     {
         "_", "args", "ConsoleFileName", "EnabledExperimentalFeatures", "Error", "Event", "EventArgs", "EventSubscriber",
         "ExecutionContext", "false", "foreach", "HOME", "Host", "input", "IsCoreCLR", "IsLinux", "IsMacOS", "IsWindows",

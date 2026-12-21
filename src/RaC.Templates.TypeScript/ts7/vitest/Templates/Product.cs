@@ -13,21 +13,29 @@ public class ProductManifest : TypeScriptTemplate
 {
     public const string Sources = "./src/index.ts";
     public const string Compiled = "./dist/index.js";
+    public const string WireSources = $"./src/{WireCodec.Module}.ts";
+    public const string WireCompiled = $"./dist/{WireCodec.Module}.js";
 
     public override IEnumerable<PlannedFile> Plan(TypeScriptWorkspace workspace) =>
-        workspace.Product == null ? [] : [Json($"{workspace.Product.Folder}/package.json", Content(workspace.Product))];
+        workspace.Product == null ? [] : [Json($"{workspace.Product.Folder}/package.json", Content(workspace.Product, WireCodec.Messages(workspace).Count > 0))];
 
-    protected virtual JsonObject Content(TypeScriptProduct product)
+    protected virtual JsonObject Content(TypeScriptProduct product) => Content(product, wire: false);
+
+    /// <param name="wire">Whether the package also exports the codec of its messages, as ./wire.</param>
+    protected virtual JsonObject Content(TypeScriptProduct product, bool wire)
     {
         var package = new JsonObject { ["name"] = product.Package, ["version"] = product.Model.Version };
         if (product.Model.Description.Length > 0) package["description"] = product.Model.Description;
         package["type"] = "module";
         package["exports"] = new JsonObject { ["."] = Sources };
+        if (wire) package["exports"]![WireCodec.Subpath] = WireSources;
         package["files"] = new JsonArray("dist");
+        var compiled = wire ? $" \"exports[.]={Compiled}\" \"exports[{WireCodec.Subpath}]={WireCompiled}\"" : $" \"exports[.]={Compiled}\"";
+        var sources = wire ? $" \"exports[.]={Sources}\" \"exports[{WireCodec.Subpath}]={WireSources}\"" : $" \"exports[.]={Sources}\"";
         package["scripts"] = new JsonObject
         {
-            ["prepack"] = $"tsc --project tsconfig.build.json && npm pkg set \"exports[.]={Compiled}\"",
-            ["postpack"] = $"npm pkg set \"exports[.]={Sources}\""
+            ["prepack"] = $"tsc --project tsconfig.build.json && npm pkg set{compiled}",
+            ["postpack"] = $"npm pkg set{sources}"
         };
         if (product.Dependencies.Count > 0)
             package["dependencies"] = new JsonObject(product.Dependencies.Select(dependency => KeyValuePair.Create(dependency.Package, (JsonNode?)dependency.Version)));

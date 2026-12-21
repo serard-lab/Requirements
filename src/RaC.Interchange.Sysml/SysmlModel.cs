@@ -120,6 +120,9 @@ public sealed class SysmlElement
 
     public SysmlMultiplicity Multiplicity { get; internal set; } = SysmlMultiplicity.One;
 
+    /// <summary>The place of the multiplicity with its brackets, or null when the element is written without one.</summary>
+    public SourceSpan? MultiplicitySpan => Syntax.Multiplicity?.Span;
+
     /// <summary>The definition of what a flow carries, or null.</summary>
     public SysmlElement? Payload { get; internal set; }
 

@@ -118,7 +118,7 @@ public sealed class DerivationTests
         Assert.AreEqual("Charges the order, and reports a rejection with the attempt that it is about.", receiving.Owned("ownedOperation").Single().Owned("ownedComment").Single()["body"]);
         var handler = designs.Correspondences.Single(correspondence => correspondence.Source == "action-process-payment");
         Assert.AreEqual("Payments.uml#payments.handler.part-payments.payment-adapter-orders.payment-port-request", handler.Target);
-        Assert.AreEqual("message-to-handler@1.1.0", handler.Rule);
+        Assert.AreEqual("message-to-handler@1.2.0", handler.Rule);
         Assert.AreEqual(Outcome.Convention, handler.Outcome);
 
         // The retry decision was allocated to orders: nothing of it is here.
@@ -160,12 +160,12 @@ public sealed class DerivationTests
         var call = designs.Correspondences.Single(correspondence => correspondence.Source == "action-handle-payment-rejection");
         Assert.AreEqual("Orders.uml#orders.operation.action-handle-payment-rejection", call.Target);
         Assert.AreEqual("SAGA:OP-HANDLE", call.Binding);
-        Assert.AreEqual("call-to-operation@1.1.0", call.Rule);
+        Assert.AreEqual("call-to-operation@1.2.0", call.Rule);
         CollectionAssert.AreEqual(new[] { "part-orders" }, call.Path.ToArray());
-        Assert.AreEqual("models/system/Saga.sysml(89,16)", call.Location);
+        Assert.AreEqual("models/system/Saga.sysml(90,16)", call.Location);
 
         // The requirement stays in the system, with its statement. The designs hold what realizes it.
-        var requirement = designs.Requirements.Single();
+        var requirement = designs.Requirements.Single(requirement => requirement.Id == "SAGA:REQ-006");
         Assert.AreEqual("SAGA:REQ-006", requirement.Id);
         Assert.AreEqual("REQ-006", requirement.ShortName);
         Assert.AreEqual("Where payment retry is enabled, the system shall retry once before treating rejection as final.", requirement.Text);
@@ -175,7 +175,8 @@ public sealed class DerivationTests
         Assert.IsFalse(designs.Resources.SelectMany(resource => resource.Root.Descendants()).Any(element => element.Name == "retryRejectedPaymentOnce"));
 
         // The verification case is kept, without a verdict.
-        var verification = requirement.Verifications.Single();
+        Assert.HasCount(2, requirement.Verifications);
+        var verification = requirement.Verifications[0];
         Assert.AreEqual("SAGA:AC-RETRY-001", verification.Id);
         Assert.AreEqual("retryOnlyOnce", verification.Name);
         using var report = JsonDocument.Parse(TraceReport.Json(designs));
@@ -185,6 +186,69 @@ public sealed class DerivationTests
         StringAssert.Contains(TraceReport.Markdown(designs),
             "- Satisfied by `action-handle-payment-rejection`, allocated to `part-orders` of plan orders, realized by `Orders.uml#orders.operation.action-handle-payment-rejection`, bound to `SAGA:OP-HANDLE`.");
         StringAssert.Contains(TraceReport.Markdown(designs), "- Verified by `SAGA:AC-RETRY-001`: **pending**.");
+
+        // Its messages, in the order of the successions, and the interaction that draws them in the plan that realizes the requirement.
+        CollectionAssert.AreEqual(new[] { "payments firstRejection orders", "orders retry payments", "payments sameRejectionAgain orders" },
+            verification.Scenario.Select(message => $"{message.From} {message.Name} {message.To}").ToArray());
+        CollectionAssert.AreEqual(new[] { "Orders.uml#orders.scenario.SAGA.AC-RETRY-001" }, verification.Interactions.ToArray());
+        StringAssert.Contains(TraceReport.Markdown(designs), "  1. payments sends firstRejection (PaymentRejected) to orders.\n  2. orders sends retry (RequestPayment) to payments.\n");
+        Assert.AreEqual("SagaMessages::RequestPayment", traced.GetProperty("verifications")[0].GetProperty("scenario")[1].GetProperty("payload").GetString());
+    }
+
+    [TestMethod]
+    public void TheStateMachineOfThePartIsTheBehaviorOfItsComponent()
+    {
+        var designs = Fixtures.SagaDesigns();
+        var orders = designs.Resource("orders")!.Elements();
+        var machine = orders["orders.machine.part-orders.order-coordinator-retry"];
+        Assert.AreEqual(("StateMachine", "ownedBehavior", "orders.component.part-orders"), (machine.Metaclass, machine.Role, machine.Owner!.Id));
+        var retry = orders["orders.machine.part-orders.order-coordinator-retry.transition.payment-retry-retry-once"];
+        Assert.AreEqual("orders.machine.part-orders.order-coordinator-retry.state.payment-retry-charging", retry.Targets("source").Single().Id);
+        var trigger = retry.Owned("trigger").Single();
+        Assert.AreEqual("rejection", trigger.Name);
+        var call = orders[trigger.Targets("event").Single().Id];
+        Assert.AreEqual(("CallEvent", "orders.handler.part-orders.order-coordinator-payment.payment-port-rejected"), (call.Metaclass, call.Targets("operation").Single().Id));
+        Assert.AreEqual("not paymentRetry", orders["orders.machine.part-orders.order-coordinator-retry.transition.payment-retry-release-at-once.guard.expression"]["body"]);
+        // The three transitions trigger on one operation: one event.
+        Assert.AreEqual(1, orders.Values.Count(element => element.Metaclass == "CallEvent"));
+        // Payments exhibits no state, and has the scenario of the requirement that it realizes.
+        var payments = designs.Resource("payments")!.Elements();
+        Assert.IsFalse(payments.Values.Any(element => element.Metaclass == "StateMachine"));
+        CollectionAssert.AreEqual(new[] { "rejectionNamesItsAttempt" }, payments.Values.Where(element => element.Metaclass == "Interaction").Select(element => element.Name).ToArray());
+        Assert.AreEqual("transition-to-transition@" + Rules.Version, designs.Correspondences.Single(correspondence => correspondence.Source == "payment-retry-retry-once").Rule);
+    }
+
+    [TestMethod]
+    public void TheBehaviorIsDrawnAsStatesAndSequences()
+    {
+        var designs = Fixtures.SagaDesigns();
+        var views = designs.Resources.SelectMany(resource => DesignViews.Behaviors(designs.Resources, resource)).ToDictionary(view => view.Name, view => view.Text);
+        CollectionAssert.AreEqual(new[] { "Orders.PaymentRetry.states", "Orders.retryOnlyOnce.sequence", "Orders.releaseWithoutRetry.sequence", "Payments.rejectionNamesItsAttempt.sequence" }, views.Keys.ToArray());
+        const string Machine = "orders_machine_part_orders_order_coordinator_retry_state_payment_retry_";
+        StringAssert.StartsWith(views["Orders.PaymentRetry.states"], $"stateDiagram-v2\n    state \"charging\" as {Machine}charging\n");
+        StringAssert.Contains(views["Orders.PaymentRetry.states"], $"    [*] --> {Machine}charging\n");
+        StringAssert.Contains(views["Orders.PaymentRetry.states"], $"    {Machine}charging --> {Machine}retrying : retryOnce [paymentRetry and rejection.attempt == 1]\n");
+        const string Lifeline = "orders_scenario_SAGA_AC_RETRY_001_lifeline_part_";
+        Assert.AreEqual($"""
+            sequenceDiagram
+                participant {Lifeline}payments as payments
+                participant {Lifeline}orders as orders
+                {Lifeline}payments-){Lifeline}orders: firstRejection (PaymentRejected)
+                {Lifeline}orders-){Lifeline}payments: retry (RequestPayment)
+                {Lifeline}payments-){Lifeline}orders: sameRejectionAgain (PaymentRejected)
+
+            """.ReplaceLineEndings("\n"), views["Orders.retryOnlyOnce.sequence"]);
+    }
+
+    [TestMethod]
+    [DataRow("accept rejection : PaymentRejected\n            if paymentRetry and", "accept rejection : ReleaseStock\n            if paymentRetry and", "unreceived-trigger")]
+    [DataRow("first retry then sameRejectionAgain;", "first retry then sameRejectionAgain;\n        first sameRejectionAgain then firstRejection;", "unordered-scenario")]
+    [DataRow("entry; then charging;", "entry; then charging;\n        entry; then released;", "multiple-entries")]
+    public void ABehaviorThatTheDesignsCannotHoldBlocks(string before, string after, string code)
+    {
+        var designs = SysmlToUml.Derive(Fixtures.SagaAllocation(Fixtures.SagaSystem, text => text.ReplaceOnce(before, after)));
+        CollectionAssert.AreEqual(new[] { code }, designs.Diagnostics.Errors());
+        Assert.IsTrue(designs.IsBlocked);
     }
 
     [TestMethod]
@@ -193,7 +257,7 @@ public sealed class DerivationTests
         var designs = Fixtures.SagaDesigns();
         // Each UML element that stands for something of the system is the target of a correspondence, once.
         var targets = designs.Correspondences.Where(correspondence => correspondence.Target != null).Select(correspondence => correspondence.Target!).ToArray();
-        string[] made = ["DataType", "Enumeration", "EnumerationLiteral", "Property", "Port", "Component", "Actor", "Operation", "InformationFlow"];
+        string[] made = ["DataType", "Enumeration", "EnumerationLiteral", "Property", "Port", "Component", "Actor", "Operation", "InformationFlow", "StateMachine", "State", "Transition", "Interaction", "Message"];
         foreach (var resource in designs.Resources)
             foreach (var element in resource.Root.Descendants().Where(element => made.Contains(element.Metaclass)))
                 Assert.IsTrue(targets.Contains($"{resource.Name}#{element.Id}"), $"{resource.Name}#{element.Id} has no source.");

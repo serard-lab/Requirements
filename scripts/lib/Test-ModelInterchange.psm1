@@ -12,8 +12,10 @@ $script:checkerVersion = '0.3.0'
 $script:notCompared = @(
     'the type of a conjugated port: the tool keeps its text and resolves nothing',
     'the payload of a flow: the tool keeps its text and resolves nothing',
-    'the metadata of a flow: the tool drops the body of a flow',
-    'specializations and aliases: the tool keeps their text and resolves nothing'
+    'the metadata of a flow, a message or a transition: the tool drops their body',
+    'specializations and aliases: the tool keeps their text and resolves nothing',
+    'what a transition accepts and the payload of a message: the tool keeps their text and resolves nothing',
+    'the spaces of a guard: the tool keeps its tokens without them, so guards are compared without spaces'
 )
 
 function Install-SysmlChecker {
@@ -48,7 +50,8 @@ function ConvertTo-SysmlFact {
     Turns the model that sysml2tools export writes into the fact lines of rac design facts.
     .DESCRIPTION
     Returns one line per fact that the tool resolves, in the format of RaC.Interchange.Sysml.SysmlFacts: declare, type,
-    direction, multiplicity, import, metadata, flow (the ends as text, without the payload), allocate, satisfy and verify.
+    direction, multiplicity, import, metadata, flow and message (the ends as text, without the payload), allocate,
+    satisfy, verify, transition (its states, without what it accepts), guard (without spaces), entry and succession.
     Elements of the standard library are left out, as RaC leaves them out.
     .PARAMETER Export
     The JSON of sysml2tools export --format json, as ConvertFrom-Json -AsHashtable reads it.
@@ -57,7 +60,8 @@ function ConvertTo-SysmlFact {
     [OutputType([string[]])]
     param([Parameter(Mandatory)][hashtable]$Export)
     $facts = [Collections.Generic.SortedSet[string]]::new([StringComparer]::Ordinal)
-    $keywords = @{ 'enum value' = 'enum' }
+    # An exhibited state is a state usage of its part.
+    $keywords = @{ 'enum value' = 'enum'; 'exhibit' = 'state' }
     $walk = {
         param($node, $owner)
         $name = $node['QualifiedName']
@@ -85,7 +89,17 @@ function ConvertTo-SysmlFact {
                 }
             }
             'connection' {
-                if ($node['ConnectionKeyword'] -eq 'flow' -and $name) { [void]$facts.Add("flow $name $($node['EndpointA']) $($node['EndpointB'])") }
+                if ($node['ConnectionKeyword'] -in 'flow', 'message' -and $name) { [void]$facts.Add("$($node['ConnectionKeyword']) $name $($node['EndpointA']) $($node['EndpointB'])") }
+            }
+            'transition' {
+                # A named transition between two states; without a name, an entry (no source) or a succession.
+                $edge = @($node['ResolvedEdges'] | Where-Object { $_['Kind'] -eq 7 }) | Select-Object -First 1
+                if ($name -and $edge) {
+                    [void]$facts.Add("transition $name $($edge['SourceQualifiedName']) $($edge['TargetQualifiedName'])")
+                    if ($node['Guard']) { [void]$facts.Add("guard $name $($node['Guard'])") }
+                }
+                elseif (-not $name -and -not $node['Source'] -and $node['Target'] -and $owner) { [void]$facts.Add("entry $owner ${owner}::$($node['Target'])") }
+                elseif (-not $name -and $edge -and $owner) { [void]$facts.Add("succession $owner $($edge['SourceQualifiedName']) $($edge['TargetQualifiedName'])") }
             }
         }
         foreach ($edge in @($node['ResolvedEdges'])) {
@@ -161,13 +175,16 @@ function Test-ModelInterchange {
     $toolFacts = ConvertTo-SysmlFact -Export (Get-Content -LiteralPath $export -Raw | ConvertFrom-Json -AsHashtable -Depth 100)
 
     # Only what both tools can state is compared: the rest is listed, so that nobody takes it for checked.
-    $flows = @($racFacts | Where-Object { $_.StartsWith('flow ') } | ForEach-Object { ($_ -split ' ')[1] })
+    $flows = @($racFacts | Where-Object { $_ -match '^(flow|message|transition) ' } | ForEach-Object { ($_ -split ' ')[1] })
     $comparable = @(foreach ($fact in $racFacts) {
         # Inside a switch, $_ is the value that is switched on, so the fact keeps a name of its own.
         $parts = $fact -split ' '
         switch ($parts[0]) {
             'type' { if (-not $parts[2].StartsWith('~')) { $fact } }
             'flow' { $parts[0..3] -join ' ' }
+            'message' { $parts[0..3] -join ' ' }
+            'transition' { $parts[0..3] -join ' ' }
+            'guard' { "guard $($parts[1]) $($parts[2..($parts.Count - 1)] -join '')" }
             'metadata' { if ($parts[1] -notin $flows) { $fact } }
             'specializes' { }
             'alias' { }

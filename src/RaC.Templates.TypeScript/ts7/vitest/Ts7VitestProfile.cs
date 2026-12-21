@@ -31,6 +31,8 @@ public class Ts7VitestProfile : TypeScriptProfile
         new RequirementsIndex(),
         new Catalogue(),
         new TestsPackage(),
-        new ContractTest()
+        new ContractTest(),
+        new WireCodec(),
+        new PayloadTests()
     ];
 }

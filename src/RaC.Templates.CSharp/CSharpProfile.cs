@@ -14,6 +14,9 @@ public sealed class CSharpWorkspace(ScaffoldModel model, CSharpVersion version, 
 {
     public override string Target => "csharp";
 
+    /// <summary>The project of the product, which rac publish packs for the products that use it.</summary>
+    public override IReadOnlyList<string> Published => product == null ? [] : [ProductProject];
+
     /// <summary>The framework of the version, with the SDK's image.</summary>
     public override IReadOnlyList<Runtime> Runtimes { get; } = [new(version.Framework, version.Image)];
 

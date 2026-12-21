@@ -28,6 +28,8 @@ public class PowerShell76PesterProfile : PowerShellProfile
         new GlobalUsings(),
         new ModuleSources(),
         new Catalogue(),
-        new ContractTest()
+        new ContractTest(),
+        new WireCodec(),
+        new PayloadTests()
     ];
 }

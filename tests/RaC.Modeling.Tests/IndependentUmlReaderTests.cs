@@ -3,11 +3,15 @@ using Microsoft.VisualStudio.TestTools.UnitTesting;
 using RaC.Interchange.Uml;
 using RaC.Modeling.Transformations;
 using uml4net.Classification;
+using uml4net.CommonBehavior;
 using uml4net.CommonStructure;
 using uml4net.InformationFlows;
+using uml4net.Interactions;
 using uml4net.Packages;
 using uml4net.SimpleClassifiers;
+using uml4net.StateMachines;
 using uml4net.StructuredClassifiers;
+using uml4net.Values;
 using uml4net.xmi;
 
 namespace RaC.Modeling.Tests;
@@ -45,12 +49,15 @@ public sealed class IndependentUmlReaderTests
                 void Walk(IElement element)
                 {
                     found.Add(element.XmiId, element);
-                    foreach (var child in element.OwnedElement) Walk(child);
+                    // uml4net 5.1.0 reads the guard of a transition, but leaves it out of the owned elements that UML 2.5.1 derives.
+                    var guards = element is ITransition transition ? transition.Guard.Where(guard => !element.OwnedElement.Contains(guard)) : [];
+                    foreach (var child in element.OwnedElement.Concat(guards)) Walk(child);
                 }
                 Walk(root);
 
                 // The same elements, of the same metaclasses, under the same owners and names.
-                CollectionAssert.AreEquivalent(resource.Elements().Keys.ToArray(), found.Keys.ToArray(), resource.Name);
+                CollectionAssert.AreEquivalent(resource.Elements().Keys.ToArray(), found.Keys.ToArray(),
+                    $"{resource.Name}: {string.Join(", ", resource.Elements().Keys.Except(found.Keys).Concat(found.Keys.Except(resource.Elements().Keys)))}");
                 foreach (var (id, expected) in resource.Elements())
                 {
                     var actual = found[id];
@@ -103,6 +110,47 @@ public sealed class IndependentUmlReaderTests
     }
 
     [TestMethod]
+    public void AnotherReaderReadsTheStateMachineOfTheCoordinatorAndItsScenarios()
+    {
+        using var directory = new TestDirectory();
+        foreach (var resource in Fixtures.SagaDesigns().Resources) directory.Write(resource.Name, Xmi.Write(resource));
+        var reader = XmiReaderBuilder.Create().WithLogger(NullLoggerFactory.Instance).UsingSettings(settings =>
+        {
+            settings.LocalReferenceBasePath = directory.Root;
+            settings.ThrowOnUnresolvedReferences = true;
+            settings.UseStrictReading = true;
+        }).Build();
+        var orders = reader.Read(Path.Combine(directory.Root, "Orders.uml")).Packages.Single(package => package.XmiId == "orders");
+        var coordinator = orders.PackagedElement.OfType<IComponent>().Single(component => component.XmiId == "orders.component.part-orders");
+
+        // The state that the coordinator exhibits is its behavior, with the setting that its guards read as a parameter.
+        var machine = coordinator.OwnedBehavior.OfType<IStateMachine>().Single();
+        Assert.AreEqual("PaymentRetry", machine.Name);
+        Assert.AreEqual("paymentRetry", machine.OwnedParameter.Single().Name);
+        var region = machine.Region.Single();
+        CollectionAssert.AreEqual(new[] { "charging", "retrying", "released" }, region.Subvertex.OfType<IState>().Select(state => state.Name).ToArray());
+        var initial = region.Subvertex.OfType<IPseudostate>().Single();
+        Assert.AreEqual(PseudostateKind.Initial, initial.Kind);
+        Assert.AreEqual("charging", region.Transition.Single(transition => transition.Source.XmiId == initial.XmiId).Target.Name);
+
+        // A transition is triggered by the call of the operation that receives what it accepts, and keeps its guard as SysML text.
+        var retry = region.Transition.Single(transition => transition.Name == "retryOnce");
+        Assert.AreEqual("charging -> retrying", $"{retry.Source.Name} -> {retry.Target.Name}");
+        var call = (ICallEvent)retry.Trigger.Single().Event;
+        Assert.AreEqual("rejected", call.Operation.Name);
+        var guard = (IOpaqueExpression)retry.Guard.Single().Specification.Single();
+        Assert.AreEqual("paymentRetry and rejection.attempt == 1", guard.Body.Single());
+        Assert.AreEqual("SysML", guard.Language.Single());
+
+        // A verification case with messages is an interaction between the parts, in the order of its successions.
+        var scenario = orders.PackagedElement.OfType<IInteraction>().Single(interaction => interaction.Name == "retryOnlyOnce");
+        CollectionAssert.AreEqual(new[] { "payments", "orders" }, scenario.Lifeline.Select(lifeline => lifeline.Name).ToArray());
+        CollectionAssert.AreEqual(new[] { "firstRejection: payments -> orders", "retry: orders -> payments", "sameRejectionAgain: payments -> orders" },
+            scenario.Message.Select(message => $"{message.Name}: {((IOccurrenceSpecification)message.SendEvent).Covered.Name} -> {((IOccurrenceSpecification)message.ReceiveEvent).Covered.Name}").ToArray());
+        CollectionAssert.AreEqual(new[] { "rejected", "request", "rejected" }, scenario.Message.Select(message => message.Signature.Name).ToArray());
+    }
+
+    [TestMethod]
     public void AnotherReaderResolvesARefinementFileNextToTheDesigns()
     {
         using var directory = new TestDirectory();
@@ -143,6 +191,15 @@ public sealed class IndependentUmlReaderTests
         (IDependency dependency, "supplier") => dependency.Supplier,
         (IComment comment, "annotatedElement") => comment.AnnotatedElement,
         (IGeneralization generalization, "general") => [generalization.General],
+        (ITransition transition, "source") => [transition.Source],
+        (ITransition transition, "target") => [transition.Target],
+        (ITrigger trigger, "event") => [trigger.Event],
+        (ICallEvent call, "operation") => [call.Operation],
+        (IOccurrenceSpecification occurrence, "covered") => [occurrence.Covered],
+        (IMessageEnd end, "message") => [end.Message],
+        (IMessage message, "sendEvent") => [message.SendEvent],
+        (IMessage message, "receiveEvent") => [message.ReceiveEvent],
+        (IMessage message, "signature") => [message.Signature],
         _ => throw new AssertFailedException($"The test does not know how uml4net holds {property} of {element.GetType().Name}.")
     };
 

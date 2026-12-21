@@ -22,17 +22,21 @@ public static class Xmi
     // The properties in the order they are written: what describes the element, what it points to, then what it owns.
     private static readonly string[] Order =
     [
-        "ownedComment", "body", "annotatedElement", "packageImport", "importedPackage", "generalization", "general", "interfaceRealization", "contract",
+        "ownedComment", "body", "language", "annotatedElement", "packageImport", "importedPackage", "generalization", "general", "interfaceRealization", "contract",
         "realization", "realizingClassifier", "client", "supplier", "conveyed", "informationSource", "informationTarget", "type", "lowerValue", "upperValue",
-        "defaultValue", "ownedAttribute", "ownedOperation", "ownedParameter", "ownedLiteral", "nestedClassifier", "packagedElement"
+        "defaultValue", "ownedAttribute", "ownedOperation", "ownedParameter", "ownedLiteral", "nestedClassifier", "ownedBehavior", "packagedElement",
+        // What a behavior holds: the states of a state machine and its transitions, the lifelines and messages of an interaction.
+        "operation", "source", "target", "trigger", "event", "guard", "specification", "region", "subvertex", "transition",
+        "covered", "message", "signature", "sendEvent", "receiveEvent", "lifeline", "fragment"
     ];
 
     // The properties that point to elements. A tool may write one as an XML attribute that holds IDs.
     private static readonly HashSet<string> Pointers =
-        ["annotatedElement", "importedPackage", "general", "contract", "realizingClassifier", "client", "supplier", "conveyed", "informationSource", "informationTarget", "type"];
+        ["annotatedElement", "importedPackage", "general", "contract", "realizingClassifier", "client", "supplier", "conveyed", "informationSource", "informationTarget", "type",
+         "operation", "source", "target", "event", "covered", "message", "signature", "sendEvent", "receiveEvent"];
 
     // The values that are written as an XML element, because they are texts of any length.
-    private static readonly HashSet<string> Texts = ["body"];
+    private static readonly HashSet<string> Texts = ["body", "language"];
 
     private static readonly XmlWriterSettings Settings = new() { OmitXmlDeclaration = true, Indent = true, IndentChars = "  ", NewLineChars = "\n", NewLineHandling = NewLineHandling.Replace };
 

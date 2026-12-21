@@ -16,11 +16,11 @@ plans:
     name: Orders
     usage: part-orders
     imports: [contracts]
-    targets: [csharp, rust]
+    targets: [csharp, rust, typescript]
     realization: component
   - id: payments
     name: Payments
     usage: part-payments
     imports: [contracts]
-    targets: [php, powershell]
+    targets: [php, powershell, python]
     realization: component

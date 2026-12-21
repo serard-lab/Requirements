@@ -4,19 +4,51 @@ using RaC.Interchange.Sysml;
 using RaC.Interchange.Uml;
 using RaC.Modeling.Transformations;
 using RaC.Scaffold.Files;
+using RaC.Scaffold.Model;
 using Facts = System.Collections.Generic.SortedDictionary<string, System.Collections.Generic.SortedDictionary<string, string>>;
 
 namespace RaC.Modeling.Design;
 
 /// <summary>What an inspection reads besides the system workspace.</summary>
 /// <param name="From">The side that is read, as --from names it: a language, or uml.</param>
-public abstract record InspectionSource(string From);
+public abstract record InspectionSource(string From)
+{
+    /// <summary>
+    /// The subjects of ambiguous findings that someone decided are renames, as --decide &lt;subject&gt;=rename gives them,
+    /// such as RequestPayment.Tries. The preview and the apply must be given the same ones: the token covers them.
+    /// </summary>
+    public IReadOnlySet<string> Renamed { get; init; } = new HashSet<string>(StringComparer.Ordinal);
+}
 
 /// <summary>The C# workspaces that rac design generate wrote, read from their sources. Nothing is built or run.</summary>
 /// <param name="Folder">The name of the workspace of a product, such as Orders.CSharp for Orders.</param>
 /// <param name="Suffix">What follows the name of a product in its project and in its namespace, such as .CSharp.</param>
 /// <param name="Output">The folder that holds the workspaces. The root of the system workspace when null.</param>
 public sealed record CSharpCode(Func<string, string> Folder, string Suffix, string? Output = null) : InspectionSource("csharp");
+
+/// <summary>
+/// The workspaces of another language, which that language's own parser reads: <see cref="Read"/> runs it. Nothing of
+/// the product is built, loaded or run.
+/// </summary>
+/// <param name="From">The language, such as php.</param>
+/// <param name="Folder">The name of the workspace of a product, such as Payments.PHP for Payments.</param>
+/// <param name="Reader">The version of the parser and of its mapping back to the design. A change of it may change what an inspection finds.</param>
+/// <param name="Read">Reads the public declarations of the workspace of one product.</param>
+/// <param name="Output">The folder that holds the workspaces. The root of the system workspace when null.</param>
+public sealed record ProductCode(string From, Func<string, string> Folder, string Reader, Func<CodeReading, CodeRead> Read, string? Output = null) : InspectionSource(From);
+
+/// <summary>What <see cref="ProductCode.Read"/> reads.</summary>
+/// <param name="Product">The name of the product, such as Payments.</param>
+/// <param name="Workspace">The full path of its workspace.</param>
+/// <param name="Shown">The workspace as locations name it, such as Payments.PHP.</param>
+/// <param name="Expected">The product that the design gives now, which binds what the language does not say.</param>
+/// <param name="Others">The names of the types of the products that this one may use, by product.</param>
+public sealed record CodeReading(string Product, string Workspace, string Shown, ProductModel Expected, IReadOnlyDictionary<string, IReadOnlySet<string>> Others);
+
+/// <summary>What <see cref="ProductCode.Read"/> found.</summary>
+/// <param name="Sources">Each file that was read, relative to the workspace, with its text: the token of the inspection covers them.</param>
+/// <param name="Errors">What the parser refuses, with its place. A product with one cannot be compared.</param>
+public sealed record CodeRead(ObservedProduct Product, IReadOnlyList<(string Path, string Text)> Sources, IReadOnlyList<string> Errors);
 
 /// <summary>UML files that another tool may have changed, such as those that rac design derive --out wrote.</summary>
 /// <param name="Folder">The folder that holds a file per unit, named as the derived one: Orders.uml.</param>
@@ -106,22 +138,27 @@ public static partial class DesignInspector
         if (source is not UmlFiles && !unit.Plan.Targets.Contains(source.From))
             return Refuse("target-not-selected", $"The plan {unit.Plan.Name} does not select {source.From}. Its targets are {string.Join(", ", unit.Plan.Targets)}.");
         string[] scope = [.. unit.Imports.Select(import => import.Package.Id), unit.Plan.Id];
-        var digest = new StringBuilder($"{Operation}\n{unit.Plan.Id}@{source.From}\n{Rules.Version} {CSharpSourceReader.Version}\n{derivation.Token}\n");
+        var digest = new StringBuilder($"{Operation}\n{unit.Plan.Id}@{source.From}\n{Rules.Version} {(source is ProductCode other ? other.Reader : CSharpSourceReader.Version)}\n{derivation.Token}\n");
+        foreach (var subject in source.Renamed.Order(StringComparer.Ordinal)) digest.Append($"decide {subject}=rename\n");
+        if (source.Renamed.Count > 0 && source is not (CSharpCode or ProductCode)) return Refuse("decision", "--decide is for an inspection of code: a UML file names its elements by ID, so a rename there is never ambiguous.");
 
         // ---- The observed side ----
 
         var observed = new List<Observed>();
-        if (source is CSharpCode code)
+        DesignAgreement? exported = null;
+        if (source is CSharpCode or ProductCode)
         {
-            var root = Path.GetFullPath(code.Output ?? workspace.Root);
+            var code = source as CSharpCode;
+            var foreign = source as ProductCode;
+            var root = Path.GetFullPath(code?.Output ?? foreign?.Output ?? workspace.Root);
             var names = new Dictionary<string, IReadOnlySet<string>>(StringComparer.Ordinal);
             foreach (var id in scope)
             {
                 var projection = UmlToProduct.Project(designs, id);
                 diagnostics.AddRange(projection.Diagnostics);
                 if (projection.Model?.Product is not { } product) continue;
-                var directory = code.Folder(product.Name);
-                var project = Path.Combine(root, directory, product.Name + code.Suffix);
+                var directory = code?.Folder(product.Name) ?? foreign!.Folder(product.Name);
+                var project = code == null ? Path.Combine(root, directory) : Path.Combine(root, directory, product.Name + code.Suffix);
                 if (!Directory.Exists(project))
                 {
                     if (id == unit.Plan.Id)
@@ -131,19 +168,33 @@ public static partial class DesignInspector
                     diagnostics.Add(new("not-inspected", DiagnosticSeverity.Information, $"{product.Name} has no {source.From} workspace at {Path.Combine(root, directory)}: it is not inspected."));
                     continue;
                 }
-                var sources = new List<CSharpSource>();
-                foreach (var file in Directory.EnumerateFiles(project, "*.cs", SearchOption.AllDirectories).Order(StringComparer.Ordinal))
+                ObservedProduct seen;
+                if (code != null)
                 {
-                    var relative = Path.GetRelativePath(project, file).Replace('\\', '/');
-                    // What a build wrote is not what someone wrote.
-                    if (relative.Split('/')[..^1].Any(folder => folder is "bin" or "obj")) continue;
-                    var text = File.ReadAllText(file).Replace("\r\n", "\n", StringComparison.Ordinal);
-                    sources.Add(new($"{directory}/{product.Name}{code.Suffix}/{relative}", text));
-                    digest.Append($"observed {sources[^1].Path}={DesignWorkspace.Digest(text)}\n");
+                    var sources = new List<CSharpSource>();
+                    foreach (var file in Directory.EnumerateFiles(project, "*.cs", SearchOption.AllDirectories).Order(StringComparer.Ordinal))
+                    {
+                        var relative = Path.GetRelativePath(project, file).Replace('\\', '/');
+                        // What a build wrote is not what someone wrote, and RaC's .g.cs files, such as the JSON codec of a
+                        // shared package, are not part of the design.
+                        if (relative.Split('/')[..^1].Any(folder => folder is "bin" or "obj") || relative.EndsWith(".g.cs", StringComparison.Ordinal)) continue;
+                        var text = File.ReadAllText(file).Replace("\r\n", "\n", StringComparison.Ordinal);
+                        sources.Add(new($"{directory}/{product.Name}{code.Suffix}/{relative}", text));
+                        digest.Append($"observed {sources[^1].Path}={DesignWorkspace.Digest(text)}\n");
+                    }
+                    var read = CSharpSourceReader.Read(product.Name, product.Name + code.Suffix, sources, new Dictionary<string, IReadOnlySet<string>>(names), code.Suffix);
+                    diagnostics.AddRange(read.Errors.Select(error => new ModelDiagnostic("source", DiagnosticSeverity.Error, error) { Plans = [id], Resolution = "The file must be C# that the parser reads before it is compared." }));
+                    seen = new(read.Model, read.Locations, [.. read.Unread.Select(unread => (unread.Location, unread.Subject, unread.Reason))]);
                 }
-                var read = CSharpSourceReader.Read(product.Name, product.Name + code.Suffix, sources, new Dictionary<string, IReadOnlySet<string>>(names), code.Suffix);
-                diagnostics.AddRange(read.Errors.Select(error => new ModelDiagnostic("source", DiagnosticSeverity.Error, error) { Plans = [id], Resolution = "The file must be C# that the parser reads before it is compared." }));
-                names[product.Name] = read.Model.Types.Select(type => type.Name).ToHashSet(StringComparer.Ordinal);
+                else
+                {
+                    var read = foreign!.Read(new(product.Name, project, directory, product, new Dictionary<string, IReadOnlySet<string>>(names)));
+                    foreach (var (path, text) in read.Sources.OrderBy(file => file.Path, StringComparer.Ordinal))
+                        digest.Append($"observed {directory}/{path}={DesignWorkspace.Digest(text.Replace("\r\n", "\n", StringComparison.Ordinal))}\n");
+                    diagnostics.AddRange(read.Errors.Select(error => new ModelDiagnostic("source", DiagnosticSeverity.Error, error) { Plans = [id], Resolution = $"The file must be {source.From} that its parser reads before it is compared." }));
+                    seen = read.Product;
+                }
+                names[product.Name] = seen.Model.Types.Select(type => type.Name).ToHashSet(StringComparer.Ordinal);
                 DesignAgreement? record = null;
                 try
                 {
@@ -154,11 +205,21 @@ public static partial class DesignInspector
                     diagnostics.Add(new("record", DiagnosticSeverity.Error, error.Message) { Plans = [id], Resolution = "Restore the file from the repository, or delete it: the next applied inspection writes it again." });
                 }
                 if (record != null) digest.Append($"record {directory}={DesignWorkspace.Digest(record.Write())}\n");
-                observed.Add(new(id, directory, new(read.Model, read.Locations, [.. read.Unread.Select(unread => (unread.Location, unread.Subject, unread.Reason))]), null, Path.Combine(root, directory), record));
+                observed.Add(new(id, directory, seen, null, Path.Combine(root, directory), record));
             }
         }
         else if (source is UmlFiles files)
         {
+            var recordFile = Path.Combine(Path.GetFullPath(files.Folder), DesignAgreement.UmlFileName);
+            try
+            {
+                exported = DesignAgreement.Read(recordFile);
+            }
+            catch (InvalidDataException error)
+            {
+                diagnostics.Add(new("record", DiagnosticSeverity.Error, error.Message) { Location = $"{recordFile}(1,1)", Resolution = "Restore the file that rac design derive --out wrote, or delete it: the files are then compared with the accepted baseline alone." });
+            }
+            if (exported != null) digest.Append($"record {DesignAgreement.UmlFileName}={DesignWorkspace.Digest(exported.Write())}\n");
             foreach (var id in scope)
             {
                 var resource = designs.Resource(id)!;
@@ -180,7 +241,7 @@ public static partial class DesignInspector
                 }
             }
         }
-        else throw new ArgumentException($"RaC inspects csharp and {Uml} in this version, not {source.From}.");
+        else throw new ArgumentException($"RaC inspects code, {Uml} and {Reqif}, not {source.From}.");
         if (diagnostics.Any(diagnostic => diagnostic.Severity == DiagnosticSeverity.Error))
             return new() { Status = DesignStatus.Invalid, Diagnostics = diagnostics, Message = "Nothing is inspected: what was read has errors." };
 
@@ -189,6 +250,8 @@ public static partial class DesignInspector
         var current = DesignFacts.Of(designs);
         var agreed = Copy(derivation.Accepted?.Facts ?? current);
         foreach (var each in observed) each.Record?.Over(agreed);
+        // What the UML files held when RaC wrote them: a change that only the system made since then is not a proposal to undo it.
+        exported?.Over(agreed);
 
         (List<UmlProposal> Proposals, List<InspectionFinding> Findings) Compare(DesignSet set)
         {
@@ -197,7 +260,7 @@ public static partial class DesignInspector
             foreach (var each in observed)
             {
                 (IReadOnlyList<UmlProposal> Proposals, IReadOnlyList<InspectionFinding> Findings) found;
-                if (each.Product != null && UmlToProduct.Project(set, each.Unit) is { Model: not null } expected) found = ProductComparison.Compare(each.Unit, expected, each.Product, projections, set, agreed);
+                if (each.Product != null && UmlToProduct.Project(set, each.Unit) is { Model: not null } expected) found = ProductComparison.Compare(each.Unit, expected, each.Product, projections, set, agreed, source.Renamed);
                 else if (each.Resource != null && set.Resource(each.Unit) is { } design) found = UmlComparison.Compare(each.Unit, design, each.Resource, each.Shown);
                 else continue;
                 proposals.AddRange(found.Proposals);
@@ -207,6 +270,11 @@ public static partial class DesignInspector
         }
 
         var (asked, differences) = Compare(designs);
+        // A decision that no ambiguous finding asks for is a mistake of the caller: nothing is guessed from it.
+        foreach (var subject in source.Renamed.Where(subject => asked.All(proposal => proposal is not RenameProposal || proposal.Subject != subject)).Order(StringComparer.Ordinal))
+            diagnostics.Add(new("decision", DiagnosticSeverity.Error, $"No ambiguous finding of one gone member and one new member is about {subject}: --decide {subject}=rename decides nothing.")
+                { Resolution = "Give the subject of an ambiguous finding, as rac design inspect shows it." });
+        if (diagnostics.Any(diagnostic => diagnostic.Code == "decision")) return new() { Status = DesignStatus.Invalid, Diagnostics = diagnostics, Message = "Nothing is inspected: a decision does not apply." };
         var routing = DesignRouter.Route(designs, agreed, asked, workspace.RefinementFolder);
         var findings = differences.Concat(routing.Findings).ToList();
         var conflict = findings.Any(finding => finding.Kind == FindingKind.Conflict);
@@ -290,6 +358,19 @@ public static partial class DesignInspector
                     diagnostics.Add(new("proposal-lost", DiagnosticSeverity.Error, $"{lost.Finding.Subject}: the designs that the proposed inputs give do not show the change ({lost.Description}). Nothing is proposed.")
                         { Rule = lost.Finding.Rule, Resolution = "Make the change in the system yourself, where the rule cannot." });
                 if (diagnostics.Any(diagnostic => diagnostic.Code == "proposal-lost")) return new() { Status = DesignStatus.Invalid, Diagnostics = diagnostics, Findings = findings, Message = "Nothing is proposed." };
+                // A message whose field changes must still accept its valid payloads and refuse its invalid ones, or rac
+                // design generate refuses its package. The payloads are the system's: the review is told which ones to correct.
+                foreach (var import in unit.Imports)
+                {
+                    var before = PayloadJudgments(workspace, designs, import.Package.Id);
+                    foreach (var judged in PayloadJudgments(workspace, proposed.Designs!, import.Package.Id).Where(judged => !before.Contains(judged)))
+                        diagnostics.Add(judged with
+                        {
+                            Severity = DiagnosticSeverity.Warning, Plans = [import.Package.Id],
+                            Message = $"Once this proposal is applied: {judged.Message}",
+                            Resolution = $"{judged.Resolution} rac design generate refuses {import.Package.Name} until the payload agrees with its message."
+                        });
+                }
             }
         }
         string Refined(string owner) => $"{workspace.RefinementFolder}/{Transformations.Refinements.FileOf(designs.Allocation.Plans.First(candidate => candidate.Plan.Id == owner).Plan.Name)}";
@@ -320,6 +401,13 @@ public static partial class DesignInspector
                 var content = DesignAgreement.Next(each.Unit, source.From, each.Record, UmlToProduct.Project(set, each.Unit), facts, disagreeing).Write();
                 if (each.Record?.Write() != content) records.Add((Path.Combine(each.Folder!, DesignAgreement.FileName), $"{each.Shown}/{DesignAgreement.FileName}", content));
             }
+        }
+        else if (!conflict && !pending && exported != null && source is UmlFiles folder)
+        {
+            var (left, remaining) = Compare(set);
+            var disagreeing = left.Select(proposal => proposal.Element).Concat(remaining.Select(finding => finding.Element).OfType<string>()).ToHashSet(StringComparer.Ordinal);
+            var content = DesignAgreement.NextFiles(exported, [.. observed.Select(each => each.Resource!.Name)], DesignFacts.Of(set), disagreeing).Write();
+            if (exported.Write() != content) records.Add((Path.Combine(Path.GetFullPath(folder.Folder), DesignAgreement.UmlFileName), DesignAgreement.UmlFileName, content));
         }
 
         // ---- The proposal ----
@@ -355,6 +443,14 @@ public static partial class DesignInspector
             Token = token,
             Writes = token == null ? null : new(sysml, authored, after, records)
         };
+    }
+
+    /// <summary>What generation says of the payloads of a shared package, with the given designs.</summary>
+    private static List<ModelDiagnostic> PayloadJudgments(DesignWorkspace workspace, DesignSet designs, string package)
+    {
+        var judgments = new List<ModelDiagnostic>();
+        if (UmlToProduct.Project(designs, package).Model?.Product is { } product) DesignGenerator.Payloads(workspace, product, judgments);
+        return judgments;
     }
 
     private static Facts Copy(Facts facts) => new(facts.ToDictionary(pair => pair.Key, pair => new SortedDictionary<string, string>(pair.Value, StringComparer.Ordinal)), StringComparer.Ordinal);

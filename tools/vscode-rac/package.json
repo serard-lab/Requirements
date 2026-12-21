@@ -1,9 +1,9 @@
 {
   "name": "rac-links",
   "displayName": "RaC Links",
-  "description": "Explore RaC diagrams from C# and PHP, edit specifications and navigate related C# declarations.",
+  "description": "Explore RaC diagrams from C# and PHP, edit specifications, navigate related C# declarations, and view, trace and rename the designs of a SysML system.",
   "publisher": "rac-local",
-  "version": "0.10.0",
+  "version": "0.11.0",
   "license": "MIT",
   "engines": {
     "vscode": "^1.91.0"
@@ -12,7 +12,8 @@
     "onLanguage:csharp",
     "onLanguage:php",
     "workspaceContains:RaC.slnx",
-    "workspaceContains:.rac/trace.net*.json"
+    "workspaceContains:.rac/trace.net*.json",
+    "workspaceContains:**/models/plans.yaml"
   ],
   "main": "./extension.js",
   "categories": [
@@ -165,6 +166,18 @@
       {
         "command": "rac.rename",
         "title": "RaC: Rename Concept"
+      },
+      {
+        "command": "rac.designViews",
+        "title": "RaC: Open Design Views"
+      },
+      {
+        "command": "rac.designTrace",
+        "title": "RaC: Show Requirement Trace"
+      },
+      {
+        "command": "rac.designRename",
+        "title": "RaC: Rename System Element"
       }
     ],
     "menus": {
@@ -195,13 +208,23 @@
           "command": "rac.rename",
           "when": "editorLangId == csharp",
           "group": "1_modification@9"
+        },
+        {
+          "command": "rac.designTrace",
+          "when": "resourceExtname == .sysml",
+          "group": "navigation@10"
+        },
+        {
+          "command": "rac.designRename",
+          "when": "resourceExtname == .sysml",
+          "group": "1_modification@10"
         }
       ]
     }
   },
   "scripts": {
     "build": "node build.cjs",
-    "test": "node --test trace.test.js diagram.test.js layout.test.js",
+    "test": "node --test trace.test.js diagram.test.js layout.test.js design.test.js",
     "check": "tsc -p glsp"
   },
   "devDependencies": {

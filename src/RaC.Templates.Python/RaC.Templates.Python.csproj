@@ -7,6 +7,8 @@
   </PropertyGroup>
   <ItemGroup>
     <ProjectReference Include="../RaC.Scaffold/RaC.Scaffold.csproj" />
+    <!-- The reader of declarations that rac design inspect runs with the Python of the toolchain, for python. -->
+    <EmbeddedResource Include="Reader/declarations.py" LogicalName="RaC.Templates.Python.declarations.py" />
     <!-- <version>/<profile>/Golden/<fixture>/: the expected output of each profile. Names keep their folders; on
          Windows they have \ separators, which the verifier accepts. Without WithCulture, a name such as
          test_ac_map_001.py could go to a satellite assembly for a culture. -->

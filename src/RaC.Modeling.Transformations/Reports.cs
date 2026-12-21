@@ -149,6 +149,47 @@ public static class DesignViews
         return text.ToString();
     }
 
+    /// <summary>
+    /// The behavior of one resource: a state diagram for each state machine, named Plan.Machine.states, and a sequence
+    /// diagram for each interaction, named Plan.scenario.sequence.
+    /// </summary>
+    public static IEnumerable<(string Name, string Text)> Behaviors(IReadOnlyList<UmlResource> resources, UmlResource resource)
+    {
+        var elements = resource.Elements();
+        var stem = Path.GetFileNameWithoutExtension(resource.Name);
+        foreach (var machine in elements.Values.Where(element => element.Metaclass == "StateMachine"))
+        {
+            var text = new StringBuilder("stateDiagram-v2\n");
+            foreach (var region in machine.Owned("region"))
+            {
+                foreach (var state in region.Owned("subvertex").Where(vertex => vertex.Metaclass == "State")) text.Append($"    state \"{state.Name}\" as {Node(state.Id)}\n");
+                foreach (var transition in region.Owned("transition"))
+                {
+                    string End(string property) => transition.Targets(property).First().Id is var id && elements[id].Metaclass == "Pseudostate" ? "[*]" : Node(id);
+                    var trigger = transition.Owned("trigger").FirstOrDefault()?.Name;
+                    var guard = transition.Owned("guard").SelectMany(constraint => constraint.Owned("specification")).FirstOrDefault()?["body"];
+                    var label = string.Join(" ", new[] { transition.Name ?? trigger, guard == null ? null : $"[{guard}]" }.OfType<string>());
+                    text.Append($"    {End("source")} --> {End("target")}{(label.Length == 0 ? "" : $" : {label}")}\n");
+                }
+            }
+            yield return ($"{stem}.{machine.Name}.states", text.ToString());
+        }
+        foreach (var interaction in resource.Root.Owned("packagedElement").Where(element => element.Metaclass == "Interaction"))
+        {
+            var text = new StringBuilder("sequenceDiagram\n");
+            foreach (var lifeline in interaction.Owned("lifeline")) text.Append($"    participant {Node(lifeline.Id)} as {lifeline.Name}\n");
+            string Covered(UmlElement message, string end) => Node(elements[message.Targets(end).First().Id].Targets("covered").First().Id);
+            foreach (var message in interaction.Owned("message"))
+            {
+                // What the message carries: the type of the parameter of the operation that it calls.
+                var carried = message.Targets("signature").Select(signature => elements[signature.Id].Owned("ownedParameter").FirstOrDefault(parameter => parameter["direction"] == "in"))
+                    .OfType<UmlElement>().SelectMany(parameter => parameter.Targets("type")).Select(type => Name(resources, resource, type)).FirstOrDefault();
+                text.Append($"    {Covered(message, "sendEvent")}-){Covered(message, "receiveEvent")}: {message.Name}{(carried == null ? "" : $" ({carried})")}\n");
+            }
+            yield return ($"{stem}.{interaction.Name}.sequence", text.ToString());
+        }
+    }
+
     // The name of what a reference points to: a primitive of UML, or an element of the set.
     private static string Name(IReadOnlyList<UmlResource> resources, UmlResource from, UmlReference reference) =>
         reference.Resource == Uml.PrimitiveTypes ? reference.Id
@@ -226,6 +267,22 @@ public static class TraceReport
                     Optional(json, "text", verification.Text);
                     json.WriteString("verdict", "pending");
                     json.WriteString("location", verification.Location);
+                    if (verification.Scenario.Count > 0)
+                    {
+                        json.WriteStartArray("scenario");
+                        foreach (var message in verification.Scenario)
+                        {
+                            json.WriteStartObject();
+                            json.WriteString("id", message.Id);
+                            Optional(json, "name", message.Name);
+                            Optional(json, "payload", message.Payload);
+                            Optional(json, "from", message.From);
+                            Optional(json, "to", message.To);
+                            json.WriteEndObject();
+                        }
+                        json.WriteEndArray();
+                        Strings(json, "interactions", verification.Interactions);
+                    }
                     json.WriteEndObject();
                 }
                 json.WriteEndArray();
@@ -297,7 +354,16 @@ public static class TraceReport
                 text.Append($"- Satisfied by `{realization.Action}`, allocated to `{realization.Usage}` of plan {realization.Plan}, realized by `{realization.Target}`{(realization.Operation == null ? "" : $", bound to `{realization.Operation}`")}.\n");
             foreach (var unrealized in requirement.Unrealized) text.Append($"- Satisfied without an operation: {unrealized}.\n");
             if (requirement.Realizations.Count == 0 && requirement.Unrealized.Count == 0) text.Append("- Nothing satisfies it in the system.\n");
-            foreach (var verification in requirement.Verifications) text.Append($"- Verified by `{verification.Id}`: **pending**. Only a run against a build gives a verdict.\n");
+            foreach (var verification in requirement.Verifications)
+            {
+                text.Append($"- Verified by `{verification.Id}`: **pending**. Only a run against a build gives a verdict.\n");
+                for (var step = 0; step < verification.Scenario.Count; step++)
+                {
+                    var message = verification.Scenario[step];
+                    text.Append($"  {step + 1}. {message.From ?? "?"} sends {message.Name ?? message.Id}{(message.Payload == null ? "" : $" ({message.Payload.Split("::")[^1]})")} to {message.To ?? "?"}.\n");
+                }
+                if (verification.Interactions.Count > 0) text.Append($"  Drawn as {string.Join(", ", verification.Interactions.Select(interaction => $"`{interaction}`"))}.\n");
+            }
             text.Append('\n');
         }
         text.Append("## Correspondences\n\n| Source | Path | Role | Outcome | Target | Rule |\n| --- | --- | --- | --- | --- | --- |\n");

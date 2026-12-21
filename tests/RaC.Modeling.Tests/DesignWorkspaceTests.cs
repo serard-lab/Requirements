@@ -52,7 +52,7 @@ public sealed class DesignWorkspaceTests
             var workspace = copy.Load();
             var unresolved = workspace.Diagnostics.Single(diagnostic => diagnostic.Severity == DiagnosticSeverity.Error);
             Assert.AreEqual("sysml-unresolved", unresolved.Code);
-            Assert.AreEqual("models/system/Saga.sysml(76,25)", unresolved.Location);
+            Assert.AreEqual("models/system/Saga.sysml(77,25)", unresolved.Location);
             Assert.IsNull(workspace.Designs);
         }
         // A blocked allocation.
@@ -81,7 +81,9 @@ public sealed class DesignWorkspaceTests
         CollectionAssert.AreEqual(new[]
         {
             ".rac/models/Contracts.uml", ".rac/models/Orders.uml", ".rac/models/Payments.uml", ".rac/models/trace.json", ".rac/models/trace.md", ".rac/models/views/components.mmd",
-            ".rac/models/views/Contracts.classes.mmd", ".rac/models/views/Orders.classes.mmd", ".rac/models/views/Payments.classes.mmd"
+            ".rac/models/views/Contracts.classes.mmd", ".rac/models/views/Orders.classes.mmd", ".rac/models/views/Payments.classes.mmd",
+            ".rac/models/views/Orders.PaymentRetry.states.mmd", ".rac/models/views/Orders.retryOnlyOnce.sequence.mmd", ".rac/models/views/Orders.releaseWithoutRetry.sequence.mmd",
+            ".rac/models/views/Payments.rejectionNamesItsAttempt.sequence.mmd"
         }, derivation.FileChanges.Select(file => file.Path).ToArray());
         Assert.IsTrue(derivation.FileChanges.All(file => file.Action == "create"));
         SagaCopy.AssertSame(before, copy.Snapshot());
@@ -99,7 +101,7 @@ public sealed class DesignWorkspaceTests
         Assert.AreEqual("models/baseline.json", applied.Written[^1].Path);
         Assert.AreEqual(derivation.FileChanges.Count + 1, applied.Written.Count);
         var after = copy.Snapshot();
-        Assert.AreEqual(before.Count + 10, after.Count);
+        Assert.AreEqual(before.Count + 14, after.Count);
         Assert.IsFalse(after.Keys.Any(path => path.Contains("journal", StringComparison.Ordinal)));
         Assert.AreEqual(Xmi.Write(workspace.Designs!.Resource("orders")!), File.ReadAllText(Path.Combine(copy.Root, ".rac", "models", "Orders.uml")));
 
@@ -153,7 +155,7 @@ public sealed class DesignWorkspaceTests
         Directory.Delete(Path.Combine(copy.Root, ".rac"), recursive: true);
         var rebuilt = copy.Load();
         Assert.AreEqual(DesignStatus.Clean, rebuilt.Derive().Status);
-        Assert.AreEqual(9, rebuilt.Apply(null).Written.Count);
+        Assert.AreEqual(13, rebuilt.Apply(null).Written.Count);
         SagaCopy.AssertSame(applied, copy.Snapshot());
     }
 
@@ -239,8 +241,10 @@ public sealed class DesignWorkspaceTests
         var before = copy.Snapshot();
         using var elsewhere = new TestDirectory();
         var written = copy.Load().Export(Path.Combine(elsewhere.Root, "export"));
-        Assert.AreEqual(9, written.Count);
+        Assert.AreEqual(14, written.Count);
         Assert.IsTrue(File.Exists(Path.Combine(elsewhere.Root, "export", "Orders.uml")));
+        // The record of what the files hold, for an inspection of what another tool changed.
+        Assert.AreEqual(".rac-uml.json", written[^1]);
         Assert.IsTrue(File.Exists(Path.Combine(elsewhere.Root, "export", "views", "components.mmd")));
         SagaCopy.AssertSame(before, copy.Snapshot());
     }

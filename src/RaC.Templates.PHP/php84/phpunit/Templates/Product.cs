@@ -37,16 +37,23 @@ public class ProductSources : PhpTemplate
         : new PhpTransformer().Project(workspace.Product.Model).Select(file => file with { Path = $"{workspace.Product.Folder}/{file.Path}" });
 }
 
-/// <summary>phpstan.dist.neon: PHPStan checks the product and the tests at its highest level, as PHP checks no types itself.</summary>
+/// <summary>
+/// phpstan.dist.neon: PHPStan checks the product and the tests at its highest level, as PHP checks no types itself.
+/// </summary>
 public class PhpStanConfig : PhpTemplate
 {
     public override IEnumerable<PlannedFile> Plan(PhpWorkspace workspace) => [File("phpstan.dist.neon", Code.Of($"""
         parameters:
             level: max
             paths:
-                - packages
-                - tests
+                - packages{(HasTests(workspace) ? Code.Of($"\n        - tests") : Code.Empty)}
         """))];
+
+    /// <summary>
+    /// Whether the workspace has a tests folder for the linters. A workspace without criteria, such as a shared package of
+    /// a system, has none unless its messages have payloads, and both linters refuse to name a folder that does not exist.
+    /// </summary>
+    public static bool HasTests(PhpWorkspace workspace) => workspace.Model.Criteria.Count > 0 || PayloadTests.Any(workspace);
 }
 
 /// <summary>
@@ -63,6 +70,6 @@ public class PhpCsFixerConfig : PhpTemplate
         return (new PhpCsFixer\Config())
             ->setUnsupportedPhpVersionAllowed(true)
             ->setRules(['@PER-CS' => true])
-            ->setFinder(PhpCsFixer\Finder::create()->in([__DIR__ . '/packages', __DIR__ . '/tests']));
+            ->setFinder(PhpCsFixer\Finder::create()->in([__DIR__ . '/packages'{{(PhpStanConfig.HasTests(workspace) ? Code.Of($", __DIR__ . '/tests'") : Code.Empty)}}]));
         """))];
 }

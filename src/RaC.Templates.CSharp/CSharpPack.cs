@@ -27,7 +27,7 @@ public sealed class CSharpPack : TemplatePack<CSharpProfile>
         new("mcr.microsoft.com/dotnet/sdk:10.0", "sha256:8e275ae10c1e25bad09a33afd15ae38a96fb8c7b7183b3a158a35d58e4dd46da"),
         MSTest: "4.5.3", TestSdk: "18.13.0");
 
-    public static CSharpVersion CSharp15 { get; } = new("csharp15", "1.3.0", "sha256:99835d3277301a5f3adedba1e79c396aa6d01dd0f35d4d7634aa2df8b5956e1e",
+    public static CSharpVersion CSharp15 { get; } = new("csharp15", "1.4.0", "sha256:a5436d0749eda91bb8ad0fcce1bb3836a8e0dfb2554c11b7d5694fe4797fe8c2",
         LangVersion: "15", Framework: "net11.0", Sdk: "11.0.100",
         new("mcr.microsoft.com/dotnet/sdk:11.0", "sha256:2a660309f71c98a08ed4f643fa97af262918c1ceb692121c05b08ad9b5e36e01"),
         MSTest: "4.5.3", TestSdk: "18.13.0");

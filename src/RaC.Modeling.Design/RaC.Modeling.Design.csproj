@@ -4,6 +4,7 @@
        project reads its inputs, previews its results and writes them only when a reviewed proposal is applied. -->
   <ItemGroup>
     <ProjectReference Include="../RaC.Modeling.Transformations/RaC.Modeling.Transformations.csproj" />
+    <ProjectReference Include="../RaC.Frontend/RaC.Frontend.csproj" />
     <ProjectReference Include="../RaC.Scaffold.Files/RaC.Scaffold.Files.csproj" />
     <!-- The reverse direction reads the sources of a product, and never builds them. -->
     <ProjectReference Include="../RaC.Interchange.CSharp/RaC.Interchange.CSharp.csproj" />

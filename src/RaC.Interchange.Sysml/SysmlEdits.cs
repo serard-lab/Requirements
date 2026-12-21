@@ -154,6 +154,46 @@ public static class SysmlEdits
         return feature.TypeSpan is { } span ? [new(span, type)] : throw new ArgumentException($"{feature} is written without a type.", nameof(feature));
     }
 
+    /// <summary>
+    /// Gives a feature another multiplicity, written as the caller gives it, such as [0..1] or [*]: in place of the one
+    /// that it has, or after its type when it is written without one.
+    /// </summary>
+    /// <exception cref="ArgumentException">The feature is written without a type, or belongs to a library.</exception>
+    public static IReadOnlyList<SysmlEdit> Rebound(SysmlElement feature, string multiplicity)
+    {
+        if (feature.IsLibrary) throw new ArgumentException($"{feature} belongs to a pinned library, which the system cannot change.", nameof(feature));
+        if (feature.MultiplicitySpan is { } span) return [new(span, multiplicity)];
+        return feature.TypeSpan is { } type ? [new(type with { Start = type.End, Length = 0, Column = type.Column + type.Length }, " " + multiplicity)]
+            : throw new ArgumentException($"{feature} is written without a type, after which to write its multiplicity.", nameof(feature));
+    }
+
+    /// <summary>
+    /// Adds an attribute to a definition, on a line of its own before the } that closes its body, indented as its other
+    /// members, with its persistent ID: attribute currency : String { @Id { id = "request-payment-currency"; } }.
+    /// </summary>
+    /// <param name="type">The type as the caller writes it, such as String or ScalarValues::String.</param>
+    /// <param name="multiplicity">Such as [0..1], or null for exactly one.</param>
+    /// <exception cref="ArgumentException">The definition belongs to a library, has no body that ends on a line of its own, or the name cannot be written.</exception>
+    public static IReadOnlyList<SysmlEdit> AddAttribute(SysmlModel model, SysmlElement definition, string name, string type, string? multiplicity, string id)
+    {
+        if (definition.IsLibrary) throw new ArgumentException($"{definition} belongs to a pinned library, which the system cannot change.", nameof(definition));
+        if (!IsPlainName(name)) throw new ArgumentException($"'{name}' cannot be a name of SysML: use letters, digits and _, and no keyword.", nameof(name));
+        var source = model.Files.First(file => file.Path == definition.File).Text;
+        var end = definition.Span.End - 1;
+        var lineStart = end < 0 ? 0 : source.LastIndexOf('\n', Math.Max(0, end - 1)) + 1;
+        if (end < 0 || source[end] != '}' || !source[lineStart..end].All(letter => letter is ' ' or '\t'))
+            throw new ArgumentException($"{definition} has no body that ends with a }} on a line of its own, before which to add the attribute {name}.", nameof(definition));
+        // The indentation of its last member, or that of the } and four spaces more.
+        var indentation = source[lineStart..end] + "    ";
+        if (definition.Members.LastOrDefault(member => member.File == definition.File) is { } last)
+        {
+            var memberLine = source.LastIndexOf('\n', Math.Max(0, last.Span.Start - 1)) + 1;
+            if (source[memberLine..last.Span.Start].All(letter => letter is ' ' or '\t')) indentation = source[memberLine..last.Span.Start];
+        }
+        var text = $"{indentation}attribute {name} : {type}{(multiplicity == null ? "" : " " + multiplicity)} {{ @Id {{ id = {String(id)}; }} }}\n";
+        return [new(new SourceSpan(definition.File, lineStart, 0, source.AsSpan(0, lineStart).Count('\n') + 1, 1), text)];
+    }
+
     /// <summary>The text of a file after the edits that concern it. The edits of other files are left out.</summary>
     /// <exception cref="InvalidDataException">Two edits overlap, or an edit is outside the text.</exception>
     public static string Apply(SourceFile file, IEnumerable<SysmlEdit> edits)

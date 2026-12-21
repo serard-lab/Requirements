@@ -59,13 +59,34 @@ public sealed record RetypeProposal(string Unit, string Element, string Subject,
 
 public sealed record RenameProposal(string Unit, string Element, string Subject, string? Location, string Name) : UmlProposal(Unit, Element, Subject, Location);
 
+/// <summary>Another multiplicity of a feature: an optional value is 0..1, a list 0..*, and a value exactly one.</summary>
+/// <param name="Upper">Null for any number.</param>
+public sealed record BoundsProposal(string Unit, string Element, string Subject, string? Location, int Lower, int? Upper) : UmlProposal(Unit, Element, Subject, Location)
+{
+    /// <summary>The bounds as the facts of UML give them, such as 0..1 or 0..*.</summary>
+    public string Bounds => $"{Lower}..{Upper?.ToString(System.Globalization.CultureInfo.InvariantCulture) ?? "*"}";
+}
+
+/// <summary>A field of a value that the design does not have. The element is the data type.</summary>
+/// <param name="Name">The name as the system writes it, such as currency.</param>
+/// <param name="Type">What the field is typed by, as the facts write a pointer.</param>
+/// <param name="Upper">Null for any number.</param>
+public sealed record AttributeProposal(string Unit, string Element, string Subject, string? Location, string Name, string Type, int Lower, int? Upper) : UmlProposal(Unit, Element, Subject, Location);
+
 /// <summary>An operation of a component that the system does not ask for. The element is the component.</summary>
 public sealed record OperationProposal(string Unit, string Element, string Subject, string? Location, RefinedOperation Operation) : UmlProposal(Unit, Element, Subject, Location);
 
 /// <summary>The public declarations of a product as its sources have them, read without running or building them.</summary>
 /// <param name="Locations">Where each declaration is written, by Type or Type.Member.</param>
 /// <param name="Unreadable">The public declarations that the reader cannot express, each with its place and the reason.</param>
-public sealed record ObservedProduct(ProductModel Model, IReadOnlyDictionary<string, string> Locations, IReadOnlyList<(string Location, string Subject, string Reason)> Unreadable);
+public sealed record ObservedProduct(ProductModel Model, IReadOnlyDictionary<string, string> Locations, IReadOnlyList<(string Location, string Subject, string Reason)> Unreadable)
+{
+    /// <summary>
+    /// The public declarations that the language writes the same way for two things of a design, such as a property and
+    /// an operation without parameters in PHP. They are not in <see cref="Model"/>: someone must decide which they are.
+    /// </summary>
+    public IReadOnlyList<(string Location, string Subject, string Reason)> Ambiguous { get; init; } = [];
+}
 
 /// <summary>The first boundary, from code to UML: what the sources of a product ask of its design.</summary>
 public static class ProductComparison
@@ -76,8 +97,9 @@ public static class ProductComparison
     /// </summary>
     /// <param name="projections">The projection of each unit in scope, by the name of its product: the types of one may be mentioned by another.</param>
     /// <param name="baseline">The facts that were accepted last, to tell a change of the code from a change of the system that the code has not followed.</param>
+    /// <param name="renamed">The subjects of ambiguous findings that someone decided are renames, such as RequestPayment.Tries.</param>
     public static (IReadOnlyList<UmlProposal> Proposals, IReadOnlyList<InspectionFinding> Findings) Compare(string unit, ProductProjection expected, ObservedProduct observed,
-        IReadOnlyDictionary<string, ProductProjection> projections, DesignSet designs, Facts baseline)
+        IReadOnlyDictionary<string, ProductProjection> projections, DesignSet designs, Facts baseline, IReadOnlySet<string>? renamed = null)
     {
         var proposals = new List<UmlProposal>();
         var findings = new List<InspectionFinding>();
@@ -92,7 +114,8 @@ public static class ProductComparison
         string? Before(string? element) => element != null && baseline.TryGetValue(element, out var fields) && fields.TryGetValue("name", out var name) ? Pascal(name) : null;
 
         // Members that one side has and the other lacks. One that the owner renamed is not a change of the code.
-        void Members(ProductType type, string kind, IReadOnlyList<string> wanted, IReadOnlyList<string> found, string what)
+        // A member that only the code has is taken back when added gives a proposal for it.
+        void Members(ProductType type, string kind, IReadOnlyList<string> wanted, IReadOnlyList<string> found, string what, Func<string, bool>? added = null)
         {
             var missing = wanted.Except(found).ToList();
             var extra = found.Except(wanted).ToList();
@@ -107,14 +130,24 @@ public static class ProductComparison
             }
             if (missing.Count > 0 && extra.Count > 0)
             {
-                Find(FindingKind.Ambiguous, $"{type.Name}.{extra[0]}", $"{string.Join(", ", missing)} of the design {(missing.Count == 1 ? "is" : "are")} gone, and {string.Join(", ", extra)} {(extra.Count == 1 ? "is" : "are")} new: " +
-                    $"a rename, or another {what}? RaC never matches by name.", Element(kind, type.Name, missing[0]),
-                    $"For a rename, change the name in the owner of {type.Name}, whose ID stays, and accept it: the code then agrees. Otherwise restore {string.Join(", ", missing)}.");
+                var subject = $"{type.Name}.{extra[0]}";
+                var gone = Element(kind, type.Name, missing[0]);
+                // Someone decided that it is a rename: the element keeps its ID, and takes the name that the code gives it.
+                if (renamed?.Contains(subject) == true && missing.Count == 1 && extra.Count == 1 && gone != null)
+                {
+                    var spelled = baseline.TryGetValue(gone, out var fields) && fields.GetValueOrDefault("name") is { Length: > 0 } old && char.IsLower(old[0]) ? Camel(extra[0]) : extra[0];
+                    proposals.Add(new RenameProposal(unit, gone, subject, Place(subject), spelled));
+                    return;
+                }
+                Find(FindingKind.Ambiguous, subject, $"{string.Join(", ", missing)} of the design {(missing.Count == 1 ? "is" : "are")} gone, and {string.Join(", ", extra)} {(extra.Count == 1 ? "is" : "are")} new: " +
+                    $"a rename, or another {what}? RaC never matches by name.", gone,
+                    (missing.Count == 1 && extra.Count == 1 ? $"For a rename, decide it with --decide {subject}=rename, which renames {missing[0]} where the design gets it from, or " : "For a rename, ") +
+                    $"change the name in the owner of {type.Name}, whose ID stays, and accept it: the code then agrees. Otherwise restore {string.Join(", ", missing)}.");
                 return;
             }
             foreach (var name in missing)
                 Find(FindingKind.Unmapped, $"{type.Name}.{name}", $"The design has this {what}, and the code does not.", Element(kind, type.Name, name), "Restore it, or remove it where the design gets it from.");
-            foreach (var name in extra)
+            foreach (var name in extra.Where(name => added?.Invoke(name) != true))
                 Find(FindingKind.Unmapped, $"{type.Name}.{name}", $"The code has this {what}, and the design does not. No rule proposes a new {what} yet.", null, "Add it where the design gets its own from, or keep it out of the public declarations.");
         }
 
@@ -135,6 +168,9 @@ public static class ProductComparison
         {
             if (Text(wanted) == Text(found)) return;
             if (element != null && Pointer(wanted) != null && Pointer(found) is { } pointer) proposals.Add(new RetypeProposal(unit, element, subject, Place(subject), pointer));
+            // The same type, one value or more: a multiplicity of the attribute.
+            else if (element != null && Bounds(wanted) is var (_, plain) && Bounds(found) is var ((lower, upper), same) && Text(plain) == Text(same) && Pointer(same) != null)
+                proposals.Add(new BoundsProposal(unit, element, subject, Place(subject), lower, upper));
             else Find(FindingKind.Unmapped, subject, $"The design types it by {wanted}, and the code by {found}. No rule takes an optional value, a list or a type outside the designs back to UML.", element,
                 "Change the multiplicity or the type where the design gets it from.");
         }
@@ -160,7 +196,7 @@ public static class ProductComparison
                     Members(type, "case", type.Cases, found.Cases, "value");
                     break;
                 case TypeShape.Record:
-                    Members(type, "field", [.. type.Fields.Select(field => field.Name)], [.. found.Fields.Select(field => field.Name)], "field");
+                    Members(type, "field", [.. type.Fields.Select(field => field.Name)], [.. found.Fields.Select(field => field.Name)], "field", name => Field(type, found, name));
                     foreach (var field in type.Fields)
                         if (found.Fields.FirstOrDefault(candidate => candidate.Name == field.Name) is { } other)
                             Retype($"{type.Name}.{field.Name}", Element("field", type.Name, field.Name), field.Type, other.Type);
@@ -189,6 +225,12 @@ public static class ProductComparison
                 "Make it internal, or add it where the design gets its types from.");
         foreach (var (location, subject, reason) in observed.Unreadable)
             findings.Add(new(FindingKind.Unmapped, unit, subject, reason) { Location = location });
+        foreach (var (location, subject, reason) in observed.Ambiguous)
+            findings.Add(new(FindingKind.Ambiguous, unit, subject, $"{reason} RaC never guesses which one it is.")
+            {
+                Location = location,
+                Resolution = "Add it where the design gets its own from, as a property or as an operation: the code then agrees. Otherwise give it a parameter, or keep it out of the public declarations."
+            });
         return (proposals, findings);
 
         void Class(ProductType type, ProductType found)
@@ -233,6 +275,17 @@ public static class ProductComparison
             }
         }
 
+        // A field that only the code has, as a new attribute of the item that gives the value. False when UML has no plain type for it.
+        bool Field(ProductType type, ProductType found, string name)
+        {
+            var field = found.Fields.First(candidate => candidate.Name == name);
+            var ((lower, upper), plain) = Bounds(field.Type);
+            if (Element("type", type.Name, null) is not { } value || Pointer(plain) is not { } pointer) return false;
+            var subject = $"{type.Name}.{name}";
+            proposals.Add(new AttributeProposal(unit, value, subject, Place(subject), Camel(name), pointer, lower, upper));
+            return true;
+        }
+
         // A public method of a component class as an operation of a refinement. Null, with a finding, when UML of the subset cannot say it.
         RefinedOperation? Operation(ProductType type, ProductMethod method, string subject)
         {
@@ -249,6 +302,14 @@ public static class ProductComparison
                 [.. method.Parameters.Select(parameter => new RefinedParameter(parameter.Name, "in", Reference(parameter.Type)!)), .. method.Returns is { } returns ? [new RefinedParameter("result", "return", Reference(returns)!)] : Array.Empty<RefinedParameter>()]);
         }
     }
+
+    // How many values a type holds, and the type of each: an optional value or a list of a plain type, else one value.
+    private static ((int Lower, int? Upper) Bounds, TypeRef Plain) Bounds(TypeRef type) => type switch
+    {
+        OptionalRef { Value: not (OptionalRef or ListRef) } optional => ((0, 1), optional.Value),
+        ListRef { Item: not (OptionalRef or ListRef) } list => ((0, null), list.Item),
+        _ => ((1, 1), type)
+    };
 
     private static string Text(TypeRef type) => type switch
     {
@@ -332,6 +393,7 @@ public static class DesignRouter
     // The forward rules that copy a name or a type as it is, so that the change of one is the change of the other.
     private static readonly string[] Renamed = ["item-to-data-type", "enumeration-to-enumeration", "attribute-to-property", "call-to-operation"];
     private static readonly string[] Retyped = ["attribute-to-property", "call-to-operation"];
+    private static readonly string[] Rebounded = ["attribute-to-property"];
 
     private static readonly Dictionary<string, string> Scalars = new(StringComparer.Ordinal) { ["Boolean"] = "Boolean", ["String"] = "String", ["Integer"] = "Integer", ["Real"] = "Real" };
 
@@ -372,14 +434,25 @@ public static class DesignRouter
                 continue;
             }
 
-            var (field, wanted) = proposal is RetypeProposal retype ? ("type", retype.Type) : ("name", ((RenameProposal)proposal).Name);
-            if (!current.TryGetValue(proposal.Element, out var fields))
+            if (proposal is AttributeProposal attribute)
+            {
+                Attribute(attribute, Found);
+                continue;
+            }
+
+            var (field, wanted) = proposal switch
+            {
+                RetypeProposal retype => ("type", retype.Type),
+                BoundsProposal bounds => (Multiplicity, bounds.Bounds),
+                _ => ("name", ((RenameProposal)proposal).Name)
+            };
+            if (!current.ContainsKey(proposal.Element))
             {
                 findings.Add(Found(FindingKind.Unmapped, "The design no longer has this element."));
                 continue;
             }
-            var has = fields.GetValueOrDefault(field);
-            var had = baseline.TryGetValue(proposal.Element, out var accepted) ? accepted.GetValueOrDefault(field) : has;
+            var has = Value(current, proposal.Element, field);
+            var had = baseline.ContainsKey(proposal.Element) ? Value(baseline, proposal.Element, field) : has;
             if (wanted == has) continue;
             if (has != had)
             {
@@ -397,7 +470,7 @@ public static class DesignRouter
                 findings.Add(Found(FindingKind.Unmapped, $"A refinement of the plan owns this element. RaC writes whole operations there, not a change of one {field}.", resolution: "Change it in the refinement file of the plan."));
                 continue;
             }
-            var allowed = field == "name" ? Renamed : Retyped;
+            var allowed = field == "name" ? Renamed : field == Multiplicity ? Rebounded : Retyped;
             if (sources is not [{ Outcome: Outcome.Exact } source] || !allowed.Any(rule => source.Rule == Rules.Named(rule)) || Element(model, source.Source) is not { IsLibrary: false } element)
             {
                 findings.Add(Found(FindingKind.Unmapped, sources.Length > 1 ? $"{sources.Length} elements of the system give this element, so its {field} has no single owner."
@@ -412,6 +485,11 @@ public static class DesignRouter
                     var renamed = SysmlEdits.Rename(model, element, wanted);
                     edits.Add(new(renamed, renamed));
                 }
+                else if (field == Multiplicity)
+                {
+                    var rebound = SysmlEdits.Rebound(element, Written((BoundsProposal)proposal));
+                    edits.Add(new(rebound, rebound));
+                }
                 else
                 {
                     var (name, qualified) = Spelling(designs, wanted) ?? throw new ArgumentException($"{Short(wanted)} is not a type that the system declares or a scalar that RaC maps.");
@@ -424,12 +502,75 @@ public static class DesignRouter
                 continue;
             }
             var proposed = Found(FindingKind.Proposal, $"Its {field} was {Short(had)}, and this side has {Short(wanted)}. The system owns it: {element} at {element.NameSpan}.", owner,
-                Rules.Named(field == "name" ? "name-to-name" : "type-to-type"));
+                Rules.Named(field == "name" ? "name-to-name" : field == Multiplicity ? "multiplicity-to-multiplicity" : "type-to-type"));
             findings.Add(proposed);
-            expectations.Add(new(proposed, $"{proposal.Element} has the {field} {Short(wanted)}", facts => facts.TryGetValue(proposal.Element, out var after) && after.GetValueOrDefault(field) == wanted));
+            expectations.Add(new(proposed, $"{proposal.Element} has the {field} {Short(wanted)}", facts => facts.ContainsKey(proposal.Element) && Value(facts, proposal.Element, field) == wanted));
         }
         return new(findings, edits, operations, expectations);
+
+        // A field of a value: a new attribute of the item of the system that gives the value, with an ID of its own.
+        void Attribute(AttributeProposal attribute, Func<FindingKind, string, string?, string?, string?, InspectionFinding> found)
+        {
+            var at = attribute.Element.LastIndexOf('#');
+            var (resource, value) = (attribute.Element[..at], attribute.Element[(at + 1)..]);
+            bool Has(Facts facts) => facts.Any(element => element.Key.StartsWith(resource + "#", StringComparison.Ordinal) && element.Value.GetValueOrDefault(UmlFacts.Owner) == value
+                && element.Value.GetValueOrDefault(UmlFacts.Metaclass) == "Property" && element.Value.GetValueOrDefault("name") == attribute.Name);
+            // The system has added it since: the code agrees with it.
+            if (Has(current)) return;
+            var sources = designs.Correspondences.Where(correspondence => correspondence.Target == attribute.Element).ToArray();
+            if (sources is not [{ Outcome: Outcome.Exact } source] || source.Rule != Rules.Named("item-to-data-type") || Element(model, source.Source) is not { IsLibrary: false, Name: { } item } definition)
+            {
+                findings.Add(found(FindingKind.Unmapped, "Only a value that one item of the system gives takes a new attribute from the code.", null, null, "Add the attribute to the system, then derive."));
+                return;
+            }
+            var bounds = new BoundsProposal(attribute.Unit, attribute.Element, attribute.Subject, attribute.Location, attribute.Lower, attribute.Upper);
+            var multiplicity = (attribute.Lower, attribute.Upper) == (1, 1) ? null : Written(bounds);
+            var id = $"{Kebab(item)}-{Kebab(attribute.Name)}";
+            var owner = definition.NameSpan.File;
+            if (model.Ids.ContainsKey(id))
+            {
+                findings.Add(found(FindingKind.Unmapped, $"The ID that RaC would give the attribute, {id}, is taken already.", owner, null, $"Add the attribute {attribute.Name} to {item} yourself, with an ID of your choice."));
+                return;
+            }
+            try
+            {
+                var (name, qualified) = Spelling(designs, attribute.Type) ?? throw new ArgumentException($"{Short(attribute.Type)} is not a type that the system declares or a scalar that RaC maps.");
+                edits.Add(new(SysmlEdits.AddAttribute(model, definition, attribute.Name, name, multiplicity, id), SysmlEdits.AddAttribute(model, definition, attribute.Name, qualified, multiplicity, id)));
+            }
+            catch (ArgumentException error)
+            {
+                findings.Add(found(FindingKind.Unmapped, error.Message, owner, null, null));
+                return;
+            }
+            var proposed = found(FindingKind.Proposal, $"A field that the system does not have: {attribute.Name} : {Short(attribute.Type)}{(multiplicity == null ? "" : " " + multiplicity)}, with the ID {id}. " +
+                $"The system owns the values of its messages: it is added to {definition} at {definition.NameSpan}.", owner, Rules.Named("field-to-attribute"), null);
+            findings.Add(proposed);
+            expectations.Add(new(proposed, $"{item} has the attribute {attribute.Name}", Has));
+        }
     }
+
+    // The field of a feature that its bounds give, which no fact holds by itself.
+    private const string Multiplicity = "multiplicity";
+
+    // A field of an element as the facts give it. The multiplicity is that of its bounds, exactly one when it has none.
+    private static string? Value(Facts facts, string element, string field)
+    {
+        if (field != Multiplicity) return facts.TryGetValue(element, out var fields) ? fields.GetValueOrDefault(field) : null;
+        string Bound(string end, string none) => facts.TryGetValue($"{element}.{end}", out var bound) ? bound.GetValueOrDefault("value") ?? none : none;
+        return $"{Bound("lower", "1")}..{Bound("upper", "1")}";
+    }
+
+    // A multiplicity as the system writes it.
+    private static string Written(BoundsProposal bounds) => (bounds.Lower, bounds.Upper) switch
+    {
+        (0, null) => "[*]",
+        var (lower, upper) when lower == upper => $"[{lower}]",
+        var (lower, upper) => $"[{lower}..{upper?.ToString(System.Globalization.CultureInfo.InvariantCulture) ?? "*"}]"
+    };
+
+    // A name of the system as the words of an ID: RequestPayment is request-payment.
+    private static string Kebab(string name) =>
+        string.Concat(name.Select((letter, index) => char.IsUpper(letter) ? (index > 0 ? "-" : "") + char.ToLowerInvariant(letter) : letter.ToString()));
 
     /// <summary>
     /// Who a change of an element concerns besides its owner: the plans that use it, the languages that each is written in,

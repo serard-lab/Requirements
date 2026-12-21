@@ -53,6 +53,23 @@ public sealed partial class TypeScriptTransformer : ITransformer
     /// <summary>A name in camel case: IsOk gives isOk, and HTTPServer gives httpServer.</summary>
     public static string Camel(string name) => Capitals().Replace(name, match => match.Value.ToLowerInvariant(), 1);
 
+    /// <summary>
+    /// The name of a member or a parameter. A member named constructor would be the class's constructor, and a member
+    /// named then would make every object of the class a thenable, which await and Promise.resolve call.
+    /// </summary>
+    public static string MemberName(string name)
+    {
+        var camel = Camel(name);
+        return camel is "constructor" or "then" ? camel + "_" : camel;
+    }
+
+    /// <summary>The module of a type, without .ts: RequestPayment gives request-payment. A type named Index takes index-type, since index.ts is the package's.</summary>
+    public static string ModuleOf(string type)
+    {
+        var name = Kebab(type);
+        return name == "index" ? "index-type" : name;
+    }
+
     [GeneratedRegex("(?<=[a-z0-9])(?=[A-Z])|(?<=[A-Z])(?=[A-Z][a-z])")]
     private static partial Regex Hump();
 
@@ -154,11 +171,7 @@ public sealed partial class TypeScriptTransformer : ITransformer
 
         private static PlannedFile File(string path, Code content) => new(path, content.Text.TrimEnd('\n') + "\n");
 
-        private static string Module(ProductType type)
-        {
-            var name = Kebab(type.Name);
-            return name == "index" ? "index-type" : name;
-        }
+        private static string Module(ProductType type) => ModuleOf(type.Name);
 
         private Code Source(ProductType type)
         {
@@ -195,10 +208,13 @@ public sealed partial class TypeScriptTransformer : ITransformer
             var name = Identifier(type.Name);
             var values = type.Cases.Count == 0 ? Code.Of($"{{}}")
                 : Code.Of($"{{\n{Lines(type.Cases.Select(@case => Code.Of($"  {Identifier(@case)}: {Literal(@case)},")))}\n}}");
+            // Prettier puts the type on a line of its own when the alias does not fit on one.
+            var alias = Code.Of($"export type {name} = (typeof {name})[keyof typeof {name}];");
+            if (alias.Text.Length > TypeScriptLanguage.Width) alias = Code.Of($"export type {name} =\n  (typeof {name})[keyof typeof {name}];");
             return Code.Of($"""
                 export const {name} = {values} as const;
 
-                export type {name} = (typeof {name})[keyof typeof {name}];
+                {alias}
                 """);
         }
 
@@ -708,15 +724,7 @@ public sealed partial class TypeScriptTransformer : ITransformer
 
         // ---- Text ----
 
-        /// <summary>
-        /// The name of a member or a parameter. A member named constructor would be the class's constructor, and a member
-        /// named then would make every object of the class a thenable, which await and Promise.resolve call.
-        /// </summary>
-        private static string Name(string name)
-        {
-            var camel = Camel(name);
-            return camel is "constructor" or "then" ? camel + "_" : camel;
-        }
+        private static string Name(string name) => MemberName(name);
 
         private static string Pascal(string name) => name.Length == 0 ? name : char.ToUpperInvariant(name[0]) + name[1..];
 

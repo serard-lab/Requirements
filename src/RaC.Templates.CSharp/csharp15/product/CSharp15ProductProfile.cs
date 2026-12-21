@@ -22,7 +22,9 @@ public class CSharp15ProductProfile : CSharp15MSTestProfile
             new ProductBuildTargets(),
             new ProductProject(),
             new ProductTypes(),
-            new ProductNuGetConfig()
+            new ProductNuGetConfig(),
+            new WireCodec(),
+            new PayloadTests()
         ];
     }
 

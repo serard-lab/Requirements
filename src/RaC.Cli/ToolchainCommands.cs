@@ -120,7 +120,7 @@ internal static class ToolchainCommands
         options.End();
         var toolchain = resolve();
         if (Target.Get(toolchain.Target).Registry is not { } spec)
-            throw new ArgumentException($"rac publish does not support target '{toolchain.Target}'.{(toolchain.Target is "csharp" or "rac" ? " A build publishes C# products." : "")}");
+            throw new ArgumentException($"rac publish does not support target '{toolchain.Target}'.{(toolchain.Target == "rac" ? " A build publishes the C# products of this repository." : "")}");
         if (toolchain.Publish.Length == 0)
             throw new ArgumentException($"Name the products to publish in {Path.Combine(toolchain.Workspace, ToolchainFile.FileName)}, such as \"publish\": [\"result\"].");
         var registry = PackageRegistry.Find(toolchain.Workspace, spec)

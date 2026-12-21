@@ -37,6 +37,20 @@ public class Catalogue : PhpTemplate
         var model = workspace.Model;
         Code Cases(Func<AcceptanceCriterion, Code> line, string indent) =>
             Code.Join(Code.Of($"\n{Code.Escaped(indent)}"), model.Criteria.Select(line));
+        // A workspace without criteria, such as a shared package of a system, has a catalogue without cases: a match
+        // without arms is no PHP that PHPStan accepts.
+        if (model.Criteria.Count == 0) return Code.Of($$"""
+            <?php
+
+            {{Header}}
+
+            declare(strict_types=1);
+
+            namespace {{Namespace(workspace.RequirementsNamespace)}};
+
+            /** The acceptance criteria of the specification: it has none. */
+            enum Ids: string {}
+            """);
         return Code.Of($$"""
             <?php
 

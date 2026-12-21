@@ -25,8 +25,14 @@ A pointer inside the resource is an `xmi:idref`. A pointer to another resource i
 | `InformationFlow`, `Actor` | A flow of the system between two ports, with what it conveys. The other end is a component of the context package: the peer plan, or an actor for what is outside the software. |
 | `Comment` | The `doc` of the SysML element. |
 | `LiteralInteger`, `LiteralUnlimitedNatural` | The bounds of a property or a parameter. |
+| `StateMachine`, `Region`, `State`, `Pseudostate`, `Transition` | The state that a part usage exhibits, as the `ownedBehavior` of its component. The machine has the `in` parameters of the state definition, one region, an initial pseudostate that leaves at once for the state that `entry; then` names, a state for each state usage and a transition for each `transition`. |
+| `Trigger`, `CallEvent` | What a transition accepts: the call of the operation through which the component receives that message definition. One event for each operation, in the model, shared by the transitions that it triggers. The trigger takes the name of the accepted parameter. |
+| `Constraint`, `OpaqueExpression` | The guard of a transition, owned by it as UML 2.5.1 says, with the SysML text as its `body` and `SysML` as its `language`. RaC evaluates no guard. |
+| `Interaction`, `Lifeline`, `Message`, `MessageOccurrenceSpecification` | A verification case with messages, in each plan that realizes a requirement that it verifies: a lifeline for each part that sends or receives, and the messages in the order of the successions, else of the text. A message is an `asynchCall` whose `signature` is the operation of the plan that receives it, else the one that sends it. |
 
-The values that are kept are `name`, `visibility`, `direction`, `aggregation`, `isConjugated`, `isAbstract`, `isReadOnly`, `isDerived`, `isOrdered`, `isUnique`, `body` and `value`.
+The values that are kept are `name`, `visibility`, `direction`, `aggregation`, `isConjugated`, `isAbstract`, `isReadOnly`, `isDerived`, `isOrdered`, `isUnique`, `messageSort`, `body`, `language` and `value`.
+
+A behavior that the designs cannot hold blocks its plan: a transition that accepts what no port of the part receives (`unreceived-trigger`), a transition between states that its definition does not declare (`unsupported-transition`), two entries (`multiple-entries`), successions that go round in a circle (`unordered-scenario`), and a message that does not go from a part to a part (`unsupported-lifeline`).
 
 ## What is not in the files
 
@@ -35,7 +41,8 @@ The values that are kept are `name`, `visibility`, `direction`, `aggregation`, `
 | Requirements, satisfactions and verification cases | They stay in SysML. `trace.json` and `trace.md` name each requirement, what realizes it and what verifies it. |
 | The operation that RaC binds, such as `SAGA:OP-HANDLE` | In the correspondence of the operation, in the trace and in the baseline. No profile or stereotype is written. |
 | Diagrams and layout | `views/*.mmd` are Mermaid texts made from the model. There is no UML DI. |
-| Behavior: state machines, interactions, activities | Not derived yet. |
+| Activities, and the actions inside a state (`entry`, `do` and `exit` actions) | Not derived. The reader skips such a declaration and says so. |
+| The verdict of a scenario | Only a run against a build gives one. The pending test of the verification case fails with its ID until someone writes it. |
 | What a plan adds to its design | In its refinement file, below. Operations only. |
 | Profiles and stereotype applications, extensions of a tool | Refused: they are elements of another namespace, which RaC could not write back. |
 | Associations, templates and the other metaclasses of UML | Never derived. The reader keeps such an element as it is, and nothing maps it. |
@@ -54,19 +61,21 @@ The effective design, which is what `.rac/models/Orders.uml` holds and what code
 
 ## Taking a change back
 
-`rac design inspect --from uml` compares UML files with the designs, field by field, and `rac design inspect --from csharp` reaches the same rules through the element behind each declaration of code. Three rules write. Each is advertised for what its test covers, in [InspectionTests](../../tests/RaC.Modeling.Tests/InspectionTests.cs), and for nothing else:
+`rac design inspect --from uml` compares UML files with the designs, field by field, and `rac design inspect --from csharp` reaches the same rules through the element behind each declaration of code. Five rules write. Each is advertised for what its test covers, in [InspectionTests](../../tests/RaC.Modeling.Tests/InspectionTests.cs), and for nothing else:
 
 | Rule | From | To | Tested with |
 | --- | --- | --- | --- |
-| `type-to-type@1.1.0` | The `type` of a property that `attribute-to-property` derived, when it now points to a primitive that RaC maps or to a type that the system declares. | The type name of the SysML attribute. Only that name changes in the file. | A field of a C# record of a shared package: `int` to `string`. A type of the system instead of a primitive takes the same path and has no test yet. |
-| `name-to-name@1.1.0` | The `name` of a property that `attribute-to-property` derived. | The name of the SysML attribute where it is declared and wherever the system refers to it. | A property renamed in an exported UML file. The names of data types, enumerations and operations of actions take the same path and have no test yet. |
-| `operation-to-refinement@1.1.0` | An operation added to a component, whose parameters are `in` or `return`, typed and exactly one. | The refinement file of the plan. From a UML file, the operation keeps its IDs. | A public method added to a C# component class, and an operation added in an exported UML file. |
+| `type-to-type@1.2.0` | The `type` of a property that `attribute-to-property` derived, when it now points to a primitive that RaC maps or to a type that the system declares. | The type name of the SysML attribute. Only that name changes in the file. | A field of a C# record of a shared package: `int` to `string`. A type of the system instead of a primitive takes the same path and has no test yet. |
+| `name-to-name@1.2.0` | The `name` of a property that `attribute-to-property` derived. | The name of the SysML attribute where it is declared and wherever the system refers to it. | A property renamed in an exported UML file. The names of data types, enumerations and operations of actions take the same path and have no test yet. |
+| `multiplicity-to-multiplicity@1.2.0` | The bounds of a property that `attribute-to-property` derived, when the code gives the same type as an optional value (0..1), a list (0..*) or one value (1..1). | The multiplicity of the SysML attribute, in place of the one it has, or after its type: `[0..1]`, `[*]` or `[1]`. | A field of a C# record of a shared package: `int` to `int?`, then to `IReadOnlyList<int>`. |
+| `field-to-attribute@1.2.0` | A field of a value of a shared package that the design does not have, typed by a primitive that RaC maps or by a type that the system declares, optional or a list of one. | A new attribute of the item that gives the value, on a line before its `}`, indented as its members, with the ID `<item>-<attribute>` in words joined by `-`, such as `request-payment-currency`. An ID that is taken already is a finding. | A `string? Currency` added to a C# record of a shared package. |
+| `operation-to-refinement@1.2.0` | An operation added to a component, whose parameters are `in` or `return`, typed and exactly one. | The refinement file of the plan. From a UML file, the operation keeps its IDs. | A public method added to a C# component class, and an operation added in an exported UML file. |
 
-After each of them, the test derives again and inspects again: the change is in the designs, and the second inspection is empty. A change that the derived designs would not show is refused before anything is written (`proposal-lost`), as is one that makes the system invalid (`proposal-invalid`).
+After each of them, the test derives again and inspects again: the change is in the designs, and the second inspection is empty. A change that the derived designs would not show is refused before anything is written (`proposal-lost`), as is one that makes the system invalid (`proposal-invalid`). A change of a message's field that the payloads of the message contradict is a warning (`payload`) that names each of them: they belong to the system, and `rac design generate` refuses the package until they agree.
 
-Every other difference is a finding and writes nothing: an added or removed element, bounds, visibility, a direction, an element that a convention of RaC names, such as an interface of a port, and an element that several SysML elements give. A refinement file that RaC would not write back byte for byte, because its author keeps a comment in it, is not rewritten: the finding shows the operation to add.
+Every other difference is a finding and writes nothing: an added or removed element other than a field of a value, bounds that a UML file changes, visibility, a direction, a new type in the code of a plan, an element that a convention of RaC names, such as an interface of a port, and an element that several SysML elements give. A refinement file that RaC would not write back byte for byte, because its author keeps a comment in it, is not rewritten: the finding shows the operation to add.
 
-A UML file has no record of what it agreed with. It is compared with the accepted baseline, so a file that was exported before a later change of the system reads as asking to undo that change. The preview shows it, and the review must catch it.
+`rac design derive --out <dir>` writes `.rac-uml.json` beside the files: the `name` and the `type` of every element, as the files hold them then. It is the third side for UML, as `.rac-design.json` is for code. A file exported before a later change of the system reads as out of sync, not as asking to undo the change, and an applied inspection moves the record of the elements that agree after it. A folder without the record, written before RaC kept one or by a tool that dropped it, is compared with the accepted baseline alone, and a later change of the system then reads as a proposal to undo it. [InspectionTests](../../tests/RaC.Modeling.Tests/InspectionTests.cs) covers both, and a rename followed by a later change of the system.
 
 ## Reading
 
@@ -76,6 +85,6 @@ A UML file has no record of what it agreed with. It is compared with the accepte
 
 ## How it is checked
 
-[IndependentUmlReaderTests](../../tests/RaC.Modeling.Tests/IndependentUmlReaderTests.cs) reads the three files of the Saga fixture with uml4net.xmi 9.4.1, a reader that shares no code with RaC, in its strict mode and from a folder other than the one they were written in. It compares every element with RaC's model: metaclass, owner, name, pointers, bounds, parameter directions and comment bodies, and the provided and required interfaces that uml4net computes for each port. The same test runs after a rename in the system. A third test reads a refinement file next to the designs: uml4net resolves its abstraction to the component of the other file, and the types of its operation.
+[IndependentUmlReaderTests](../../tests/RaC.Modeling.Tests/IndependentUmlReaderTests.cs) reads the three files of the Saga fixture with uml4net.xmi 9.4.1, a reader that shares no code with RaC, in its strict mode and from a folder other than the one they were written in. It compares every element with RaC's model: metaclass, owner, name, pointers, bounds, parameter directions and comment bodies, and the provided and required interfaces that uml4net computes for each port. The same test runs after a rename in the system. A third test reads a refinement file next to the designs: uml4net resolves its abstraction to the component of the other file, and the types of its operation. A fourth reads the state machine of the coordinator and a scenario: the states, the initial pseudostate, the operation that triggers a transition, its guard, and the lifelines, order and operations of the messages. uml4net 5.1.0 reads a guard but leaves it out of the owned elements of its transition, which UML 2.5.1 derives; the test walks it on its own.
 
 Only that reader has been run. The files have not been opened in an editor such as Papyrus or Enterprise Architect, and no file written by another tool has been read: RaC writes UML and reads its own.

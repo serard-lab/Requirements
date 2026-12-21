@@ -100,16 +100,18 @@ public sealed class GenerationTests
         var model = Product(Fixtures.SagaDesigns(), "orders");
         // The qualified ID of the check is the one of the verification case in the system: SAGA:AC-RETRY-001.
         Assert.AreEqual("SAGA", model.Id);
-        var criterion = model.Criteria.Single();
-        Assert.AreEqual("AC-RETRY-001", criterion.LocalId);
+        CollectionAssert.AreEqual(new[] { "AC-RETRY-001", "AC-RETRY-002" }, model.Criteria.Select(criterion => criterion.LocalId).ToArray());
+        var criterion = model.Criteria[0];
         Assert.AreEqual(CriterionKind.Planned, criterion.Kind);
         Assert.AreEqual("The first rejection is delivered twice with retry enabled: one retry, and no release or cancellation.", criterion.How);
         StringAssert.Contains(criterion.Missing, "SAGA:REQ-006");
 
-        // Payments realizes no requirement that has a verification case: it gets no check, and no ID of the system.
+        // Payments realizes another requirement: it gets only the check of that one.
         var payments = Product(Fixtures.SagaDesigns(), "payments");
-        Assert.AreEqual("PAYMENTS", payments.Id);
-        Assert.IsEmpty(payments.Criteria);
+        Assert.AreEqual("SAGA", payments.Id);
+        var rejection = payments.Criteria.Single();
+        Assert.AreEqual("AC-REJECT-001", rejection.LocalId);
+        StringAssert.Contains(rejection.Missing, "SAGA:REQ-013");
         Assert.AreEqual("""
             product Payments uses Contracts
 
@@ -130,7 +132,7 @@ public sealed class GenerationTests
     public void AComponentAloneSuppliesNoClass()
     {
         // Without a reviewed realization, nothing says which class has the operations of the component.
-        var designs = Fixtures.SagaDesigns(manifest: text => text.ReplaceOnce("    targets: [csharp, rust]\n    realization: component\n", "    targets: [csharp, rust]\n"));
+        var designs = Fixtures.SagaDesigns(manifest: text => text.ReplaceOnce("    targets: [csharp, rust, typescript]\n    realization: component\n", "    targets: [csharp, rust, typescript]\n"));
         var (model, problems) = UmlToProduct.Derive(designs, "orders");
         Assert.IsNull(model);
         CollectionAssert.AreEqual(new[] { "no-realization" }, problems.Errors());
@@ -174,7 +176,8 @@ public sealed class GenerationTests
             ".gitattributes", ".gitignore", "Directory.Build.props", "Directory.Build.targets", "Directory.Packages.props",
             "Orders.CSharp/OrderCoordinator.cs", "Orders.CSharp/Orders.CSharp.csproj", "Orders.CSharp/PaymentPortInput.cs", "Orders.CSharp/PaymentPortOutput.cs",
             "Orders.CSharp/RejectionOutcome.cs", "Orders.CSharp/ReleaseStock.cs", "Orders.CSharp/StockPortOutput.cs",
-            "Orders.Requirements/Acceptance.g.cs", "Orders.Requirements/Orders.Requirements.csproj", "Orders.Tests/AC_RETRY_001.cs", "Orders.Tests/Orders.Tests.csproj",
+            "Orders.Requirements/Acceptance.g.cs", "Orders.Requirements/Orders.Requirements.csproj", "Orders.Tests/AC_RETRY_001.cs", "Orders.Tests/AC_RETRY_002.cs",
+            "Orders.Tests/Orders.Tests.csproj",
             "Orders.slnx", "global.json", "nuget.config", "rac.toolchain.json", "toolchains/csharp-net11.0.Containerfile"
         }, files.Keys.Order(StringComparer.Ordinal).ToArray());
 
@@ -231,7 +234,7 @@ public sealed class GenerationTests
         StringAssert.Contains(generation.Message, "changes that nobody accepted");
         Assert.IsNull(generation.Token);
         Assert.HasCount(accepted.Count, copy.Snapshot());
-        Assert.HasCount(4, before);
+        Assert.HasCount(4, before.Keys.Where(path => !path.StartsWith("models/payloads/", StringComparison.Ordinal)), "Only the models, and the payloads of the messages.");
     }
 
     [TestMethod]
@@ -315,7 +318,7 @@ public sealed class GenerationTests
         var reviewed = Preview(copy).Token!;
 
         // The manifest changes after the review, and the change is accepted: the proposal no longer names what would be written.
-        copy.Edit(Fixtures.SagaPlans, text => text.ReplaceOnce("    targets: [csharp, rust]\n", "    targets: [csharp]\n"));
+        copy.Edit(Fixtures.SagaPlans, text => text.ReplaceOnce("    targets: [csharp, rust, typescript]\n", "    targets: [csharp]\n"));
         var workspace = copy.Load();
         Assert.AreEqual(DesignStatus.Clean, workspace.Apply(workspace.Derive().Token).Status);
         var before = copy.Snapshot();

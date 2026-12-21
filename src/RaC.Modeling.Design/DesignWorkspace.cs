@@ -221,7 +221,8 @@ public sealed class DesignWorkspace
         new($"{folder}/trace.json", TraceReport.Json(designs)),
         new($"{folder}/trace.md", TraceReport.Markdown(designs)),
         new($"{folder}/views/components.mmd", DesignViews.Components(designs.Resources)),
-        .. designs.Resources.Select(resource => new DesignFile($"{folder}/views/{Path.GetFileNameWithoutExtension(resource.Name)}.classes.mmd", DesignViews.Classes(designs.Resources, resource)))
+        .. designs.Resources.Select(resource => new DesignFile($"{folder}/views/{Path.GetFileNameWithoutExtension(resource.Name)}.classes.mmd", DesignViews.Classes(designs.Resources, resource))),
+        .. designs.Resources.SelectMany(resource => DesignViews.Behaviors(designs.Resources, resource)).Select(view => new DesignFile($"{folder}/views/{view.Name}.mmd", view.Text))
     ];
 
     /// <summary>Compares what the inputs give with the baseline. Nothing is written.</summary>
@@ -281,7 +282,10 @@ public sealed class DesignWorkspace
             .Select(path => Path.GetRelativePath(Root, path).Replace('\\', '/')).Where(path => files.All(file => file.Path != path)).Order(StringComparer.Ordinal);
     }
 
-    /// <summary>Writes the derived files into a folder of the caller's choice, for another tool to read. The baseline and .rac/models are left alone.</summary>
+    /// <summary>
+    /// Writes the derived files into a folder of the caller's choice, for another tool to read, with the record of what
+    /// they hold (.rac-uml.json). The baseline and .rac/models are left alone.
+    /// </summary>
     /// <returns>The files, by their path in the folder.</returns>
     /// <exception cref="InvalidDataException">The inputs are invalid.</exception>
     public IReadOnlyList<string> Export(string folder)
@@ -295,6 +299,9 @@ public sealed class DesignWorkspace
             File.WriteAllText(path, file.Content, new UTF8Encoding(false));
             written.Add(file.Path[2..]);
         }
+        // What the files hold now, so that an inspection of them tells a change of the system from a change of the files.
+        File.WriteAllText(Path.Combine(folder, DesignAgreement.UmlFileName), DesignAgreement.Exported(DesignInspector.Uml, DesignFacts.Of(Designs!)).Write(), new UTF8Encoding(false));
+        written.Add(DesignAgreement.UmlFileName);
         return written;
     }
 

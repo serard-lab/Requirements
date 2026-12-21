@@ -51,9 +51,10 @@ public sealed partial class PhpTransformer : ITransformer
     public static bool UsesAmp(ProductModel product) =>
         product.Types.SelectMany(type => type.Mentions()).SelectMany(type => type.All()).Any(type => type is AsyncRef or CancellationRef);
 
-    private static string Camel(string name) => Capitals().Replace(name, match => match.Value.ToLowerInvariant(), 1);
+    /// <summary>The name of a member, field or parameter: its first capitals in lower case, as ProcessPayment gives processPayment and URLMap urlMap.</summary>
+    internal static string Camel(string name) => Capitals().Replace(name, match => match.Value.ToLowerInvariant(), 1);
 
-    private static string Pascal(string name) => name.Length == 0 ? name : char.ToUpperInvariant(name[0]) + name[1..];
+    internal static string Pascal(string name) => name.Length == 0 ? name : char.ToUpperInvariant(name[0]) + name[1..];
 
     [GeneratedRegex("(?<=[a-z0-9])(?=[A-Z])|(?<=[A-Z])(?=[A-Z][a-z])")]
     private static partial Regex Hump();

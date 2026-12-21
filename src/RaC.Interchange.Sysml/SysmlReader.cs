@@ -10,7 +10,7 @@ namespace RaC.Interchange.Sysml;
 public static partial class SysmlReader
 {
     /// <summary>Raised whenever the subset, or what the reader resolves in it, changes.</summary>
-    public const string Version = "1.1.0";
+    public const string Version = "1.2.0";
 
     /// <summary>The metadata definitions of the Rac library that the reader checks.</summary>
     public const string IdMetadata = "Rac::Id", CallMetadata = "Rac::Call", MessageMetadata = "Rac::Message", RequirementMetadata = "Rac::Requirement";
@@ -214,6 +214,18 @@ public static partial class SysmlReader
 
         // ---- Relationships and values ----
 
+        // A state of the state definition that holds a transition or an entry.
+        private SysmlPath? State(SysmlElement element, ChainSyntax chain)
+        {
+            var path = Resolve(element.Owner, chain);
+            if (path?.Last is { Keyword: not "state" } other)
+            {
+                Report("sysml-unresolved", DiagnosticSeverity.Error, $"'{other.Name}' is a {other.Keyword}, not a state.", chain.Span);
+                return null;
+            }
+            return path;
+        }
+
         private void Body(SysmlElement element)
         {
             var syntax = element.Syntax;
@@ -222,10 +234,25 @@ public static partial class SysmlReader
                 case "import" or "alias":
                     if (Aimed(element) is { } target) element.Source = new([target], syntax.From!.Span);
                     break;
-                case "flow":
+                case "flow" or "message":
                     element.Payload = syntax.Payload == null ? null : Resolve(element.Owner, syntax.Payload);
                     element.Source = Resolve(element.Owner, syntax.From!);
                     element.Target = Resolve(element.Owner, syntax.To!);
+                    break;
+                case "transition":
+                    element.Payload = syntax.Payload == null ? null : Resolve(element.Owner, syntax.Payload);
+                    element.Source = State(element, syntax.From!);
+                    element.Target = State(element, syntax.To!);
+                    if (syntax.Value is { } guard) element.Value = new(syntax.Accepted?.Text ?? "", guard.Kind, guard.Text, guard.Span);
+                    break;
+                case "entry":
+                    element.Target = State(element, syntax.To!);
+                    break;
+                case "succession":
+                    element.Source = Resolve(element.Owner, syntax.From!);
+                    element.Target = Resolve(element.Owner, syntax.To!);
+                    if (element.Source?.Last is { Keyword: not "message" } first) Report("sysml-unresolved", DiagnosticSeverity.Error, $"'{first.Name}' is a {first.Keyword}: a succession orders the messages of a scenario.", syntax.From!.Span);
+                    else if (element.Target?.Last is { Keyword: not "message" } next) Report("sysml-unresolved", DiagnosticSeverity.Error, $"'{next.Name}' is a {next.Keyword}: a succession orders the messages of a scenario.", syntax.To!.Span);
                     break;
                 case "allocate" or "satisfy":
                     element.Source = Resolve(element.Owner, syntax.From!);

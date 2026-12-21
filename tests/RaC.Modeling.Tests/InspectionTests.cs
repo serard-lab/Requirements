@@ -1,4 +1,5 @@
 using System.Text;
+using System.Text.Json;
 using Microsoft.VisualStudio.TestTools.UnitTesting;
 using RaC.Interchange.CSharp;
 using RaC.Interchange.Sysml;
@@ -109,11 +110,11 @@ public sealed class InspectionTests
         Assert.AreEqual("orders", finding.Unit);
         Assert.AreEqual("OrderCoordinator.CancelOrder", finding.Subject);
         Assert.AreEqual(Refinement, finding.Owner);
-        Assert.AreEqual("operation-to-refinement@1.1.0", finding.Rule);
+        Assert.AreEqual("operation-to-refinement@1.2.0", finding.Rule);
         Assert.AreEqual("Orders.CSharp/Orders.CSharp/OrderCoordinator.cs(8,17)", finding.Location);
         StringAssert.Contains(finding.Message, "Only an explicit binding in the system makes it an obligation.");
         // The operation is local to Orders: nobody else uses it, and no text of the system changes.
-        CollectionAssert.AreEqual(new[] { "owner: Orders (csharp, rust)", "checks to run again: SAGA:AC-RETRY-001 of SAGA:REQ-006" }, finding.Impact.ToArray());
+        CollectionAssert.AreEqual(new[] { "owner: Orders (csharp, rust, typescript)", "checks to run again: SAGA:AC-RETRY-001 of SAGA:REQ-006, SAGA:AC-RETRY-002 of SAGA:REQ-006" }, finding.Impact.ToArray());
         Assert.IsEmpty(inspection.Edits);
         var planned = inspection.Files.Select(file => $"{file.Action} {file.Path}").ToArray();
         CollectionAssert.Contains(planned, $"create {Refinement}");
@@ -183,14 +184,22 @@ public sealed class InspectionTests
         Assert.AreEqual("RequestPayment.Attempt", finding.Subject);
         Assert.AreEqual(Attempt, finding.Element);
         Assert.AreEqual(Messages, finding.Owner);
-        Assert.AreEqual("type-to-type@1.1.0", finding.Rule);
+        Assert.AreEqual("type-to-type@1.2.0", finding.Rule);
         StringAssert.Contains(finding.Message, "Its type was Integer, and this side has String.");
         // Every consumer is named with its languages, PHP included, and the check to run again.
         CollectionAssert.AreEqual(new[]
         {
-            "owner: Contracts (shared package)", "uses it: Orders (csharp, rust)", "uses it: Payments (php, powershell)", "checks to run again: SAGA:AC-RETRY-001 of SAGA:REQ-006"
+            "owner: Contracts (shared package)", "uses it: Orders (csharp, rust, typescript)", "uses it: Payments (php, powershell, python)", "checks to run again: SAGA:AC-RETRY-001 of SAGA:REQ-006, SAGA:AC-RETRY-002 of SAGA:REQ-006, SAGA:AC-REJECT-001 of SAGA:REQ-013"
         }, finding.Impact.ToArray());
         Assert.AreEqual($"{Messages}(11,29): 'Integer' becomes 'String'", inspection.Edits.Single().ToString());
+        // The payloads of the message are the system's: the review is told which ones the new type contradicts.
+        CollectionAssert.AreEqual(new[]
+        {
+            "models/payloads/RequestPayment/valid/attempt-with-a-fraction-of-zero.json(1,1)", "models/payloads/RequestPayment/valid/attribute-of-a-later-version.json(1,1)",
+            "models/payloads/RequestPayment/valid/first.json(1,1)", "models/payloads/RequestPayment/invalid/attempt-as-text.json(1,1)"
+        }, inspection.Diagnostics.Where(diagnostic => diagnostic.Code == "payload").Select(diagnostic => diagnostic.Location).ToArray(), Shown(inspection));
+        Assert.IsTrue(inspection.Diagnostics.Where(diagnostic => diagnostic.Code == "payload").All(diagnostic => diagnostic.Severity == DiagnosticSeverity.Warning
+            && diagnostic.Message.StartsWith("Once this proposal is applied: ", StringComparison.Ordinal)));
         var change = inspection.Changes.Single(change => change.Change.Element == Attempt);
         Assert.AreEqual("type", change.Change.Field);
         Assert.AreEqual("contracts", change.Unit);
@@ -221,6 +230,57 @@ public sealed class InspectionTests
         Assert.AreEqual("field Attempt: text", UmlToProduct.Derive(workspace.Designs!, "contracts").Model!.Product!.Describe().Split('\n').Last(line => line.Contains("Attempt")).Trim());
         SagaCopy.AssertSame(applied, copy.Snapshot());
         Assert.AreNotEqual(files[Baseline], applied[Baseline]);
+    }
+
+    [TestMethod]
+    public void ANewFieldOfAMessageBecomesAnAttributeOfItsItem()
+    {
+        var (copy, _) = Generated();
+        using var _ = copy;
+        copy.Edit(RequestPayment, text => text.ReplaceOnce("int Attempt", "int Attempt, string? Currency"));
+
+        var inspection = Inspect(copy);
+        Assert.AreEqual(DesignStatus.Pending, inspection.Status, Shown(inspection));
+        var finding = inspection.Findings.Single();
+        Assert.AreEqual((FindingKind.Proposal, "contracts", "RequestPayment.Currency", Messages, "field-to-attribute@1.2.0"), (finding.Kind, finding.Unit, finding.Subject, finding.Owner, finding.Rule));
+        StringAssert.Contains(finding.Message, "currency : String [0..1], with the ID request-payment-currency.");
+        // One line before the } of the item, indented as its members, with an ID of its own.
+        var added = "        attribute currency : String [0..1] { @Id { id = \"request-payment-currency\"; } }\n";
+        Assert.AreEqual($"{Messages}(15,1): '' becomes '{added}'", inspection.Edits.Single().ToString());
+        CollectionAssert.Contains(inspection.Changes.Select(change => (change.Change.Kind, change.Change.Element)).ToArray(), (UmlChangeKind.Added, "Contracts.uml#contracts.property.request-payment-currency"));
+
+        Assert.AreEqual(DesignStatus.Clean, Apply(copy, inspection).Status);
+        var item = "            @Id { id = \"request-payment-attempt\"; }\n        }\n";
+        Assert.AreEqual(Fixtures.SagaText(Messages).ReplaceOnce(item, item + added), Text(copy, Messages));
+        Assert.AreEqual(DesignStatus.Clean, copy.Load().Derive().Status);
+        Assert.AreEqual(DesignStatus.Clean, Inspect(copy).Status, Shown(Inspect(copy)));
+    }
+
+    [TestMethod]
+    public void AnOptionalValueOrAListInCodeBecomesAMultiplicityOfTheAttribute()
+    {
+        var (copy, _) = Generated();
+        using var _ = copy;
+        copy.Edit(RequestPayment, text => text.ReplaceOnce("int Attempt", "int? Attempt"));
+
+        var inspection = Inspect(copy);
+        Assert.AreEqual(DesignStatus.Pending, inspection.Status, Shown(inspection));
+        var finding = inspection.Findings.Single();
+        Assert.AreEqual((FindingKind.Proposal, Attempt, Messages, "multiplicity-to-multiplicity@1.2.0"), (finding.Kind, finding.Element, finding.Owner, finding.Rule));
+        StringAssert.Contains(finding.Message, "Its multiplicity was 1..1, and this side has 0..1.");
+        Assert.AreEqual($"{Messages}(11,36): '' becomes ' [0..1]'", inspection.Edits.Single().ToString());
+        Assert.AreEqual(DesignStatus.Clean, Apply(copy, inspection).Status);
+        Assert.AreEqual(Fixtures.SagaText(Messages).ReplaceOnce(AttemptInSysml, AttemptInSysml.Replace("Integer", "Integer [0..1]")), Text(copy, Messages));
+        Assert.AreEqual(DesignStatus.Clean, copy.Load().Derive().Status);
+        Assert.AreEqual(DesignStatus.Clean, Inspect(copy).Status, Shown(Inspect(copy)));
+
+        // A list of the same type replaces the multiplicity that the system has now.
+        copy.Edit(RequestPayment, text => text.ReplaceOnce("int? Attempt", "IReadOnlyList<int> Attempt"));
+        var listed = Inspect(copy);
+        Assert.AreEqual($"{Messages}(11,37): '[0..1]' becomes '[*]'", listed.Edits.Single().ToString(), Shown(listed));
+        Assert.AreEqual(DesignStatus.Clean, Apply(copy, listed).Status);
+        StringAssert.Contains(Text(copy, Messages), "attribute attempt : Integer [*] {");
+        Assert.AreEqual(DesignStatus.Clean, Inspect(copy).Status, Shown(Inspect(copy)));
     }
 
     [TestMethod]
@@ -341,9 +401,39 @@ public sealed class InspectionTests
         Assert.AreEqual("RequestPayment.Tries", finding.Subject);
         StringAssert.Contains(finding.Message, "Attempt of the design is gone, and Tries is new: a rename, or another field? RaC never matches by name.");
         StringAssert.Contains(finding.Resolution, "change the name in the owner of RequestPayment, whose ID stays");
+        StringAssert.Contains(finding.Resolution, "--decide RequestPayment.Tries=rename");
         Assert.IsNull(inspection.Token);
         Assert.IsEmpty(inspection.Files);
         SagaCopy.AssertSame(edited, copy.Snapshot());
+    }
+
+    [TestMethod]
+    public void ARenameThatSomeoneDecidesRenamesTheAttributeAndKeepsItsId()
+    {
+        var (copy, _) = Generated();
+        using var _1 = copy;
+        copy.Edit(RequestPayment, text => text.ReplaceOnce("int Attempt", "int Tries"));
+        var edited = copy.Snapshot();
+        var decided = Code() with { Renamed = new HashSet<string>(["RequestPayment.Tries"]) };
+
+        var inspection = Inspect(copy, "Orders", decided);
+        Assert.AreEqual(DesignStatus.Pending, inspection.Status, Shown(inspection));
+        var finding = inspection.Findings.Single();
+        Assert.AreEqual((FindingKind.Proposal, Attempt, Messages, "name-to-name@1.2.0"), (finding.Kind, finding.Element, finding.Owner, finding.Rule));
+        Assert.AreEqual($"{Messages}(11,19): 'attempt' becomes 'tries'", inspection.Edits.Single().ToString());
+        SagaCopy.AssertSame(edited, copy.Snapshot());
+
+        // The token covers the decision: without it, the apply is not the one that was reviewed.
+        Assert.AreEqual(DesignStatus.Conflict, Apply(copy, inspection).Status);
+        Assert.AreEqual(DesignStatus.Clean, Apply(copy, inspection, decided).Status);
+        Assert.AreEqual(Fixtures.SagaText(Messages).ReplaceOnce(AttemptInSysml, AttemptInSysml.Replace("attempt", "tries")), Text(copy, Messages));
+        Assert.AreEqual(DesignStatus.Clean, copy.Load().Derive().Status);
+        Assert.AreEqual(DesignStatus.Clean, Inspect(copy).Status, Shown(Inspect(copy)));
+
+        // A decision that no ambiguous finding asks for decides nothing.
+        var wrong = Inspect(copy, "Orders", Code() with { Renamed = new HashSet<string>(["RequestPayment.Nothing"]) });
+        Assert.AreEqual(DesignStatus.Invalid, wrong.Status);
+        CollectionAssert.Contains(wrong.Diagnostics.Errors(), "decision");
     }
 
     [TestMethod]
@@ -509,9 +599,9 @@ public sealed class InspectionTests
         Assert.AreEqual(FindingKind.Proposal, finding.Kind);
         Assert.AreEqual(Attempt, finding.Element);
         Assert.AreEqual(Messages, finding.Owner);
-        Assert.AreEqual("name-to-name@1.1.0", finding.Rule);
-        CollectionAssert.Contains(finding.Impact.ToArray(), "uses it: Orders (csharp, rust)");
-        CollectionAssert.Contains(finding.Impact.ToArray(), "uses it: Payments (php, powershell)");
+        Assert.AreEqual("name-to-name@1.2.0", finding.Rule);
+        CollectionAssert.Contains(finding.Impact.ToArray(), "uses it: Orders (csharp, rust, typescript)");
+        CollectionAssert.Contains(finding.Impact.ToArray(), "uses it: Payments (php, powershell, python)");
         Assert.AreEqual($"{Messages}(11,19): 'attempt' becomes 'tryCount'", inspection.Edits.Single().ToString());
         // One name changes in the designs: nothing is dropped and made again.
         var change = inspection.Changes.Single();
@@ -526,6 +616,65 @@ public sealed class InspectionTests
         Assert.AreEqual(File.ReadAllText(contracts), File.ReadAllText(Path.Combine(copy.Root, ".rac/models/Contracts.uml")));
         Assert.AreEqual(DesignStatus.Clean, copy.Load().Derive().Status);
         Assert.AreEqual(DesignStatus.Clean, Inspect(copy, "Payments", source).Status);
+    }
+
+    /// <summary>The name of an element in the record of a folder of UML files, as rac design derive --out wrote it.</summary>
+    private static string? Recorded(string folder, string element)
+    {
+        using var record = JsonDocument.Parse(File.ReadAllText(Path.Combine(folder, ".rac-uml.json")));
+        Assert.AreEqual("uml", record.RootElement.GetProperty("from").GetString());
+        return record.RootElement.GetProperty("agreed").TryGetProperty(element, out var fields) ? fields.GetProperty("name").GetString() : null;
+    }
+
+    [TestMethod]
+    public void AChangeOfTheSystemSinceTheExportIsOutOfSyncNotAProposalToUndoIt()
+    {
+        using var copy = new SagaCopy();
+        copy.Accept();
+        using var exported = new TestDirectory();
+        copy.Load().Export(exported.Root);
+        Assert.AreEqual("attempt", Recorded(exported.Root, Attempt));
+        // The system renames the attribute and accepts it. The tool's files still have the name of the export.
+        copy.Edit(Messages, text => text.ReplaceOnce(AttemptInSysml, AttemptInSysml.Replace("attempt", "tries")));
+        var accepted = copy.Accept();
+        var source = new UmlFiles(exported.Root);
+
+        var inspection = Inspect(copy, "Payments", source);
+        Assert.AreEqual(DesignStatus.Pending, inspection.Status, Shown(inspection));
+        var finding = inspection.Findings.Single();
+        Assert.AreEqual((FindingKind.OutOfSync, Attempt), (finding.Kind, finding.Element), Shown(inspection));
+        Assert.IsEmpty(inspection.Edits);
+        Assert.IsNull(inspection.Token);
+        SagaCopy.AssertSame(accepted, copy.Snapshot());
+
+        // Without the record, the old name of the file reads as a change of the tool, to take back into the system.
+        File.Delete(Path.Combine(exported.Root, ".rac-uml.json"));
+        Assert.AreEqual(FindingKind.Proposal, Inspect(copy, "Payments", source).Findings.Single().Kind);
+    }
+
+    [TestMethod]
+    public void AnAppliedUmlChangeMovesTheRecordOfTheFiles()
+    {
+        using var copy = new SagaCopy();
+        copy.Accept();
+        using var exported = new TestDirectory();
+        copy.Load().Export(exported.Root);
+        var contracts = Path.Combine(exported.Root, "Contracts.uml");
+        File.WriteAllText(contracts, File.ReadAllText(contracts).ReplaceOnce("""xmi:id="contracts.property.request-payment-attempt" name="attempt""", """xmi:id="contracts.property.request-payment-attempt" name="tryCount"""));
+        var source = new UmlFiles(exported.Root);
+
+        var inspection = Inspect(copy, "Payments", source);
+        CollectionAssert.Contains(inspection.Files.Select(file => $"{file.Action} {file.Path}").ToArray(), "update .rac-uml.json");
+        var result = Apply(copy, inspection, source);
+        Assert.AreEqual(DesignStatus.Clean, result.Status, result.Message);
+        Assert.AreEqual("tryCount", Recorded(exported.Root, Attempt));
+        Assert.AreEqual(DesignStatus.Clean, Inspect(copy, "Payments", source).Status);
+
+        // The files and the system agree on tryCount now: a later change of the system is out of sync, not a conflict.
+        copy.Edit(Messages, text => text.ReplaceOnce("attribute tryCount : Integer", "attribute tries : Integer"));
+        copy.Accept();
+        var later = Inspect(copy, "Payments", source);
+        Assert.AreEqual((FindingKind.OutOfSync, Attempt), (later.Findings.Single().Kind, later.Findings.Single().Element), Shown(later));
     }
 
     [TestMethod]
@@ -547,7 +696,7 @@ public sealed class InspectionTests
         var inspection = Inspect(copy, "Orders", source);
         Assert.AreEqual(DesignStatus.Pending, inspection.Status, Shown(inspection));
         var finding = inspection.Findings.Single();
-        Assert.AreEqual((FindingKind.Proposal, "OrderCoordinator.archive", Refinement, "operation-to-refinement@1.1.0"), (finding.Kind, finding.Subject, finding.Owner, finding.Rule));
+        Assert.AreEqual((FindingKind.Proposal, "OrderCoordinator.archive", Refinement, "operation-to-refinement@1.2.0"), (finding.Kind, finding.Subject, finding.Owner, finding.Rule));
         Assert.IsEmpty(inspection.Edits);
 
         var result = Apply(copy, inspection, source);

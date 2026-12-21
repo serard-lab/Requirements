@@ -58,7 +58,20 @@ public sealed record PendingVerification(string Id, string? Name, string? Text, 
 
     /// <summary>The qualified name of the package that declares the verification case.</summary>
     public string? Package { get; init; }
+
+    /// <summary>The messages of the verification case, in the order of its successions. Empty when it declares none.</summary>
+    public IReadOnlyList<ScenarioMessage> Scenario { get; init; } = [];
+
+    /// <summary>The interactions that stand for the scenario in the plans that realize what it verifies, as resource#id.</summary>
+    public IReadOnlyList<string> Interactions { get; init; } = [];
 }
+
+/// <summary>A message of a scenario: what one part sends to another.</summary>
+/// <param name="Id">The identity of the message usage.</param>
+/// <param name="Payload">The qualified name of the definition that it carries, or null.</param>
+/// <param name="From">The name of the part that sends it, or null.</param>
+/// <param name="To">The name of the part that receives it, or null.</param>
+public sealed record ScenarioMessage(string Id, string? Name, string? Payload, string? From, string? To);
 
 /// <summary>What satisfies a requirement in the system, such as an action usage.</summary>
 public sealed record Satisfier(string Id, string? Name, string Keyword)
@@ -151,6 +164,9 @@ public static class SysmlToUml
 
         // The UML operation that realizes each obligation, as resource#id.
         private readonly Dictionary<SysmlElement, string> operations = [];
+
+        // The operation of a plan that a part usage receives or sends a message definition through, by ID in the plan.
+        private readonly Dictionary<(SysmlElement Usage, SysmlElement Message), string> receivers = [], senders = [];
 
         public DesignSet Derive()
         {
@@ -279,6 +295,7 @@ public static class SysmlToUml
                 model.Add("packagedElement", made);
                 Record(flow.Flow, "flow", Outcome.Convention, "flow-to-information-flow", unit, made.Id);
             }
+            foreach (var verification in Scenarios(plan)) Interaction(model, plan, verification);
             return new(files[unit], model);
         }
 
@@ -322,6 +339,7 @@ public static class SysmlToUml
                             var handling = Uml.Operation($"{unit}.handler.{scope}.{Token(feature)}", handler?.Name ?? feature.Name!).Document(handler?.Documentation ?? handler?.Type?.Documentation ?? feature.Documentation);
                             handling.Add("ownedParameter", Typed(Uml.Parameter($"{handling.Id}.message", parameter?.Name ?? "message", "in", message), feature));
                             input.Add("ownedOperation", handling);
+                            if (feature.Type != null) receivers.TryAdd((usage, feature.Type), handling.Id);
                             Record(feature, "handler", Outcome.Convention, "port-feature-to-operation", unit, handling.Id, [usage, port]);
                             if (handler != null)
                             {
@@ -335,6 +353,7 @@ public static class SysmlToUml
                             var sending = Uml.Operation($"{unit}.sender.{scope}.{Token(feature)}", feature.Name!).Document(feature.Documentation);
                             sending.Add("ownedParameter", Typed(Uml.Parameter($"{sending.Id}.message", "message", "in", message), feature));
                             output.Add("ownedOperation", sending);
+                            if (feature.Type != null) senders.TryAdd((usage, feature.Type), sending.Id);
                             Record(feature, "sender", Outcome.Convention, "port-feature-to-operation", unit, sending.Id, [usage, port]);
                             break;
                         default:
@@ -384,7 +403,164 @@ public static class SysmlToUml
                 operations[action] = $"{files[unit]}#{operation.Id}";
                 Record(action, "operation", Outcome.Exact, "call-to-operation", unit, operation.Id, [usage], binding: obligation.Operation);
             }
+
+            foreach (var exhibited in features.Where(feature => feature.Keyword == "state" && feature.Type?.Keyword == "state def"))
+                if (Machine(model, unit, usage, exhibited) is { } machine) component.Add("ownedBehavior", machine);
             model.Add("packagedElement", component);
+        }
+
+        // ---- Behavior ----
+
+        // A state that a part exhibits: a state machine of its component, whose transitions are triggered by the calls of
+        // the operations that receive what they accept. The guard stays a SysML text: RaC evaluates no expression.
+        private UmlElement? Machine(UmlElement model, string unit, SysmlElement usage, SysmlElement exhibited)
+        {
+            var definition = exhibited.Type!;
+            var id = $"{unit}.machine.{Token(usage)}.{Token(exhibited)}";
+            var machine = new UmlElement("StateMachine", id, definition.Name).Document(exhibited.Documentation ?? definition.Documentation);
+            var blocked = false;
+            foreach (var parameter in definition.Features().Where(feature => feature.Direction != null))
+            {
+                if (Type(unit, parameter.Type, parameter) is not { } reference) continue;
+                var made = Typed(Uml.Parameter($"{id}.parameter.{Token(parameter)}", parameter.Name!, parameter.Direction!, reference), parameter);
+                machine.Add("ownedParameter", made);
+                Record(parameter, "parameter", Outcome.Exact, "state-to-state-machine", unit, made.Id, [usage, exhibited]);
+            }
+            var region = new UmlElement("Region", $"{id}.region");
+            machine.Add("region", region);
+            var states = new Dictionary<SysmlElement, string>();
+            foreach (var state in definition.Members.Where(member => member.Keyword == "state"))
+            {
+                var made = new UmlElement("State", $"{id}.state.{Token(state)}", state.Name).Document(state.Documentation);
+                region.Add("subvertex", made);
+                states[state] = made.Id;
+                Record(state, "state", Outcome.Exact, "state-to-state-machine", unit, made.Id, [usage, exhibited]);
+            }
+            var entries = definition.Members.Where(member => member.Keyword == "entry").ToArray();
+            if (entries.Length > 1)
+            {
+                Block(entries[1], "multiple-entries", $"{Shown(definition)} enters {entries.Length} states first. A state machine starts in one.", unit, "Keep one entry; then.");
+                blocked = true;
+            }
+            else if (entries.Length == 1 && entries[0].Target?.Last is { } first && states.TryGetValue(first, out var firstState))
+            {
+                // UML starts a region at its initial pseudostate, and leaves it at once for the first state.
+                var initial = new UmlElement("Pseudostate", $"{id}.initial");
+                region.Add("subvertex", initial);
+                var made = new UmlElement("Transition", $"{id}.entry").Refer("source", new(null, initial.Id)).Refer("target", new(null, firstState));
+                region.Add("transition", made);
+                Record(entries[0], "initial", Outcome.Exact, "state-to-state-machine", unit, made.Id, [usage, exhibited]);
+            }
+            foreach (var transition in definition.Members.Where(member => member.Keyword == "transition"))
+            {
+                if (transition.Source?.Last is not { } source || !states.TryGetValue(source, out var from) || transition.Target?.Last is not { } target || !states.TryGetValue(target, out var to))
+                {
+                    Block(transition, "unsupported-transition", $"{Shown(transition)} goes between states that {Shown(definition)} does not declare.", unit, "Name two states of the same state definition.");
+                    blocked = true;
+                    continue;
+                }
+                var made = new UmlElement("Transition", $"{id}.transition.{Token(transition)}", transition.Name).Refer("source", new(null, from)).Refer("target", new(null, to)).Document(transition.Documentation);
+                if (transition.Payload is { } accepted)
+                {
+                    if (!receivers.TryGetValue((usage, accepted), out var handler))
+                    {
+                        Block(transition, "unreceived-trigger", $"{Shown(transition)} accepts {accepted.Name}, which no port of {usage.Name} receives.", unit,
+                            $"Accept what a port of {usage.Name} receives, or give the port an in item of {accepted.Name}.");
+                        blocked = true;
+                        continue;
+                    }
+                    // One call event for each operation, shared by every transition that the operation triggers.
+                    var occurrence = $"{unit}.event.{handler[(unit.Length + 1)..]}";
+                    if (!model.Owned("packagedElement").Any(element => element.Id == occurrence))
+                        model.Add("packagedElement", new UmlElement("CallEvent", occurrence).Refer("operation", new(null, handler)));
+                    made.Add("trigger", new UmlElement("Trigger", $"{made.Id}.trigger", transition.Value?.Name is { Length: > 0 } parameter ? parameter : null).Refer("event", new(null, occurrence)));
+                }
+                if (transition.Value is { Text: { } condition })
+                {
+                    // UML 2.5.1 owns the guard of a transition: it subsets the rules of the transition.
+                    made.Add("guard", new UmlElement("Constraint", $"{made.Id}.guard")
+                        .Add("specification", new UmlElement("OpaqueExpression", $"{made.Id}.guard.expression").Set("body", condition).Set("language", "SysML")));
+                }
+                region.Add("transition", made);
+                Record(transition, "transition", Outcome.Convention, "transition-to-transition", unit, made.Id, [usage, exhibited]);
+            }
+            if (blocked) return null;
+            Record(exhibited, "state machine", Outcome.Convention, "state-to-state-machine", unit, id, [usage]);
+            return machine;
+        }
+
+        // The verification cases with messages that verify a requirement that an action of the plan satisfies.
+        private IEnumerable<SysmlElement> Scenarios(PlanUnit plan)
+        {
+            var elements = allocation.Model.Elements().Where(element => !element.IsLibrary).ToArray();
+            var actions = plan.Obligations.Select(obligation => obligation.Action).ToHashSet();
+            var satisfied = elements.Where(element => element.Keyword == "satisfy" && element.Target?.Last is { } by && actions.Contains(by)).Select(element => element.Source?.Last).OfType<SysmlElement>().ToHashSet();
+            return elements.Where(element => element.Keyword == "verify" && element.Source?.Last is { } requirement && satisfied.Contains(requirement)).Select(Verification).OfType<SysmlElement>()
+                .Distinct().Where(verification => verification.Members.Any(member => member.Keyword == "message"));
+        }
+
+        // The messages of a verification case, in the order of its successions: an interaction between the parts that exchange them.
+        private void Interaction(UmlElement model, PlanUnit plan, SysmlElement verification)
+        {
+            var unit = plan.Plan.Id;
+            if (Ordered(verification) is not { } messages)
+            {
+                Block(verification, "unordered-scenario", $"The successions of {Shown(verification)} go round in a circle, so its messages have no order.", unit, "Remove one of the successions of the circle.");
+                return;
+            }
+            var id = $"{unit}.scenario.{Token(verification)}";
+            var interaction = new UmlElement("Interaction", id, verification.Name).Document(verification.Documentation);
+            var lifelines = new Dictionary<SysmlElement, string>();
+            string? Lifeline(SysmlElement message, SysmlPath? end)
+            {
+                if (end?.Last is not { Keyword: "part" } part)
+                {
+                    Block(message, "unsupported-lifeline", $"{Shown(message)} goes {(end == null ? "nowhere" : $"to or from {end.Last.Name}, a {end.Last.Keyword}")}: a message of a scenario goes from a part to a part.", unit, "Name the parts through the subject, such as system.orders.");
+                    return null;
+                }
+                if (!lifelines.TryGetValue(part, out var lifeline))
+                {
+                    lifeline = lifelines[part] = $"{id}.lifeline.{Token(part)}";
+                    interaction.Add("lifeline", new UmlElement("Lifeline", lifeline, part.Name));
+                }
+                return lifeline;
+            }
+            foreach (var message in messages)
+            {
+                if (Lifeline(message, message.Source) is not { } sender || Lifeline(message, message.Target) is not { } receiver) return;
+                var made = new UmlElement("Message", $"{id}.message.{Token(message)}", message.Name).Set("messageSort", "asynchCall").Document(message.Documentation);
+                // The operation that the message calls: the handler of the part that receives it, or else what the part that sends it requires.
+                string? Operation(Dictionary<(SysmlElement, SysmlElement), string> operations, SysmlElement part, SysmlElement payload) =>
+                    plan.Usages.Contains(part) ? operations.GetValueOrDefault((part, payload)) : null;
+                if (message.Payload is { } payload && (Operation(receivers, message.Target!.Last, payload) ?? Operation(senders, message.Source!.Last, payload)) is { } signature)
+                    made.Refer("signature", new(null, signature));
+                var send = new UmlElement("MessageOccurrenceSpecification", $"{made.Id}.send").Refer("covered", new(null, sender)).Refer("message", new(null, made.Id));
+                var receive = new UmlElement("MessageOccurrenceSpecification", $"{made.Id}.receive").Refer("covered", new(null, receiver)).Refer("message", new(null, made.Id));
+                interaction.Add("fragment", send).Add("fragment", receive);
+                interaction.Add("message", made.Refer("sendEvent", new(null, send.Id)).Refer("receiveEvent", new(null, receive.Id)));
+                Record(message, "message", Outcome.Convention, "message-to-message", unit, made.Id, [verification]);
+            }
+            model.Add("packagedElement", interaction);
+            Record(verification, "interaction", Outcome.Convention, "scenario-to-interaction", unit, id);
+        }
+
+        // The messages of a verification case, each after those that a succession puts first, else in the order of the text. Null for a circle.
+        private static SysmlElement[]? Ordered(SysmlElement verification)
+        {
+            var messages = verification.Members.Where(member => member.Keyword == "message").ToList();
+            var before = messages.ToDictionary(message => message, _ => new HashSet<SysmlElement>());
+            foreach (var succession in verification.Members.Where(member => member.Keyword == "succession"))
+                if (succession.Source?.Last is { } first && succession.Target?.Last is { } next && before.TryGetValue(next, out var preceding) && before.ContainsKey(first))
+                    preceding.Add(first);
+            var ordered = new List<SysmlElement>();
+            while (messages.Count > 0)
+            {
+                var ready = messages.FirstOrDefault(message => before[message].All(ordered.Contains));
+                if (ready == null) return null;
+                ordered.Add(ready);
+                messages.Remove(ready);
+            }
+            return [.. ordered];
         }
 
         // ---- Requirements ----
@@ -418,7 +594,9 @@ public static class SysmlToUml
                 var verifications = elements.Where(element => element.Keyword == "verify" && element.Source?.Last == requirement).Select(Verification).OfType<SysmlElement>().Distinct()
                     .Select(verification => new PendingVerification(verification.Identity, verification.Name, verification.Documentation, verification.NameSpan.ToString())
                     {
-                        ShortName = verification.ShortName, Package = PackageOf(verification)
+                        ShortName = verification.ShortName, Package = PackageOf(verification),
+                        Scenario = [.. (Ordered(verification) ?? []).Select(message => new ScenarioMessage(message.Identity, message.Name, message.Payload?.QualifiedName, message.Source?.Last.Name, message.Target?.Last.Name))],
+                        Interactions = [.. correspondences.Where(correspondence => correspondence.Source == verification.Identity && correspondence.Role == "interaction").Select(correspondence => correspondence.Target!)]
                     }).ToArray();
                 var classification = new SortedDictionary<string, string>(StringComparer.Ordinal);
                 foreach (var value in requirement.Metadata.Where(usage => usage.Type?.QualifiedName == SysmlReader.RequirementMetadata).SelectMany(usage => usage.Values))
@@ -455,7 +633,7 @@ public static class SysmlToUml
 
         private void Record(SysmlElement source, string role, Outcome outcome, string rule, string? unit = null, string? target = null, IReadOnlyList<SysmlElement>? path = null, string? note = null, string? binding = null)
         {
-            if (target != null && source.Id == null && nameBound.Add(source))
+            if (target != null && source.Id == null && source.Name != null && nameBound.Add(source))
                 diagnostics.Add(new("name-bound-identity", DiagnosticSeverity.Warning, $"{Shown(source)} has no persistent ID, so the UML elements derived from it follow its name: a rename removes them and adds others.")
                 {
                     Location = source.NameSpan.ToString(), Plans = unit == null ? [] : [unit], Rule = Rules.Named(rule), Resolution = "Give it a Rac::Id."

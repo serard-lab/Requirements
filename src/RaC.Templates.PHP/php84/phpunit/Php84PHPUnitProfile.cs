@@ -29,6 +29,8 @@ public class Php84PHPUnitProfile : PhpProfile
         new RequirementsComposer(),
         new Catalogue(),
         new ContractTest(),
-        new TestIndex()
+        new TestIndex(),
+        new WireCodec(),
+        new PayloadTests()
     ];
 }

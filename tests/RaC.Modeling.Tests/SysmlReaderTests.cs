@@ -142,7 +142,7 @@ public sealed class SysmlReaderTests
     {
         var model = Fixtures.Read("""
                 part def Engine {
-                    state def Running { entry; do action run; }
+                    state def Running { entry action start; do action run; }
                     exhibit state running : Running;
                     part cylinder : Cylinder [4..6] ordered;
                 }
@@ -150,7 +150,7 @@ public sealed class SysmlReaderTests
                 connection def Link { end part a : Engine; end part b : Cylinder; }
             """);
         Assert.IsFalse(model.HasErrors, Messages(model));
-        CollectionAssert.AreEqual(new[] { "state def", "exhibit state", "connection def" }, model.Elements().Select(element => element.Skipped).OfType<string>().ToArray());
+        CollectionAssert.AreEqual(new[] { "entry action", "do action", "connection def" }, model.Elements().Select(element => element.Skipped).OfType<string>().ToArray());
         Assert.IsTrue(model.Diagnostics.All(diagnostic => diagnostic is { Code: "sysml-unsupported", Severity: DiagnosticSeverity.Information }));
         Assert.AreEqual(new SysmlMultiplicity(4, 6, true, true, true), model.Find("Test::Engine::cylinder")!.Multiplicity);
         Assert.AreEqual(SysmlMultiplicity.One, model.Find("Test::Engine")!.Multiplicity);
@@ -233,9 +233,9 @@ public sealed class SysmlReaderTests
         var model = SysmlReader.Read(Fixtures.SagaFiles());
         var attempt = model.Ids["payment-rejected-attempt"];
         var rejected = model.Ids["item-payment-rejected"];
-        // The port, the action and the flow name the message: what a rename must change with the declaration.
+        // The port, the action, the flow, four messages and three transitions name it: what a rename must change with the declaration.
         var uses = model.References.Where(reference => reference.Target == rejected).ToArray();
-        Assert.AreEqual(3, uses.Length);
+        Assert.AreEqual(10, uses.Length);
         Assert.IsTrue(uses.All(use => use.Span is { File: Fixtures.SagaSystem, Length: 15 }));
         Assert.AreEqual(0, model.References.Count(reference => reference.Target == attempt));
         Assert.AreEqual("attempt", Fixtures.SagaText(Fixtures.SagaMessages).Substring(attempt.NameSpan.Start, attempt.NameSpan.Length));

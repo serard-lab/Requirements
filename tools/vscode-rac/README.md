@@ -166,6 +166,16 @@ Everything is generated locally. The hover preview is drawn with beautiful-merma
 
 Use **RaC: Show Change Impact** on a symbol to see the dependencies that a change can affect. All commands use the newest schema 2 .rac/trace.net*.json file. Roslyn resolves exact declaration and reference spans at build and check time. The editor uses those spans and the graph's navigation and impact projections directly. Rebuild and rerun after edits. Dirty or mismatched indexed sources suppress navigation. The index represents declared feature bindings, static references and native check results. It does not prove execution of each method or overall compliance.
 
+## The designs of a SysML system
+
+A system workspace, such as `models/plans.yaml` with its SysML files, has its own server: `rac design serve`, which derives the designs as `rac design derive` does, from the text of open editors too, and writes no file. It needs no build and runs on the computer, with `rac` found as for the RaC server. It starts with the first of these commands, for the workspace of the active file or the one you pick:
+
+| Command | What it does |
+| --- | --- |
+| **RaC: Open Design Views** | Shows the views of the designs beside the editor: the components of every plan with what is outside, the classes of each design, the state machine of a part and the sequence of each scenario. They are drawn again a moment after each change, saved or not. When the system cannot be read, the last views stay, marked stale, with the errors. The errors are also on their lines in the SysML editors. |
+| **RaC: Show Requirement Trace** | In a SysML file, on a requirement, a verification case, what satisfies one or a message of a scenario: the requirement, what satisfies it, the operation of the design that realizes it, its verification cases with their scenarios, the code that names the operation it binds, such as `SAGA:OP-HANDLE`, and the tests that name a verification case, such as `SAGA:AC-RETRY-001`. The code and the tests are searched in the generated workspaces next to the system, such as `Orders.CSharp`. In code or a test, on such an ID: back to the element of the system. |
+| **RaC: Rename System Element** | Renames the element under the cursor wherever the system names it. The proposal says how many places change and what changes in the designs. Nothing changes until you apply it; the server then checks that the text is still the one the proposal was made from, and the edit is applied to the editors as one operation, which one undo takes back. The files are not saved. A name that code cannot be made from is refused. |
+
 ### Test the extension
 
 On this repository with net10.0, `./scripts/Test-RacServer.ps1` measured a 293 MiB working set on Windows and 324 MiB with `-Target rac` on Podman after three unsaved edits and their reversals. These figures cover the language server alone. Allow extra memory for VS Code, the C# extension, the build and the container engine. See [the measurements](../../PLAN-Bidirectional.md#13-status) for startup time and edit latency.
