@@ -115,11 +115,11 @@ A rename that follows the system needs the semantic rename of each language, run
 - (done) Edits beyond a rename: `design/retype` and `design/multiplicity` propose a new type and a new multiplicity of a feature, confirmed by token and applied as one edit, as a rename is; **RaC: Change Type of System Feature** and **RaC: Change Multiplicity of System Feature**. [DesignServerTests](tests/RaC.Modeling.Tests/DesignServerTests.cs).
 - (done) `Test-Extension.ps1` drives the design commands in VS Code: the views, the trace of REQ-006, the GLSP drawing of the classes of RequestPayment, a multiplicity, a type and a rename, each applied, drawn again and undone, and a proposal that the text no longer gives, refused. Writing it showed that the helpers of ranges were in the wrong module of the extension, so that every design edit and every opened trace failed.
 
-### N12 · Activities and the actions inside a state
+### N12 · Activities and the actions inside a state (done)
 
-- SysML: `entry`, `do` and `exit` actions of a state, and an action definition whose steps are ordered by `first … then …` successions.
-- UML: the behaviors of a state, and an `Activity` with its actions and control flows, with persistent IDs; Mermaid views of them.
-- What code gets of them is decided after the model is read: no body is generated from an activity before a test says what it must do.
+- (done) SysML: `entry action`, `do action` and `exit action` of a state, typed by an action definition or not, read as the `behavior` fact of the action (reader 1.3.0). One of each kind per state, and only in a state; anything else is refused with what to write. A succession may order the actions of the action or action definition that holds it.
+- (done) UML: each action of a state becomes an `Activity` owned by the state as its `entry`, `doActivity` or `exit`, with a `CallBehaviorAction` of the activity of its action definition (rule `action-to-behavior`). That activity, once per plan, has an initial node, an `OpaqueAction` per action, a final node and a `ControlFlow` per succession, all with persistent IDs (rule `action-to-activity`, Rules 1.4.0). Several actions without a succession give an `unordered-actions` warning and no flow. The views gain a flowchart `<Plan>.<Action>.activity`, a GLSP graph of it, and `entry / name` lines in the states. [ActivityTests](tests/RaC.Modeling.Tests/ActivityTests.cs) checks the facts, the refusals, the UML and its XMI round trip, the views, uml4net's reading, and that the generated code does not change.
+- (not done, on purpose) What code gets of them: no body is generated from an activity before a test says what it must do.
 
 ## Checks at the end
 

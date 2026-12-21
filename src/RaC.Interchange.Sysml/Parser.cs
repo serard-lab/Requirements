@@ -30,6 +30,8 @@ internal sealed class SyntaxNode
     public Token? Name, ShortName;
     public string Visibility = "public";
     public string? Direction;
+    /// <summary>entry, do or exit, for an action that a state performs.</summary>
+    public string? Behavior;
     public bool IsAbstract, IsReference, IsReadOnly, IsDerived, IsOrdered, IsNonUnique, IsLibrary;
     public List<NameSyntax> Types = [];
     public List<NameSyntax> Specializes = [];
@@ -162,6 +164,13 @@ internal sealed class Parser(List<Token> tokens, List<SysmlDiagnostic> diagnosti
         if (Word("exhibit") && Next.Is("state")) position++;
         if (Word("entry") && Next.Is(";") && position + 2 < tokens.Count && tokens[position + 2] is { Kind: TokenKind.Word, Text: "then" }) return Finish(Entry(node), start);
         if (Word("transition")) return Finish(Transition(node), start);
+        // entry action notify; do action charge : Charge; exit action release { ... } in a state. Those of a state
+        // definition are valid SysML that RaC does not map: a state usage says what each state performs.
+        if ((Word("entry") || Word("do") || Word("exit")) && Next is { Kind: TokenKind.Word, Text: "action" })
+        {
+            if (parent?.Keyword == "state def") return Unsupported(node, start);
+            node.Behavior = Take().Text;
+        }
         if (Word("message") && !Next.Is("def")) return Finish(Flow(node), start);
         if (Word("first") || Word("succession") && !Next.Is("def")) return Succession(node, start) is { } succession ? Finish(succession, start) : Unsupported(node, start);
         if (Word("ref") && (Next.Kind == TokenKind.Word && Declared.Contains(Next.Text) || Next.IsName && !IsReserved(Next) || Next.Is("<") || Next.Is(":>>")))

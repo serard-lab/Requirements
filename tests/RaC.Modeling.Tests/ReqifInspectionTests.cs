@@ -161,7 +161,7 @@ public sealed class ReqifInspectionTests
         var finding = inspection.Findings.Single();
         Assert.AreEqual(FindingKind.Proposal, finding.Kind);
         Assert.AreEqual($"{Requirement}.text", finding.Subject);
-        Assert.AreEqual("reqif-text@1.3.0", finding.Rule);
+        Assert.AreEqual("reqif-text@1.4.0", finding.Rule);
         Assert.AreEqual(System, finding.Owner);
         CollectionAssert.Contains(inspection.Files.Select(file => $"{file.Action} {file.Path}").ToArray(), $"update {Baseline}");
         SagaCopy.AssertSame(edited, copy.Snapshot());
@@ -190,7 +190,7 @@ public sealed class ReqifInspectionTests
 
         var inspection = Inspect(copy);
         var finding = inspection.Findings.Single();
-        Assert.AreEqual("reqif-name@1.3.0", finding.Rule, Shown(inspection));
+        Assert.AreEqual("reqif-name@1.4.0", finding.Rule, Shown(inspection));
         // The declaration, the satisfy and the two verify: the persistent ID does not move.
         Assert.AreEqual(4, inspection.Edits.Count);
         Assert.IsTrue(inspection.Edits.All(edit => edit.After == "'Retry a rejected payment once'"));
@@ -218,7 +218,7 @@ public sealed class ReqifInspectionTests
 
         var inspection = Inspect(copy);
         CollectionAssert.AreEqual(new[] { $"{Requirement}.priority", $"{Requirement}.status" }, inspection.Findings.Select(finding => finding.Subject).ToArray(), Shown(inspection));
-        Assert.IsTrue(inspection.Findings.All(finding => finding.Rule == "reqif-classification@1.3.0"));
+        Assert.IsTrue(inspection.Findings.All(finding => finding.Rule == "reqif-classification@1.4.0"));
 
         Assert.AreEqual(DesignStatus.Clean, Apply(copy, inspection).Status);
         StringAssert.Contains(Text(copy, System), "@Requirement { kind = Kind::Functional; level = Level::Software; priority = Priority::Must; status = Lifecycle::Active; }");
@@ -237,7 +237,7 @@ public sealed class ReqifInspectionTests
         Tool(copy, xml => Choose(xml, Requirement, "RaC.Priority", "Should"));
 
         var inspection = Inspect(copy);
-        Assert.AreEqual("reqif-classification@1.3.0", inspection.Findings.Single().Rule, Shown(inspection));
+        Assert.AreEqual("reqif-classification@1.4.0", inspection.Findings.Single().Rule, Shown(inspection));
         Assert.AreEqual(DesignStatus.Clean, Apply(copy, inspection).Status);
         StringAssert.Contains(Text(copy, System), "        @Id { id = \"SAGA:REQ-006\"; }\n        @Requirement { priority = Priority::Should; }\n        subject system : OrderSystem;");
     }

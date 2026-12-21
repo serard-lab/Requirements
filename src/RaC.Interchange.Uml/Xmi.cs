@@ -27,13 +27,15 @@ public static class Xmi
         "defaultValue", "ownedAttribute", "ownedOperation", "ownedParameter", "ownedLiteral", "nestedClassifier", "ownedBehavior", "packagedElement",
         // What a behavior holds: the states of a state machine and its transitions, the lifelines and messages of an interaction.
         "operation", "source", "target", "trigger", "event", "guard", "specification", "region", "subvertex", "transition",
-        "covered", "message", "signature", "sendEvent", "receiveEvent", "lifeline", "fragment"
+        "covered", "message", "signature", "sendEvent", "receiveEvent", "lifeline", "fragment",
+        // What a state performs, and what an activity holds: its nodes, the behavior that an action calls, its flows.
+        "entry", "doActivity", "exit", "behavior", "node", "edge"
     ];
 
     // The properties that point to elements. A tool may write one as an XML attribute that holds IDs.
     private static readonly HashSet<string> Pointers =
         ["annotatedElement", "importedPackage", "general", "contract", "realizingClassifier", "client", "supplier", "conveyed", "informationSource", "informationTarget", "type",
-         "operation", "source", "target", "event", "covered", "message", "signature", "sendEvent", "receiveEvent"];
+         "operation", "source", "target", "event", "covered", "message", "signature", "sendEvent", "receiveEvent", "behavior"];
 
     // The values that are written as an XML element, because they are texts of any length.
     private static readonly HashSet<string> Texts = ["body", "language"];

@@ -215,6 +215,24 @@ verification <'AC-RETRY-001'> retryOnlyOnce {
 
 The state becomes a UML state machine of the component, whose transitions are triggered by a call of the operation through which the component receives what they accept. A guard stays SysML text: RaC evaluates no expression. A transition that accepts what no port of the part receives blocks the plan. The scenario becomes an interaction in each plan that realizes a requirement that it verifies, with the messages in the order of the successions. The views gain `<Plan>.<State>.states.mmd` and `<Plan>.<scenario>.sequence.mmd`, and the trace lists the messages of each verification case. The verification case is still one pending test, which fails with its ID until someone writes it: RaC writes no test from a scenario. SysML2Tools agrees with RaC on the states, the transitions, their guards and the messages, and uml4net reads the state machine and the interactions.
 
+A state can say what it performs when it is entered, while it is in and when it is left, with one `entry action`, `do action` and `exit action`. An action definition orders its own actions with successions:
+
+```sysml
+action def AskAgain {
+    action countAttempt;
+    action requestPayment;
+    first countAttempt then requestPayment;
+}
+state def PaymentRetry {
+    state retrying {
+        entry action askAgain : AskAgain;
+        exit action note;
+    }
+}
+```
+
+Each action becomes an activity of its state in UML, which calls the activity of its action definition when one types it. That activity has an action for each action of the definition and a control flow for each succession, from an initial node to a final node. A definition with several actions and no succession gives a warning and no flow, since its text does not say their order. The views gain `<Plan>.<Action>.activity.mmd`, a flowchart, and the state diagram shows `entry / askAgain` in its state. Nothing of an activity reaches the code yet: what the code gets of it waits until a test says what it must do.
+
 ### Take a change of the code back
 
 Once the code exists, people change it. `rac design inspect --from csharp --plan Orders`, `--from rust --plan Orders`, `--from php --plan Payments`, `--from powershell --plan Payments`, `--from python --plan Payments` or `--from typescript --plan Orders` reads the sources of Orders and of the packages that it imports, and tells what they ask of the design. Only public declarations are read: a private cache or the body of a method is not part of a design. Each difference is one finding, with the file and the line of the declaration:
@@ -259,7 +277,7 @@ Three scripts check this path with tools that RaC did not write. `scripts/Test-M
 
 `--target python` renames members with the rename of the language server of the `pyright` package that RaC pins, which node runs over every Python workspace of the system, each package found in its `src` folder: the uses through a type annotation and the keyword arguments of a constructor follow, in every workspace. Pyright renames a class but not the module named after it, so a renamed type is refused with what to do. A field takes the annotation that the generator writes, unless it names a type of a product. Pyright is installed once in `.rac/patch-tools/python` on Windows, and runs in the TypeScript container elsewhere. `Test-DesignInspection.ps1 -Target python` renames the field that a private method of Payments uses by a keyword argument, patches and generates.
 
-Not there yet: a patcher for PHP and Rust, whose renames by meaning run only in a language server inside their containers, and for PowerShell, whose scripts use members by name at run time; activities and the actions inside a state.
+Not there yet: a patcher for PHP and Rust, whose renames by meaning run only in a language server inside their containers, and for PowerShell, whose scripts use members by name at run time; code from an activity, and the forks, joins and decisions of an activity.
 
 ## Exchange requirements with ReqIF
 

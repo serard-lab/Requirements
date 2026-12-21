@@ -34,7 +34,7 @@ public static class Rules
     /// Raised whenever a rule gives another result for the same input. It is recorded with every result, so that a
     /// difference that comes from RaC is not taken for a change of the model.
     /// </summary>
-    public const string Version = "1.3.0";
+    public const string Version = "1.4.0";
 
     /// <summary>A rule with the version of the rules, as a diagnostic and a correspondence name it.</summary>
     public static string Named(string rule) => $"{rule}@{Version}";

@@ -432,6 +432,16 @@ public static class SysmlToUml
             foreach (var state in definition.Members.Where(member => member.Keyword == "state"))
             {
                 var made = new UmlElement("State", $"{id}.state.{Token(state)}", state.Name).Document(state.Documentation);
+                // What the state performs: its entry, do and exit behaviors, each an activity that calls the activity of
+                // the action definition that types the action.
+                foreach (var action in state.Members.Where(member => member.Behavior != null))
+                {
+                    var behavior = new UmlElement("Activity", $"{made.Id}.{action.Behavior}", action.Name).Document(action.Documentation);
+                    if (action.Type is { Keyword: "action def" } performed)
+                        behavior.Add("node", new UmlElement("CallBehaviorAction", $"{behavior.Id}.call", performed.Name).Refer("behavior", new(null, Activity(model, unit, performed, usage, exhibited))));
+                    made.Add(action.Behavior switch { "entry" => "entry", "do" => "doActivity", _ => "exit" }, behavior);
+                    Record(action, $"{action.Behavior} behavior", Outcome.Exact, "action-to-behavior", unit, behavior.Id, [usage, exhibited, state]);
+                }
                 region.Add("subvertex", made);
                 states[state] = made.Id;
                 Record(state, "state", Outcome.Exact, "state-to-state-machine", unit, made.Id, [usage, exhibited]);
@@ -487,6 +497,61 @@ public static class SysmlToUml
             if (blocked) return null;
             Record(exhibited, "state machine", Outcome.Convention, "state-to-state-machine", unit, id, [usage]);
             return machine;
+        }
+
+        // An action definition that a state performs: an activity of the plan, once, whose actions follow the successions of
+        // the definition, from an initial node to the actions that none follows, and from those to a final node. Without
+        // a succession, several actions have no order: the activity has no flow, and a warning says so.
+        private string Activity(UmlElement model, string unit, SysmlElement definition, SysmlElement usage, SysmlElement exhibited)
+        {
+            var id = $"{unit}.activity.{Token(definition)}";
+            if (model.Owned("packagedElement").Any(element => element.Id == id)) return id;
+            var activity = new UmlElement("Activity", id, definition.Name).Document(definition.Documentation);
+            var steps = definition.Members.Where(member => member.Keyword == "action").ToArray();
+            var nodes = new Dictionary<SysmlElement, UmlElement>();
+            foreach (var step in steps)
+                nodes[step] = new UmlElement("OpaqueAction", $"{id}.action.{Token(step)}", step.Name).Document(step.Documentation);
+            var successions = definition.Members.Where(member => member.Keyword == "succession"
+                && member.Source?.Last is { } from && nodes.ContainsKey(from) && member.Target?.Last is { } to && nodes.ContainsKey(to)).ToArray();
+            var flows = new List<(UmlElement Flow, SysmlElement? Succession)>();
+            UmlElement Flow(string flow, UmlElement from, UmlElement to) => new UmlElement("ControlFlow", flow).Refer("source", new(null, from.Id)).Refer("target", new(null, to.Id));
+            if (steps.Length == 1 || successions.Length > 0)
+            {
+                var initial = new UmlElement("InitialNode", $"{id}.initial");
+                var final = new UmlElement("ActivityFinalNode", $"{id}.final");
+                activity.Add("node", initial);
+                foreach (var step in steps) activity.Add("node", nodes[step]);
+                activity.Add("node", final);
+                foreach (var first in steps.Where(step => successions.All(succession => succession.Target!.Last != step)))
+                    flows.Add((Flow($"{id}.start.{Token(first)}", initial, nodes[first]), null));
+                for (var index = 0; index < successions.Length; index++)
+                {
+                    var succession = successions[index];
+                    // A succession has no name as a rule: it is known by its place among those of the definition.
+                    var flow = succession.Name != null || succession.Id != null ? $"{id}.flow.{Token(succession)}" : $"{id}.flow.{index + 1}";
+                    flows.Add((Flow(flow, nodes[succession.Source!.Last], nodes[succession.Target!.Last]), succession));
+                }
+                foreach (var last in steps.Where(step => successions.All(succession => succession.Source!.Last != step)))
+                    flows.Add((Flow($"{id}.end.{Token(last)}", nodes[last], final), null));
+            }
+            else
+            {
+                foreach (var step in steps) activity.Add("node", nodes[step]);
+                if (steps.Length > 1)
+                    diagnostics.Add(new("unordered-actions", DiagnosticSeverity.Warning, $"{Shown(definition)} has {steps.Length} actions and no succession between them, so the activity does not say their order.")
+                    {
+                        Location = definition.NameSpan.ToString(), Plans = [unit], Rule = Rules.Named("action-to-activity"), Resolution = "Order them with first a then b;."
+                    });
+            }
+            foreach (var (flow, succession) in flows)
+            {
+                activity.Add("edge", flow);
+                if (succession != null) Record(succession, "control flow", Outcome.Exact, "action-to-activity", unit, flow.Id, [usage, exhibited, definition]);
+            }
+            foreach (var step in steps) Record(step, "action", Outcome.Exact, "action-to-activity", unit, nodes[step].Id, [usage, exhibited, definition]);
+            model.Add("packagedElement", activity);
+            Record(definition, "activity", Outcome.Convention, "action-to-activity", unit, id, [usage, exhibited]);
+            return id;
         }
 
         // The verification cases with messages that verify a requirement that an action of the plan satisfies.

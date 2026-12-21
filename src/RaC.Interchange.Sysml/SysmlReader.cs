@@ -10,7 +10,7 @@ namespace RaC.Interchange.Sysml;
 public static partial class SysmlReader
 {
     /// <summary>Raised whenever the subset, or what the reader resolves in it, changes.</summary>
-    public const string Version = "1.2.0";
+    public const string Version = "1.3.0";
 
     /// <summary>The metadata definitions of the Rac library that the reader checks.</summary>
     public const string IdMetadata = "Rac::Id", CallMetadata = "Rac::Call", MessageMetadata = "Rac::Message", RequirementMetadata = "Rac::Requirement";
@@ -90,6 +90,11 @@ public static partial class SysmlReader
                 else Report("sysml-unsupported", DiagnosticSeverity.Error, "A multiplicity that is an expression is outside the subset that RaC reads. Write its bounds as numbers.", multiplicity.Span);
             }
             if (node.Value is { } value) element.Value = new(element.Name ?? "", value.Kind, value.Text, value.Span);
+            // A state performs at most one entry, one do and one exit action, as a state of UML has one of each.
+            if (node.Behavior != null && owner?.Keyword != "state")
+                Report("sysml-unsupported", DiagnosticSeverity.Error, $"'{node.Behavior} action' is read in a state, not in {(owner == null ? "a file" : An(owner.Keyword))}.", element.NameSpan);
+            foreach (var twice in element.Members.Where(member => member.Behavior != null).GroupBy(member => member.Behavior).Where(group => group.Count() > 1))
+                Report("sysml-unsupported", DiagnosticSeverity.Error, $"{Shown(element)} has {twice.Count()} {twice.Key} actions: a state performs one. Make one action of their steps.", twice.ElementAt(1).NameSpan);
             return element;
         }
 
@@ -251,8 +256,11 @@ public static partial class SysmlReader
                 case "succession":
                     element.Source = Resolve(element.Owner, syntax.From!);
                     element.Target = Resolve(element.Owner, syntax.To!);
-                    if (element.Source?.Last is { Keyword: not "message" } first) Report("sysml-unresolved", DiagnosticSeverity.Error, $"'{first.Name}' is a {first.Keyword}: a succession orders the messages of a scenario.", syntax.From!.Span);
-                    else if (element.Target?.Last is { Keyword: not "message" } next) Report("sysml-unresolved", DiagnosticSeverity.Error, $"'{next.Name}' is a {next.Keyword}: a succession orders the messages of a scenario.", syntax.To!.Span);
+                    // The messages of a scenario, or the actions of the action, or action definition, that holds the succession.
+                    bool Ordered(SysmlElement end) => end.Keyword == "message" || end.Keyword == "action" && end.Owner == element.Owner && element.Owner?.Keyword is "action" or "action def";
+                    const string orders = "a succession orders the messages of a scenario, or the actions of the action that holds it";
+                    if (element.Source?.Last is { } first && !Ordered(first)) Report("sysml-unresolved", DiagnosticSeverity.Error, $"'{first.Name}' is {An(first.Keyword)}{(first.Keyword == "action" ? " of another element" : "")}: {orders}.", syntax.From!.Span);
+                    else if (element.Target?.Last is { } next && !Ordered(next)) Report("sysml-unresolved", DiagnosticSeverity.Error, $"'{next.Name}' is {An(next.Keyword)}{(next.Keyword == "action" ? " of another element" : "")}: {orders}.", syntax.To!.Span);
                     break;
                 case "allocate" or "satisfy":
                     element.Source = Resolve(element.Owner, syntax.From!);
@@ -354,6 +362,9 @@ public static partial class SysmlReader
             else return value;
             return null;
         }
+
+        // A keyword with its article: an action, a message.
+        private static string An(string keyword) => ("aeiou".Contains(keyword[0]) ? "an " : "a ") + keyword;
 
         private static string Shown(SysmlElement element) => element.QualifiedName ?? $"a {element.Keyword} of {element.Owner?.QualifiedName ?? "the model"}";
 

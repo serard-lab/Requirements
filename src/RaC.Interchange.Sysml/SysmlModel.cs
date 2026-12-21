@@ -88,6 +88,9 @@ public sealed class SysmlElement
     /// <summary>in, out or inout, or null.</summary>
     public string? Direction => Syntax.Direction;
 
+    /// <summary>entry, do or exit for an action that a state performs, or null.</summary>
+    public string? Behavior => Syntax.Behavior;
+
     public bool IsAbstract => Syntax.IsAbstract;
     public bool IsReadOnly => Syntax.IsReadOnly;
     public bool IsDerived => Syntax.IsDerived;

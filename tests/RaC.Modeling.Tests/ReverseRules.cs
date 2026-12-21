@@ -39,7 +39,7 @@ internal static class ReverseRules
         var inspection = Inspect(copy, plan, code);
         Assert.AreEqual(DesignStatus.Pending, inspection.Status, Shown(inspection));
         var finding = inspection.Findings.Single();
-        Assert.AreEqual((FindingKind.Proposal, "contracts", "RequestPayment.Currency", Messages, "field-to-attribute@1.3.0", location),
+        Assert.AreEqual((FindingKind.Proposal, "contracts", "RequestPayment.Currency", Messages, "field-to-attribute@1.4.0", location),
             (finding.Kind, finding.Unit, finding.Subject, finding.Owner, finding.Rule, finding.Location));
         StringAssert.Contains(finding.Message, "currency : String [0..1], with the ID request-payment-currency.");
         var added = "        attribute currency : String [0..1] { @Id { id = \"request-payment-currency\"; } }\n";
@@ -57,7 +57,7 @@ internal static class ReverseRules
         var inspection = Inspect(copy, plan, optional);
         Assert.AreEqual(DesignStatus.Pending, inspection.Status, Shown(inspection));
         var finding = inspection.Findings.Single();
-        Assert.AreEqual((FindingKind.Proposal, Attempt, Messages, "multiplicity-to-multiplicity@1.3.0"), (finding.Kind, finding.Element, finding.Owner, finding.Rule));
+        Assert.AreEqual((FindingKind.Proposal, Attempt, Messages, "multiplicity-to-multiplicity@1.4.0"), (finding.Kind, finding.Element, finding.Owner, finding.Rule));
         StringAssert.Contains(finding.Message, "Its multiplicity was 1..1, and this side has 0..1.");
         Assert.AreEqual($"{Messages}(11,36): '' becomes ' [0..1]'", inspection.Edits.Single().ToString());
         Assert.AreEqual(DesignStatus.Clean, Apply(copy, inspection, optional).Status);
@@ -84,7 +84,7 @@ internal static class ReverseRules
         var inspection = Inspect(copy, plan, code);
         Assert.AreEqual(DesignStatus.Pending, inspection.Status, Shown(inspection));
         var finding = inspection.Findings.Single();
-        Assert.AreEqual((FindingKind.Proposal, plan.ToLowerInvariant(), "PaymentNote", refinement, "type-to-refinement@1.3.0", location),
+        Assert.AreEqual((FindingKind.Proposal, plan.ToLowerInvariant(), "PaymentNote", refinement, "type-to-refinement@1.4.0", location),
             (finding.Kind, finding.Unit, finding.Subject, finding.Owner, finding.Rule, finding.Location), Shown(inspection));
         StringAssert.Contains(finding.Message, $"A type that the system does not have: a value PaymentNote of orderId : String, attempt : {attempt}.");
         Assert.IsEmpty(inspection.Edits);
@@ -112,7 +112,7 @@ internal static class ReverseRules
         var inspection = Inspect(copy, plan, decided);
         Assert.AreEqual(DesignStatus.Pending, inspection.Status, Shown(inspection));
         var finding = inspection.Findings.Single();
-        Assert.AreEqual((FindingKind.Proposal, Attempt, Messages, "name-to-name@1.3.0"), (finding.Kind, finding.Element, finding.Owner, finding.Rule));
+        Assert.AreEqual((FindingKind.Proposal, Attempt, Messages, "name-to-name@1.4.0"), (finding.Kind, finding.Element, finding.Owner, finding.Rule));
         Assert.AreEqual($"{Messages}(11,19): 'attempt' becomes 'tries'", inspection.Edits.Single().ToString());
         SagaCopy.AssertSame(edited, copy.Snapshot());
 

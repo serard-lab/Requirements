@@ -62,6 +62,7 @@ public static class SysmlFacts
                     foreach (var type in element.Types) facts.Add($"type {name} {(element.IsConjugated ? "~" : "")}{type.QualifiedName}");
                     foreach (var general in element.Specializes) facts.Add($"specializes {name} {general.QualifiedName}");
                     if (element.Direction != null) facts.Add($"direction {name} {element.Direction}");
+                    if (element.Behavior != null) facts.Add($"behavior {name} {element.Behavior}");
                     if (element.Multiplicity.IsDeclared) facts.Add($"multiplicity {name} {element.Multiplicity}");
                     break;
             }

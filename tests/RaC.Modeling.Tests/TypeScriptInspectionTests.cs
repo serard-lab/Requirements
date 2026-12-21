@@ -248,7 +248,7 @@ public sealed class TypeScriptInspectionTests
         Assert.AreEqual("RequestPayment.Attempt", finding.Subject);
         Assert.AreEqual(Attempt, finding.Element);
         Assert.AreEqual(Messages, finding.Owner);
-        Assert.AreEqual("type-to-type@1.3.0", finding.Rule);
+        Assert.AreEqual("type-to-type@1.4.0", finding.Rule);
         Assert.AreEqual($"{Request}(3,12)", finding.Location);
         CollectionAssert.Contains(finding.Impact.ToArray(), "uses it: Payments (php, powershell, python)");
         Assert.AreEqual($"{Messages}(11,29): 'Integer' becomes 'String'", inspection.Edits.Single().ToString());
@@ -274,7 +274,7 @@ public sealed class TypeScriptInspectionTests
         Assert.AreEqual("OrderCoordinator.Cancel", finding.Subject);
         Assert.AreEqual($"{Coordinator}(31,3)", finding.Location);
         Assert.AreEqual(Refinement, finding.Owner);
-        Assert.AreEqual("operation-to-refinement@1.3.0", finding.Rule);
+        Assert.AreEqual("operation-to-refinement@1.4.0", finding.Rule);
         Assert.IsEmpty(inspection.Edits);
 
         Assert.AreEqual(DesignStatus.Clean, DesignInspector.Apply(copy.Manifest, inspection.Token!, code).Status);

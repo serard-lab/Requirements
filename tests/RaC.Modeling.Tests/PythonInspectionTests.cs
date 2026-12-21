@@ -241,7 +241,7 @@ public sealed class PythonInspectionTests
         Assert.AreEqual("RequestPayment.Attempt", finding.Subject);
         Assert.AreEqual(Attempt, finding.Element);
         Assert.AreEqual(Messages, finding.Owner);
-        Assert.AreEqual("type-to-type@1.3.0", finding.Rule);
+        Assert.AreEqual("type-to-type@1.4.0", finding.Rule);
         Assert.AreEqual($"{Request}(7,5)", finding.Location);
         CollectionAssert.Contains(finding.Impact.ToArray(), "uses it: Orders (csharp, rust, typescript)");
         Assert.AreEqual($"{Messages}(11,29): 'Integer' becomes 'String'", inspection.Edits.Single().ToString());
@@ -273,7 +273,7 @@ public sealed class PythonInspectionTests
         Assert.AreEqual("PaymentAdapter.Refund", finding.Subject);
         Assert.AreEqual($"{Adapter}(13,5)", finding.Location);
         Assert.AreEqual(Refinement, finding.Owner);
-        Assert.AreEqual("operation-to-refinement@1.3.0", finding.Rule);
+        Assert.AreEqual("operation-to-refinement@1.4.0", finding.Rule);
         Assert.IsEmpty(inspection.Edits);
 
         Assert.AreEqual(DesignStatus.Clean, DesignInspector.Apply(copy.Manifest, inspection.Token!, code).Status);

@@ -218,7 +218,7 @@ public sealed class PowerShellInspectionTests
         Assert.AreEqual("PaymentAdapter.Refund", finding.Subject);
         Assert.AreEqual($"{Script}(9,5)", finding.Location);
         Assert.AreEqual(Refinement, finding.Owner);
-        Assert.AreEqual("operation-to-refinement@1.3.0", finding.Rule);
+        Assert.AreEqual("operation-to-refinement@1.4.0", finding.Rule);
 
         Assert.AreEqual(DesignStatus.Clean, DesignInspector.Apply(copy.Manifest, inspection.Token!, code).Status);
         StringAssert.Contains(File.ReadAllText(Path.Combine(copy.Root, Refinement)), "name=\"refund\"");

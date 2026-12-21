@@ -150,8 +150,9 @@ public static class DesignViews
     }
 
     /// <summary>
-    /// The behavior of one resource: a state diagram for each state machine, named Plan.Machine.states, and a sequence
-    /// diagram for each interaction, named Plan.scenario.sequence.
+    /// The behavior of one resource: a state diagram for each state machine, named Plan.Machine.states, with what each state
+    /// performs, a sequence diagram for each interaction, named Plan.scenario.sequence, and a flowchart for each activity,
+    /// named Plan.Activity.activity.
     /// </summary>
     public static IEnumerable<(string Name, string Text)> Behaviors(IReadOnlyList<UmlResource> resources, UmlResource resource)
     {
@@ -162,7 +163,11 @@ public static class DesignViews
             var text = new StringBuilder("stateDiagram-v2\n");
             foreach (var region in machine.Owned("region"))
             {
-                foreach (var state in region.Owned("subvertex").Where(vertex => vertex.Metaclass == "State")) text.Append($"    state \"{state.Name}\" as {Node(state.Id)}\n");
+                foreach (var state in region.Owned("subvertex").Where(vertex => vertex.Metaclass == "State"))
+                {
+                    text.Append($"    state \"{state.Name}\" as {Node(state.Id)}\n");
+                    foreach (var line in Performed(state)) text.Append($"    {Node(state.Id)} : {line}\n");
+                }
                 foreach (var transition in region.Owned("transition"))
                 {
                     string End(string property) => transition.Targets(property).First().Id is var id && elements[id].Metaclass == "Pseudostate" ? "[*]" : Node(id);
@@ -188,11 +193,24 @@ public static class DesignViews
             }
             yield return ($"{stem}.{interaction.Name}.sequence", text.ToString());
         }
+        foreach (var activity in resource.Root.Owned("packagedElement").Where(element => element.Metaclass == "Activity"))
+        {
+            var text = new StringBuilder("flowchart TD\n");
+            foreach (var node in activity.Owned("node"))
+                text.Append($"    {Node(node.Id)}{node.Metaclass switch { "InitialNode" => "((\"start\"))", "ActivityFinalNode" => "((\"end\"))", _ => $"[\"{node.Name}\"]" }}\n");
+            foreach (var flow in activity.Owned("edge")) text.Append($"    {Node(flow.Targets("source").First().Id)} --> {Node(flow.Targets("target").First().Id)}\n");
+            yield return ($"{stem}.{activity.Name}.activity", text.ToString());
+        }
     }
+
+    // What a state performs, as its view writes it: entry / notify, do / charge, exit / release.
+    private static IEnumerable<string> Performed(UmlElement state) =>
+        new[] { ("entry", "entry"), ("doActivity", "do"), ("exit", "exit") }
+            .SelectMany(kind => state.Owned(kind.Item1).Select(behavior => $"{kind.Item2} / {behavior.Name}"));
 
     /// <summary>
     /// The views that are boxes and edges, by the name of their file without .mmd, as a diagram that lays them out itself
-    /// draws them: the components, the classes of each resource and each state machine. A sequence has none. Each box
+    /// draws them: the components, the classes of each resource, each state machine and each activity. A sequence has none. Each box
     /// and edge is the one of the Mermaid view of the same name, with the ID of its element.
     /// </summary>
     public static IEnumerable<(string Name, ViewGraph Graph)> Graphs(IReadOnlyList<UmlResource> resources)
@@ -203,6 +221,13 @@ public static class DesignViews
             var stem = Path.GetFileNameWithoutExtension(resource.Name);
             yield return ($"{stem}.classes", ClassesGraph(resources, resource));
             foreach (var (machine, graph) in StatesGraphs(resource)) yield return ($"{stem}.{machine}.states", graph);
+            foreach (var activity in resource.Root.Owned("packagedElement").Where(element => element.Metaclass == "Activity"))
+            {
+                var nodes = activity.Owned("node").Select(node => new ViewNode(node.Id, node.Metaclass switch { "InitialNode" => "initial", "ActivityFinalNode" => "final", _ => "action" },
+                    node.Metaclass is "InitialNode" or "ActivityFinalNode" ? "" : node.Name ?? node.Id, [])).ToArray();
+                var edges = activity.Owned("edge").Select(flow => new ViewEdge(flow.Id, flow.Targets("source").First().Id, flow.Targets("target").First().Id, "flow", null)).ToArray();
+                yield return ($"{stem}.{activity.Name}.activity", new(nodes, edges));
+            }
         }
     }
 
@@ -301,7 +326,7 @@ public static class DesignViews
             var edges = new List<ViewEdge>();
             foreach (var region in machine.Owned("region"))
             {
-                foreach (var state in region.Owned("subvertex").Where(vertex => vertex.Metaclass == "State")) nodes.Add(new(state.Id, "state", state.Name ?? state.Id, []));
+                foreach (var state in region.Owned("subvertex").Where(vertex => vertex.Metaclass == "State")) nodes.Add(new(state.Id, "state", state.Name ?? state.Id, [.. Performed(state)]));
                 // Mermaid draws every pseudostate as [*]: here the one that transitions leave is the start, and one that they reach is the end.
                 foreach (var transition in region.Owned("transition"))
                 {
@@ -338,12 +363,12 @@ public static class DesignViews
 public sealed record ViewGraph(IReadOnlyList<ViewNode> Nodes, IReadOnlyList<ViewEdge> Edges);
 
 /// <summary>A box of a view: an element with its ID, what it is, its name and the rows under it.</summary>
-/// <param name="Kind">plan, component, actor, outside, dataType, enumeration, interface, imported, state, initial or final.</param>
+/// <param name="Kind">plan, component, actor, outside, dataType, enumeration, interface, imported, state, action, initial or final.</param>
 /// <param name="Parent">The ID of the box that holds it, such as the plan of a component, or null.</param>
 public sealed record ViewNode(string Id, string Kind, string Name, IReadOnlyList<string> Rows, string? Parent = null);
 
 /// <summary>An edge of a view between two boxes, by their IDs.</summary>
-/// <param name="Kind">flow, generalization, provides, requires or transition.</param>
+/// <param name="Kind">flow (of the components, or of the control of an activity), generalization, provides, requires or transition.</param>
 public sealed record ViewEdge(string Id, string Source, string Target, string Kind, string? Label);
 
 /// <summary>What a derivation did, for a person and for a program: the units, the trace of every requirement, every correspondence and every diagnostic.</summary>

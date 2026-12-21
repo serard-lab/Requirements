@@ -2,7 +2,7 @@
 
 RaC.Interchange.Sysml reads a subset of the SysML v2 textual notation, the one that `rac design` maps. Reading a file is no claim of conformance: a declaration outside the subset stays in the source, is reported as information (`sysml-unsupported`) and nothing is derived from it.
 
-The reader is version 1.2.0 (`SysmlReader.Version`). A baseline records the version that accepted it. Version 1.1.0 reads a metadata value that names an element, and checks `Rac::Requirement`. Version 1.2.0 reads states, transitions, messages and successions, which 1.1.0 skipped.
+The reader is version 1.3.0 (`SysmlReader.Version`). A baseline records the version that accepted it. Version 1.1.0 reads a metadata value that names an element, and checks `Rac::Requirement`. Version 1.2.0 reads states, transitions, messages and successions, which 1.1.0 skipped. Version 1.3.0 reads the entry, do and exit actions of a state and the successions between the actions of an action, which 1.2.0 skipped or refused.
 
 ## What is read
 
@@ -25,7 +25,8 @@ The reader is version 1.2.0 (`SysmlReader.Version`). A baseline records the vers
 | `entry; then charging;` | The state that a state definition starts in. |
 | `transition retryOnce first charging accept rejection : PaymentRejected if paymentRetry then retrying;` | A transition between two states of its definition, the type of what it accepts and the name of the parameter, and its guard as text. |
 | `message retry of RequestPayment from system.orders to system.payments;` | A message of a scenario, its payload and both ends as feature chains, as for a flow. |
-| `first retry then sameRejectionAgain;`, `succession name first a then b;` | The order of two messages of a scenario. |
+| `entry action askAgain : AskAgain;`, `do action …`, `exit action …` in a `state` | What a state performs when it is entered, while it is in, and when it is left: an action usage, typed or not, with its role. One of each per state usage; those of a state definition are skipped. The fact is `behavior <action> entry`. |
+| `first retry then sameRejectionAgain;`, `succession name first a then b;` | The order of two messages of a scenario, or of two actions of the action or action definition that holds the succession. |
 | A name between apostrophes, such as `'part'` | A name that is a reserved word of SysML. |
 
 A name is resolved from its namespace outwards, through what each namespace inherits and imports. A feature chain such as `orders.payment.request` is resolved step by step through the type of each feature, with the conjugation of the port that it crosses.
@@ -38,7 +39,8 @@ A name is resolved from its namespace outwards, through what each namespace inhe
 | `sysml-unresolved` | A name, a type, a step of a feature chain or an attribute of a metadata definition is not found, or is not what its place needs. |
 | `sysml-duplicate-name` | Two members of one namespace have the same name. |
 | `sysml-duplicate-id`, `sysml-invalid-id` | Two elements have the same `Rac::Id`, one element has two, or an ID is not made of words of letters, digits, `-` and `_` with `:` between them, such as `part-orders` or `SAGA:REQ-006`. |
-| `sysml-unresolved` (behavior) | The ends of a transition or of an entry are not states, or the ends of a succession are not messages. |
+| `sysml-unresolved` (behavior) | The ends of a transition or of an entry are not states, or the ends of a succession are neither messages nor actions of the action that holds it (`start` and `done` included). |
+| `sysml-unsupported` (behavior) | An `entry action`, `do action` or `exit action` is written outside a state or a state definition, or a state has two actions of one kind. |
 | `sysml-metadata` | `Rac::Call` or `Rac::Message` is not on an action usage, or lacks a value. `Rac::Requirement` is not on a requirement usage, or a value of it is not a literal of the enumeration of its attribute, such as `Priority::Could` for `priority`, or not a string for `version` and `rationale`. |
 
 Every diagnostic has the path of its file from the root of the workspace, the line and the column.
@@ -47,7 +49,7 @@ A metadata usage with `about` is refused: write it in the body of the element th
 
 ## What is outside the subset
 
-Entry, exit and do actions of a state, a transition without `first` or `then`, an `accept` with `via`, `at` or `after`, a succession between other things than messages (such as `first start;` in an action), calculations, constraints and their expressions, connections and interfaces, views, variants, individuals, time slices and the KerML layer are skipped whole. An expression that is not a literal is kept as text and never evaluated. KPAR and JSON interchange are not read.
+Entry, exit and do actions of a state definition, or written without `action` (such as `entry send …;`), a transition without `first` or `then`, an `accept` with `via`, `at` or `after`, a succession without `then` (such as `first start;`: the order of the actions says where an activity starts and ends), forks, joins, decisions and merges, calculations, constraints and their expressions, connections and interfaces, views, variants, individuals, time slices and the KerML layer are skipped whole. An expression that is not a literal is kept as text and never evaluated. KPAR and JSON interchange are not read.
 
 ## The libraries
 
