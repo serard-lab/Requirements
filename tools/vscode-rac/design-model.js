@@ -80,4 +80,33 @@ function viewsHtml(state, svgs, cspSource) {
     '</body></html>';
 }
 
-module.exports = {isManifest, idAt, traceItems, scenarioLines, proposalDetail, viewsHtml};
+// The URIs of a workspace that the rac container mounts at /work, as rac design serve --target rac reads and writes them:
+// toServer maps a URI of the editor under the workspace to /work, and fromServer maps it back. A drive letter is matched
+// as VS Code writes it, c%3A, or as rac writes it, C:.
+const mount = 'file:///work';
+function mountedUris(workspaceUri) {
+  const drive = value => value.replace(/^file:\/\/\/([a-z])(?:%3A|:)/i, (_, letter) => 'file:///' + letter.toLowerCase() + '%3A');
+  const host = drive(workspaceUri.replace(/\/$/, ''));
+  const under = (value, prefix, caseless) => {
+    const [head, tail] = [value.slice(0, prefix.length), value.slice(prefix.length)];
+    return (caseless ? head.toLowerCase() === prefix.toLowerCase() : head === prefix) && (tail === '' || tail.startsWith('/'));
+  };
+  return {
+    toServer: value => {
+      if (!value.startsWith('file:///')) return value;
+      const written = drive(value);
+      return under(written, host, process.platform === 'win32') ? mount + written.slice(host.length) : value;
+    },
+    fromServer: value => under(value, mount, false) ? host + value.slice(mount.length) : value
+  };
+}
+
+// A JSON value with every string, values and keys, mapped: the URIs of a message, wherever it carries them.
+function mapStrings(value, map) {
+  if (typeof value === 'string') return map(value);
+  if (Array.isArray(value)) return value.map(each => mapStrings(each, map));
+  if (value && typeof value === 'object') return Object.fromEntries(Object.entries(value).map(([key, each]) => [map(key), mapStrings(each, map)]));
+  return value;
+}
+
+module.exports = {isManifest, idAt, traceItems, scenarioLines, proposalDetail, viewsHtml, mountedUris, mapStrings};

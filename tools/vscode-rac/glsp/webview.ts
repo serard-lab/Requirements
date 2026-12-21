@@ -107,6 +107,9 @@ const racModule = new FeatureModule((bind, unbind, isBound, rebind) => {
   configureDefaultModelElements(context);
   for (const kind of kinds) configureModelElement(context, 'node:' + kind, GNode, RoundedCornerNodeView);
   for (const relation of edges) configureModelElement(context, 'edge:' + relation, GEdge, RacEdgeView);
+  // The views of the designs: one type of box and of edge, told apart by their classes.
+  configureModelElement(context, 'node:design', GNode, RoundedCornerNodeView);
+  configureModelElement(context, 'edge:design', GEdge, RacEdgeView);
   configureModelElement(context, 'label:kind', GLabel, GLabelView, { disable: [editLabelFeature] });
   configureModelElement(context, 'label:row', GLabel, GLabelView, { disable: [editLabelFeature] });
   configureModelElement(context, 'label:edge', GLabel, GLabelView, { disable: [editLabelFeature] });

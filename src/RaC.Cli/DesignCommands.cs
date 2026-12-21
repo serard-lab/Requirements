@@ -13,6 +13,7 @@ using RaC.Templates.PowerShell;
 using RaC.Templates.Python;
 using RaC.Templates.Rust;
 using RaC.Templates.TypeScript;
+using RaC.Toolchain;
 
 /// <summary>
 /// rac design: from a system written in SysML to one UML design per software unit, and from an accepted design to a
@@ -68,11 +69,15 @@ internal static class DesignCommands
                                                       of rac design patch: change the code, read it again, and move the
                                                       records of what it agrees with. A failure gives every file its bytes back
         rac design facts <manifest> [--uml]           the resolved facts of the system, or of the designs, one per line
-        rac design serve <manifest> [--code <dir>]    serve the designs to an editor over stdio, as rac design derive derives
+        rac design serve <manifest> [--code <dir>] [--target rac [--discard-build] [--workspace <dir>]]
+                                                      serve the designs to an editor over stdio, as rac design derive derives
                                                       them, unsaved SysML included: the views, the trace of each requirement
                                                       to the code and the tests of the workspaces under --code (the root of
-                                                      the system workspace by default), and back, and renames as reviewed
-                                                      proposals. It writes no file
+                                                      the system workspace by default), and back, and renames, types and
+                                                      multiplicities as reviewed proposals. It writes no file. With --target
+                                                      rac, in the rac container, as rac lsp: the container builds rac from
+                                                      the sources of --workspace, the folder of rac.toolchain.json above the
+                                                      manifest by default, which it mounts at /work
           exit codes: 0 clean, 1 pending changes, 2 invalid inputs, 3 conflicts
         """;
 
@@ -109,15 +114,44 @@ internal static class DesignCommands
     private static int Serve(Options options, string manifest, bool json)
     {
         var code = options.Value("--code");
+        var target = options.Value("--target");
+        var keep = !options.Flag("--discard-build");
+        var workspace = options.Value("--workspace");
+        var framework = options.Value("--framework") ?? $"net{Environment.Version.Major}.0";
+        var overrides = new Overrides(options.Value("--engine"), options.Value("--machine"));
         options.End();
         if (json) throw new ArgumentException("rac design serve speaks JSON-RPC: --json has no use there.");
         if (!File.Exists(manifest)) throw new FileNotFoundException($"There is no manifest at {manifest}. A system workspace has one, such as models/plans.yaml.", manifest);
+        if (target != null)
+        {
+            if (target != "rac") throw new ArgumentException($"rac design serve runs on the host, or in the rac container with --target rac, not in '{target}'.");
+            workspace = Path.GetFullPath(workspace ?? Toolchained(Path.GetDirectoryName(Path.GetFullPath(manifest))!)
+                ?? throw new ArgumentException($"No folder above {manifest} has a rac.toolchain.json: give the workspace that the container builds rac from with --workspace."));
+            string Mounted(string path, string what)
+            {
+                var relative = Path.GetRelativePath(workspace, Path.GetFullPath(path)).Replace('\\', '/');
+                return relative.StartsWith("../", StringComparison.Ordinal) || relative == ".." || Path.IsPathRooted(relative)
+                    ? throw new ArgumentException($"{what} {path} is outside {workspace}, which is all that the container sees.")
+                    : relative == "." ? WorkspaceMounts.Folder : $"{WorkspaceMounts.Folder}/{relative}";
+            }
+            return EditorCommands.ContainerAsync(workspace, "Release", framework, overrides, keep, [], whole: false,
+                ["design", "serve", Mounted(manifest, "The manifest"), .. code == null ? [] : new[] { "--code", Mounted(code, "--code") }]).GetAwaiter().GetResult();
+        }
+        if (workspace != null || !keep) throw new ArgumentException("--workspace and --discard-build go with --target rac: on the host, the server reads the files where they are.");
         var server = new RaC.Modeling.Design.Server.DesignServer(Console.OpenStandardInput(), Console.OpenStandardOutput(), Console.Error, manifest)
         {
             Code = code == null ? null : Path.GetFullPath(code)
         };
         server.RunAsync().GetAwaiter().GetResult();
         return 0;
+    }
+
+    // The nearest folder from this one up that has a rac.toolchain.json, or null.
+    private static string? Toolchained(string? folder)
+    {
+        for (; folder != null; folder = Path.GetDirectoryName(folder))
+            if (File.Exists(Path.Combine(folder, "rac.toolchain.json"))) return folder;
+        return null;
     }
 
     private static int Check(Options options, string manifest, bool json)

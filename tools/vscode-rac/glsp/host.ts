@@ -4,7 +4,7 @@ import 'reflect-metadata';
 import { CenterAction, LogLevel, SelectAction, ServerModule, createAppModule } from '@eclipse-glsp/server/node';
 import { GlspVscodeConnector, NodeGlspVscodeServer, WebviewEndpoint } from '@eclipse-glsp/vscode-integration/node';
 import * as vscode from 'vscode';
-import { RacDiagramModule, RacElementFilter, RacElkLayoutModule, RacLayoutConfigurator, conceptOf, host, known, nodeId } from './server';
+import { DesignGraph, RacDiagramModule, RacElementFilter, RacElkLayoutModule, RacLayoutConfigurator, conceptOf, designOf, designPrefix, host, known, nodeId } from './server';
 import { Workspace } from './workspace';
 
 // eslint-disable-next-line @typescript-eslint/no-require-imports
@@ -155,6 +155,31 @@ export function activate(context: vscode.ExtensionContext, output: vscode.LogOut
       connector.dispatchAction({ kind: 'racFocus', elementId: nodeId(focus) } as never, diagram.client);
       return diagram;
     }
+    const opened = createPanel(folder, focus);
+    if (!workspace.serving && workspace.stale && vscode.workspace.getConfiguration('rac', folder.uri).get<string>('checks', 'afterSave') !== 'manual')
+      workspace.check();
+    return opened;
+  }
+
+  // A view of the designs of a system workspace, drawn from its design session: it needs no trace of the specifications.
+  async function openDesign(folder: vscode.WorkspaceFolder, view: string, graph: (view: string) => DesignGraph | undefined) {
+    await started;
+    host.design = graph;
+    const focus = designPrefix + view;
+    if (diagram) {
+      diagram.panel.reveal(undefined, true);
+      connector.dispatchAction({ kind: 'racFocus', view: focus } as never, diagram.client);
+      return diagram;
+    }
+    return createPanel(folder, focus);
+  }
+
+  // The open diagram draws the views of the designs again, after the design session derived them again.
+  function refreshDesign(): void {
+    if (diagram && designOf(host.focus.get(diagram.client) ?? '') !== undefined) connector.dispatchAction({ kind: 'racRefresh' } as never, diagram.client);
+  }
+
+  function createPanel(folder: vscode.WorkspaceFolder, focus: string): Diagram {
     const client = 'rac_' + count++;
     host.focus.set(client, focus);
     const panel = vscode.window.createWebviewPanel('rac.diagram', title(focus),
@@ -185,8 +210,6 @@ export function activate(context: vscode.ExtensionContext, output: vscode.LogOut
       report();
     });
     report();
-    if (!workspace.serving && workspace.stale && vscode.workspace.getConfiguration('rac', folder.uri).get<string>('checks', 'afterSave') !== 'manual')
-      workspace.check();
     return diagram;
   }
 
@@ -233,5 +256,5 @@ export function activate(context: vscode.ExtensionContext, output: vscode.LogOut
   // Loads the trace of a folder and starts its RaC server, without a diagram.
   const prepare = (folder: vscode.WorkspaceFolder) => bind(folder);
 
-  return { open, show, renameAt, prepare, get diagram() { return diagram; }, host, connector, nodeId };
+  return { open, openDesign, refreshDesign, show, renameAt, prepare, get diagram() { return diagram; }, host, connector, nodeId };
 }

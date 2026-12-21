@@ -178,6 +178,18 @@
       {
         "command": "rac.designRename",
         "title": "RaC: Rename System Element"
+      },
+      {
+        "command": "rac.designDiagram",
+        "title": "RaC: Draw Design View"
+      },
+      {
+        "command": "rac.designRetype",
+        "title": "RaC: Change Type of System Feature"
+      },
+      {
+        "command": "rac.designMultiplicity",
+        "title": "RaC: Change Multiplicity of System Feature"
       }
     ],
     "menus": {
@@ -218,6 +230,16 @@
           "command": "rac.designRename",
           "when": "resourceExtname == .sysml",
           "group": "1_modification@10"
+        },
+        {
+          "command": "rac.designRetype",
+          "when": "resourceExtname == .sysml",
+          "group": "1_modification@11"
+        },
+        {
+          "command": "rac.designMultiplicity",
+          "when": "resourceExtname == .sysml",
+          "group": "1_modification@12"
         }
       ]
     }

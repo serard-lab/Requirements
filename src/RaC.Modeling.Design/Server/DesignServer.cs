@@ -13,8 +13,8 @@ namespace RaC.Modeling.Design.Server;
 /// <summary>
 /// rac design serve: the designs of a system workspace for an editor, derived again a moment after each change of its
 /// SysML files, unsaved text included, as rac design derive derives them. It serves the views, the trace of each
-/// requirement from the system to the code and the tests, and back, and renames as reviewed proposals: it writes no
-/// file, and the editor applies an edit that it accepted as one operation.
+/// requirement from the system to the code and the tests, and back, and edits as reviewed proposals: a rename, and a new
+/// type or multiplicity of a feature. It writes no file, and the editor applies an edit that it accepted as one operation.
 /// </summary>
 public sealed partial class DesignServer
 {
@@ -26,7 +26,7 @@ public sealed partial class DesignServer
     // The text that the editor holds for each open file of the workspace, by path from the root, with LF line ends.
     private readonly Dictionary<string, string> open = new(StringComparer.Ordinal);
     private readonly HashSet<string> published = new(StringComparer.Ordinal);
-    private readonly Dictionary<string, (string Id, string Name)> proposals = new(StringComparer.Ordinal);
+    private readonly Dictionary<string, Change> proposals = new(StringComparer.Ordinal);
     private readonly TaskCompletionSource<bool> exited = new();
     private readonly TaskCompletionSource<bool> first = new(TaskCreationOptions.RunContinuationsAsynchronously);
     private CancellationTokenSource? pending;
@@ -36,10 +36,11 @@ public sealed partial class DesignServer
     // What a derivation gave: the workspace, and the views of the last designs that nothing blocked.
     private sealed record Snapshot(int Version, DesignWorkspace? Workspace, string State, string? Message, IReadOnlyList<View> Views, bool Stale);
 
-    /// <summary>A view of the designs, as Mermaid text.</summary>
+    /// <summary>A view of the designs, as Mermaid text, and as boxes and edges when it is drawn so.</summary>
     /// <param name="Name">The file of the view without .mmd, such as Orders.PaymentRetry.states.</param>
     /// <param name="Kind">components, classes, states or sequence.</param>
-    public sealed record View(string Name, string Kind, string Text);
+    /// <param name="Graph">The boxes and edges of the view, which a diagram lays out itself; null for a sequence.</param>
+    public sealed record View(string Name, string Kind, string Text, ViewGraph? Graph = null);
 
     /// <summary>How long after the last change the designs are derived again.</summary>
     public TimeSpan Delay { get; init; } = TimeSpan.FromMilliseconds(250);
@@ -72,7 +73,9 @@ public sealed partial class DesignServer
         rpc.OnRequest("design/trace", TraceAsync);
         rpc.OnRequest("design/at", AtAsync);
         rpc.OnRequest("design/locate", LocateAsync);
-        rpc.OnRequest("design/rename", RenameAsync);
+        rpc.OnRequest("design/rename", (parameters, cancel) => ProposeAsync(Kind.Rename, parameters, "name", cancel));
+        rpc.OnRequest("design/retype", (parameters, cancel) => ProposeAsync(Kind.Retype, parameters, "type", cancel));
+        rpc.OnRequest("design/multiplicity", (parameters, cancel) => ProposeAsync(Kind.Multiplicity, parameters, "multiplicity", cancel));
         rpc.OnRequest("design/confirm", ConfirmAsync);
     }
 
@@ -158,15 +161,19 @@ public sealed partial class DesignServer
     }
 
     /// <summary>The views of designs, as rac design derive writes them under .rac/models/views.</summary>
-    public static IReadOnlyList<View> Views(DesignSet designs) =>
-    [
-        .. DesignWorkspace.FilesOf(designs).Where(file => file.Path.StartsWith(DesignWorkspace.Cache + "/views/", StringComparison.Ordinal)).Select(file =>
-        {
-            var name = Path.GetFileNameWithoutExtension(file.Path);
-            var kind = name == "components" ? "components" : name[(name.LastIndexOf('.') + 1)..];
-            return new View(name, kind, file.Content);
-        })
-    ];
+    public static IReadOnlyList<View> Views(DesignSet designs)
+    {
+        var graphs = DesignViews.Graphs(designs.Resources).ToDictionary(view => view.Name, view => view.Graph, StringComparer.Ordinal);
+        return
+        [
+            .. DesignWorkspace.FilesOf(designs).Where(file => file.Path.StartsWith(DesignWorkspace.Cache + "/views/", StringComparison.Ordinal)).Select(file =>
+            {
+                var name = Path.GetFileNameWithoutExtension(file.Path);
+                var kind = name == "components" ? "components" : name[(name.LastIndexOf('.') + 1)..];
+                return new View(name, kind, file.Content, graphs.GetValueOrDefault(name));
+            })
+        ];
+    }
 
     private object Shown(Snapshot snapshot) => new
     {
@@ -364,22 +371,35 @@ public sealed partial class DesignServer
 
     // ---- Edits as reviewed proposals ----
 
-    // A rename of an element of the system, with every place that names it, and what it changes in the designs. Nothing is
-    // written: the editor shows the proposal, confirms its token, and applies the edit as one operation.
-    private async Task<object?> RenameAsync(JsonNode? parameters, CancellationToken cancel)
+    // What an edit does to the element that it names.
+    private enum Kind { Rename, Retype, Multiplicity }
+
+    // An edit that the editor asked for: the element by its ID, and its new name, type or multiplicity.
+    private sealed record Change(Kind Kind, string Id, string Value);
+
+    // An edit of an element of the system, with every place that it changes, and what it changes in the designs. Nothing
+    // is written: the editor shows the proposal, confirms its token, and applies the edit as one operation.
+    private async Task<object?> ProposeAsync(Kind kind, JsonNode? parameters, string field, CancellationToken cancel)
     {
-        var id = parameters?["id"]?.GetValue<string>() ?? throw new RpcException(RpcException.InvalidParams, "Give the ID of the element to rename.");
-        var name = parameters["name"]?.GetValue<string>() ?? throw new RpcException(RpcException.InvalidParams, "Give the new name.");
+        var id = parameters?["id"]?.GetValue<string>() ?? throw new RpcException(RpcException.InvalidParams, "Give the ID of the element to change.");
+        var value = parameters[field]?.GetValue<string>() ?? throw new RpcException(RpcException.InvalidParams, $"Give the new {field}.");
+        var change = new Change(kind, id, kind == Kind.Multiplicity ? Bounds(value) : value.Trim());
         var snapshot = await CurrentAsync(cancel);
-        var (token, edits, proposed) = Propose(snapshot, id, name);
+        var (token, edits, proposed) = Propose(snapshot, change);
         var model = snapshot.Workspace!.Model!;
-        lock (proposals) proposals[token] = (id, name);
+        lock (proposals) proposals[token] = change;
         var before = UmlFacts.Of(snapshot.Workspace.Designs?.Resources ?? []);
         var after = proposed.Designs is { } designs ? UmlFacts.Of(designs.Resources) : null;
+        var name = Find(model, id)!.Name;
         return new
         {
             token,
-            title = $"Rename {Find(model, id)!.Name} to {name}",
+            title = kind switch
+            {
+                Kind.Rename => $"Rename {name} to {change.Value}",
+                Kind.Retype => $"Type {name} by {change.Value}",
+                _ => $"Give {name} the multiplicity {change.Value}"
+            },
             edit = new
             {
                 changes = edits.GroupBy(edit => edit.Span.File, StringComparer.Ordinal).ToDictionary(group => UriOf(group.Key), group => group.Select(edit => new
@@ -387,22 +407,42 @@ public sealed partial class DesignServer
                     range = Span(model, edit.Span), newText = edit.Text
                 }))
             },
-            changes = after == null ? [] : UmlFacts.Compare(before, after).Select(change => change.ToString()).ToArray(),
+            changes = after == null ? [] : UmlFacts.Compare(before, after).Select(each => each.ToString()).ToArray(),
             diagnostics = proposed.Diagnostics.Where(diagnostic => diagnostic.Severity == DiagnosticSeverity.Error).Select(diagnostic => diagnostic.ToString())
         };
     }
+
+    // A multiplicity as SysML writes it, with its brackets: 0..1 gives [0..1].
+    private static string Bounds(string value)
+    {
+        var written = value.Trim();
+        if (!written.StartsWith('[')) written = $"[{written}]";
+        var match = MultiplicityPattern().Match(written);
+        if (!match.Success) throw new RpcException(RpcException.InvalidParams, $"{value} is not a multiplicity of SysML: write [0..1], [1..*], [*] or [2].");
+        if (match.Groups["upper"].Success && match.Groups["upper"].Value != "*" && match.Groups["lower"].Value != "*"
+            && long.Parse(match.Groups["upper"].Value) < long.Parse(match.Groups["lower"].Value))
+            throw new RpcException(RpcException.InvalidParams, $"{value} has an upper bound below its lower bound.");
+        if (match.Groups["upper"].Success && match.Groups["lower"].Value == "*") throw new RpcException(RpcException.InvalidParams, $"{value} has * as its lower bound.");
+        return written;
+    }
+
+    [GeneratedRegex(@"\A\[(?<lower>\d+|\*)(\.\.(?<upper>\d+|\*))?\]\z")]
+    private static partial Regex MultiplicityPattern();
+
+    [GeneratedRegex(@"\A[A-Za-z_][A-Za-z0-9_]*(::[A-Za-z_][A-Za-z0-9_]*)*\z")]
+    private static partial Regex TypePattern();
 
     // Whether a proposal is still the one that the current texts give: the editor confirms it just before it applies it.
     private async Task<object?> ConfirmAsync(JsonNode? parameters, CancellationToken cancel)
     {
         var token = parameters?["token"]?.GetValue<string>() ?? throw new RpcException(RpcException.InvalidParams, "Give the token of the proposal.");
-        (string Id, string Name) proposal;
+        Change? change;
         lock (proposals)
-            if (!proposals.TryGetValue(token, out proposal)) return new { current = false, reason = "RaC made no such proposal." };
+            if (!proposals.TryGetValue(token, out change)) return new { current = false, reason = "RaC made no such proposal." };
         var snapshot = await CurrentAsync(cancel);
         try
         {
-            return Propose(snapshot, proposal.Id, proposal.Name).Token == token ? new { current = true, reason = (string?)null }
+            return Propose(snapshot, change).Token == token ? new { current = true, reason = (string?)null }
                 : new { current = false, reason = (string?)"The system changed since the proposal was made: ask for it again." };
         }
         catch (RpcException error)
@@ -411,14 +451,21 @@ public sealed partial class DesignServer
         }
     }
 
-    private (string Token, IReadOnlyList<SysmlEdit> Edits, DesignWorkspace Proposed) Propose(Snapshot snapshot, string id, string name)
+    private (string Token, IReadOnlyList<SysmlEdit> Edits, DesignWorkspace Proposed) Propose(Snapshot snapshot, Change change)
     {
         var model = snapshot.Workspace?.Model ?? throw new RpcException(RpcException.RequestFailed, snapshot.Message ?? "The system cannot be read.");
-        var element = Find(model, id) ?? throw new RpcException(RpcException.InvalidParams, $"No element of the system is {id}.");
+        var element = Find(model, change.Id) ?? throw new RpcException(RpcException.InvalidParams, $"No element of the system is {change.Id}.");
+        if (change.Kind == Kind.Retype && !TypePattern().IsMatch(change.Value))
+            throw new RpcException(RpcException.InvalidParams, $"'{change.Value}' is not the name of a definition: write a name such as String, or a qualified one such as ScalarValues::String.");
         IReadOnlyList<SysmlEdit> edits;
         try
         {
-            edits = SysmlEdits.Rename(model, element, name);
+            edits = change.Kind switch
+            {
+                Kind.Rename => SysmlEdits.Rename(model, element, change.Value),
+                Kind.Retype => SysmlEdits.Retype(element, change.Value),
+                _ => SysmlEdits.Rebound(element, change.Value)
+            };
         }
         catch (ArgumentException error)
         {
@@ -430,10 +477,10 @@ public sealed partial class DesignServer
         foreach (var file in model.Files.Where(file => edits.Any(edit => edit.Span.File == file.Path))) texts[file.Path] = SysmlEdits.Apply(file, edits);
         var proposed = DesignWorkspace.Load(manifest, texts);
         // The proposal is the inputs that it was made from and what it changes in them.
-        var digest = new StringBuilder($"rename\n{id}\n{name}\n");
+        var digest = new StringBuilder($"{change.Kind}\n{change.Id}\n{change.Value}\n");
         foreach (var (path, hash) in snapshot.Workspace!.Sources) digest.Append(path).Append(' ').Append(hash).Append('\n');
         foreach (var edit in edits) digest.Append(edit.Span).Append(' ').Append(edit.Text).Append('\n');
-        return ($"rename:{Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(digest.ToString())))[..32]}", edits, proposed);
+        return ($"{change.Kind.ToString().ToLowerInvariant()}:{Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(digest.ToString())))[..32]}", edits, proposed);
     }
 
     // ---- Places ----

@@ -1,10 +1,13 @@
 'use strict';
 // JSON-RPC over the standard streams of rac design serve, each message after a Content-Length header, as the Language
-// Server Protocol frames it. Without VS Code, so that node --test can talk to the real server.
+// Server Protocol frames it. Without VS Code, so that node --test can talk to the real server. A server in the rac
+// container reads the workspace at /work: paths, from mountedUris, maps the URIs of each message both ways.
 const {spawn} = require('node:child_process');
+const {mapStrings} = require('./design-model');
 
 class Connection {
-  constructor(command, args, cwd, output) {
+  constructor(command, args, cwd, output, paths) {
+    this.paths = paths;
     this.pending = new Map();
     this.handlers = new Map();
     this.next = 0;
@@ -27,7 +30,8 @@ class Connection {
       if (end < 0) return;
       const length = Number(/Content-Length:\s*(\d+)/i.exec(this.buffer.subarray(0, end).toString('ascii'))?.[1]);
       if (this.buffer.length < end + 4 + length) return;
-      const message = JSON.parse(this.buffer.subarray(end + 4, end + 4 + length).toString('utf8'));
+      let message = JSON.parse(this.buffer.subarray(end + 4, end + 4 + length).toString('utf8'));
+      if (this.paths) message = mapStrings(message, this.paths.fromServer);
       this.buffer = this.buffer.subarray(end + 4 + length);
       if (message.id !== undefined && this.pending.has(message.id)) {
         const {resolve, reject} = this.pending.get(message.id);
@@ -39,6 +43,7 @@ class Connection {
   }
 
   write(message) {
+    if (this.paths) message = mapStrings(message, this.paths.toServer);
     const body = Buffer.from(JSON.stringify({jsonrpc: '2.0', ...message}), 'utf8');
     this.process.stdin.write('Content-Length: ' + body.length + '\r\n\r\n');
     this.process.stdin.write(body);
@@ -65,6 +70,4 @@ class Connection {
   }
 }
 
-const position = ({line, character}) => new Position(line, character);
-const range = ({start, end}) => new Range(position(start), position(end));
 module.exports = {Connection};

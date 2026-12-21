@@ -44,5 +44,19 @@ html, body { height: 100%; margin: 0; padding: 0; overflow: hidden; background: 
 .sprotty-graph .sprotty-edge.rac > path.arrow { fill: #6f8cab; stroke-dasharray: none; }
 .sprotty-graph .sprotty-edge.rac.declared > path.arrow { fill: #7fd3e6; }
 
+/* Views of the designs: a plan holds its components; types, interfaces and states are boxes of their own. */
+.sprotty-graph .rac.design.plan > .sprotty-node { fill: #111a26; stroke: #33475e; }
+.sprotty-graph .rac.design.component > .sprotty-node { fill: #1d2f3a; stroke: #5ecbe0; }
+.sprotty-graph .rac.design.actor > .sprotty-node, .sprotty-graph .rac.design.outside > .sprotty-node { fill: #2d2b17; stroke: #d6c75a; }
+.sprotty-graph .rac.design.dataType > .sprotty-node { fill: #1a2a44; stroke: #6ea8ff; }
+.sprotty-graph .rac.design.enumeration > .sprotty-node { fill: #2a2540; stroke: #a995f5; }
+.sprotty-graph .rac.design.interface > .sprotty-node { fill: #103e34; stroke: #57d699; }
+.sprotty-graph .rac.design.imported > .sprotty-node { fill: #141f2d; stroke: #456483; stroke-dasharray: 2 3; }
+.sprotty-graph .rac.design.state > .sprotty-node { fill: #1d2f3a; stroke: #5ecbe0; }
+.sprotty-graph .rac.design.initial > .sprotty-node, .sprotty-graph .rac.design.final > .sprotty-node { fill: #e8eef5; stroke: #e8eef5; }
+.sprotty-graph .sprotty-edge.rac.design > path { stroke: #7fd3e6; }
+.sprotty-graph .sprotty-edge.rac.design.requires > path, .sprotty-graph .sprotty-edge.rac.design.provides > path { stroke-dasharray: 5 3; }
+.sprotty-graph .sprotty-edge.rac.design > path.arrow { fill: #7fd3e6; stroke-dasharray: none; }
+
 .rac-error { position: fixed; left: 8px; bottom: 8px; right: 8px; max-height: 40%; overflow: auto; margin: 0; padding: 8px;
   background: #521f30; color: #ffffff; font-size: 11px; white-space: pre-wrap; z-index: 100; }

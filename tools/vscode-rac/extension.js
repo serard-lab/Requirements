@@ -124,8 +124,11 @@ function activate(context) {
   const output = window.createOutputChannel('RaC', {log: true});
   context.subscriptions.push(output, vscode.commands.registerCommand('rac.showOutput', () => output.show(true)));
   const startup = startupFolder(context);
-  // The design path: the views, the trace and the renames of a system workspace, from rac design serve.
-  const design = require('./design').activate(context, output);
+  // The diagram editor is loaded on first use. It works on a stale trace too and shows what is pending.
+  let editor;
+  const diagrams = () => editor ??= require('./dist/glsp-host.cjs').activate(context, output);
+  // The design path: the views, the trace and the edits of a system workspace, from rac design serve.
+  const design = require('./design').activate(context, output, diagrams);
   output.info('RaC Links ' + context.extension.packageJSON.version + ' activated. ' +
     (startup ? 'Starting the RaC server of ' + startup.name + '.' : 'Open a diagram to start the RaC server.'));
   const selector = {language: 'csharp', scheme: 'file'};
@@ -153,9 +156,6 @@ function activate(context) {
       return new vscode.Hover(md, result.range);
     }
   }));
-  // The diagram editor is loaded on first use. It works on a stale trace too and shows what is pending.
-  let editor;
-  const diagrams = () => editor ??= require('./dist/glsp-host.cjs').activate(context, output);
   context.subscriptions.push(vscode.commands.registerCommand('rac.diagram', async target => {
     const source = target ? window.visibleTextEditors.find(e => Buffer.from(e.document.uri.toString()).toString('base64url') === target.resource)
       : window.activeTextEditor;

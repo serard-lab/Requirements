@@ -108,12 +108,12 @@ A rename that follows the system needs the semantic rename of each language, run
 - (declined) PowerShell: scripts use members by name at run time, so no tool can tell which uses of a name a rename must follow.
 - A new type changes the declaration, as in C#, from the type writer of the language's transformer.
 
-### N11 · The editor
+### N11 · The editor (done)
 
-- The design views drawn by the GLSP diagram of the extension, beside the Mermaid ones.
-- `rac design serve` in the toolchain container when the computer has no .NET.
-- Edits beyond a rename from the editor: a new type and a new multiplicity of an attribute, as reviewed proposals.
-- `Test-Extension.ps1` drives the design commands of the extension.
+- (done) The design views drawn by the GLSP diagram of the extension, beside the Mermaid ones: `DesignViews.Graphs` gives the components, the classes of each resource and each state machine as boxes and edges with the IDs of their elements, the same as the Mermaid views (a test counts both), and `design/views` sends them. **RaC: Draw Design View** opens the GLSP diagram on a `design:<view>` focus, which ELK lays out and which is drawn again with each derivation. A sequence has no graph.
+- (done) `rac design serve --target rac` builds rac in the rac container from the sources of the folder of `rac.toolchain.json` and serves from there, as `rac lsp --target rac` does, with which it shares the container path. The extension follows `rac.server` and maps `/work` both ways ([design-model.js](tools/vscode-rac/design-model.js) `mountedUris`, tested).
+- (done) Edits beyond a rename: `design/retype` and `design/multiplicity` propose a new type and a new multiplicity of a feature, confirmed by token and applied as one edit, as a rename is; **RaC: Change Type of System Feature** and **RaC: Change Multiplicity of System Feature**. [DesignServerTests](tests/RaC.Modeling.Tests/DesignServerTests.cs).
+- (done) `Test-Extension.ps1` drives the design commands in VS Code: the views, the trace of REQ-006, the GLSP drawing of the classes of RequestPayment, a multiplicity, a type and a rename, each applied, drawn again and undone, and a proposal that the text no longer gives, refused. Writing it showed that the helpers of ranges were in the wrong module of the extension, so that every design edit and every opened trace failed.
 
 ### N12 · Activities and the actions inside a state
 

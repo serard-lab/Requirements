@@ -156,6 +156,42 @@ public sealed class DesignServerTests
     }
 
     [TestMethod]
+    public async Task TheGraphOfAViewHasTheBoxesAndTheEdgesOfItsMermaidText()
+    {
+        var views = DesignServer.Views(Fixtures.SagaDesigns());
+        Assert.IsTrue(views.Where(view => view.Kind == "sequence").All(view => view.Graph == null));
+        foreach (var view in views.Where(view => view.Kind != "sequence"))
+        {
+            var graph = view.Graph ?? throw new AssertFailedException($"{view.Name} has no graph.");
+            var lines = view.Text.Split('\n');
+            int Count(params string[] arrows) => lines.Count(line => arrows.Any(arrow => line.Contains(arrow, StringComparison.Ordinal)));
+            var (boxes, edges) = view.Kind switch
+            {
+                "components" => (graph.Nodes.Count(node => node.Kind == "component"), Count("-->|")),
+                "classes" => (graph.Nodes.Count(node => node.Kind != "imported"), Count(" <|-- ", " <.. ", " <|.. ")),
+                _ => (graph.Nodes.Count(node => node.Kind == "state"), Count(" --> "))
+            };
+            Assert.AreEqual(view.Kind switch { "components" => Count("        "), "classes" => Count("    class "), _ => Count("    state ") }, boxes, view.Name);
+            Assert.AreEqual(edges, graph.Edges.Count, view.Name);
+            // Every edge joins two boxes of the graph, and every named box is named in the text.
+            var ids = graph.Nodes.Select(node => node.Id).ToHashSet(StringComparer.Ordinal);
+            Assert.IsTrue(graph.Edges.All(edge => ids.Contains(edge.Source) && ids.Contains(edge.Target)), view.Name);
+            Assert.IsTrue(graph.Nodes.All(node => node.Parent == null || ids.Contains(node.Parent)), view.Name);
+            foreach (var node in graph.Nodes.Where(node => node.Name.Length > 0)) StringAssert.Contains(view.Text, node.Name, view.Name);
+        }
+        var states = views.Single(view => view.Name == "Orders.PaymentRetry.states").Graph!;
+        Assert.IsTrue(states.Nodes.Any(node => node is { Name: "retrying", Kind: "state" } && node.Id.EndsWith(".payment-retry-retrying", StringComparison.Ordinal)), string.Join(", ", states.Nodes));
+        Assert.IsTrue(states.Nodes.Any(node => node.Kind == "initial"));
+
+        using var copy = new SagaCopy();
+        await using var client = new DesignClient(copy.Manifest);
+        await client.StartAsync();
+        var served = (await client.RequestAsync("design/views", null))!["views"]!.AsArray().Single(view => view!["name"]!.GetValue<string>() == "Orders.PaymentRetry.states")!;
+        Assert.AreEqual(states.Edges.Count, served["graph"]!["edges"]!.AsArray().Count);
+        Assert.AreEqual("retrying", served["graph"]!["nodes"]!.AsArray().Single(node => node!["id"]!.GetValue<string>().EndsWith(".payment-retry-retrying", StringComparison.Ordinal))!["name"]!.GetValue<string>());
+    }
+
+    [TestMethod]
     public async Task AnUnsavedBufferIsDerivedInMemoryAndNothingIsWritten()
     {
         using var copy = new SagaCopy();
@@ -302,5 +338,46 @@ public sealed class DesignServerTests
         // A name that code cannot be made from is refused, with the reason.
         var refused = (await client.RequestAsync("design/rename", new { id = "payment-retry-charging", name = "two words" }, error: true))!;
         StringAssert.Contains(refused["message"]!.GetValue<string>(), "cannot be a name of SysML");
+    }
+
+    [TestMethod]
+    public async Task ANewTypeOrMultiplicityOfAFeatureIsAProposalAsARenameIs()
+    {
+        using var copy = new SagaCopy();
+        var before = copy.Snapshot();
+        await using var client = new DesignClient(copy.Manifest);
+        await client.StartAsync();
+        const string messages = "models/system/SagaMessages.sysml";
+        var lines = Fixtures.SagaText(messages).Split('\n');
+        var line = Array.FindIndex(lines, text => text.Contains("attribute attempt : Integer {", StringComparison.Ordinal));
+
+        // The type is replaced where it is written, and the designs show the new type.
+        var retype = (await client.RequestAsync("design/retype", new { id = "request-payment-attempt", type = "String" }))!;
+        Assert.AreEqual("Type attempt by String", retype["title"]!.GetValue<string>());
+        var edit = retype["edit"]!["changes"]![Uri(copy, messages)]!.AsArray().Single()!;
+        Assert.AreEqual("String", edit["newText"]!.GetValue<string>());
+        Assert.AreEqual(line, edit["range"]!["start"]!["line"]!.GetValue<int>());
+        Assert.AreEqual("Integer", lines[line][edit["range"]!["start"]!["character"]!.GetValue<int>()..edit["range"]!["end"]!["character"]!.GetValue<int>()]);
+        var changes = retype["changes"]!.AsArray().Select(change => change!.GetValue<string>()).ToArray();
+        Assert.IsTrue(changes.Any(change => change.Contains("request-payment-attempt", StringComparison.Ordinal) && change.Contains("type", StringComparison.Ordinal)), string.Join("\n", changes));
+        Assert.AreEqual(0, retype["diagnostics"]!.AsArray().Count);
+        Assert.IsTrue((await client.RequestAsync("design/confirm", new { token = retype["token"]!.GetValue<string>() }))!["current"]!.GetValue<bool>());
+
+        // A feature written without a multiplicity takes one after its type; 0..1 is written with its brackets.
+        var bound = (await client.RequestAsync("design/multiplicity", new { id = "request-payment-attempt", multiplicity = "0..1" }))!;
+        Assert.AreEqual("Give attempt the multiplicity [0..1]", bound["title"]!.GetValue<string>());
+        edit = bound["edit"]!["changes"]![Uri(copy, messages)]!.AsArray().Single()!;
+        Assert.AreEqual(" [0..1]", edit["newText"]!.GetValue<string>());
+        var at = edit["range"]!["start"]!["character"]!.GetValue<int>();
+        Assert.AreEqual(at, edit["range"]!["end"]!["character"]!.GetValue<int>());
+        Assert.AreEqual("attribute attempt : Integer", lines[line][..at].Trim());
+        Assert.IsTrue(bound["changes"]!.AsArray().Any(change => change!.GetValue<string>().Contains("request-payment-attempt", StringComparison.Ordinal)));
+        SagaCopy.AssertSame(before, copy.Snapshot());
+
+        // What cannot be written is refused with the reason.
+        StringAssert.Contains((await client.RequestAsync("design/multiplicity", new { id = "request-payment-attempt", multiplicity = "2..1" }, error: true))!["message"]!.GetValue<string>(), "below its lower bound");
+        StringAssert.Contains((await client.RequestAsync("design/multiplicity", new { id = "request-payment-attempt", multiplicity = "some" }, error: true))!["message"]!.GetValue<string>(), "not a multiplicity");
+        StringAssert.Contains((await client.RequestAsync("design/retype", new { id = "request-payment-attempt", type = "two words" }, error: true))!["message"]!.GetValue<string>(), "not the name of a definition");
+        StringAssert.Contains((await client.RequestAsync("design/retype", new { id = "payment-retry-retrying", type = "String" }, error: true))!["message"]!.GetValue<string>(), "without a type");
     }
 }

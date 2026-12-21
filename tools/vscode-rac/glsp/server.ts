@@ -29,9 +29,21 @@ const derived = ['contains', 'belongsTo', 'boundTo', 'declaredOn', 'usesType', '
   'exercises', 'reads'];
 const plural: Record<string, string> = { criterion: 'Criteria', property: 'Properties' };
 
+// A view of the designs of a system workspace as boxes and edges, as rac design serve gives it.
+export interface DesignGraph {
+  nodes: { id: string; kind: string; name: string; rows: string[]; parent?: string | null }[];
+  edges: { id: string; source: string; target: string; kind: string; label?: string | null }[];
+}
+
+// A focus of the form design:<view> draws a view of the designs, such as design:Orders.PaymentRetry.states.
+export const designPrefix = 'design:';
+export const designOf = (focus: string) => focus.startsWith(designPrefix) ? focus.slice(designPrefix.length) : undefined;
+
 // What the server shares with the extension that hosts it.
 export const host: {
   workspace?: Workspace;
+  // The graph of a view of the designs, from the design session of the extension.
+  design?: (view: string) => DesignGraph | undefined;
   focus: Map<string, string>;
   // Per diagram: whether the next model needs a full layout, because a node has no position yet.
   layout: Map<string, boolean>;
@@ -87,6 +99,8 @@ export class RacState extends DefaultModelState {
 
 // A focus is a concept, or a relation map or traceability lanes of a specification.
 export function known(trace: { nodes: { id: string }[] } | undefined, focus: string): boolean {
+  const design = designOf(focus);
+  if (design !== undefined) return !!host.design?.(design);
   const chosen = parseView(focus);
   return !!trace?.nodes.some(node => node.id === (chosen ? chosen.spec : focus));
 }
@@ -116,7 +130,7 @@ class RacConfiguration implements DiagramConfiguration {
   get typeMapping() { return getDefaultMapping(); }
 
   get shapeTypeHints(): ShapeTypeHint[] {
-    return kinds.map(kind => ({ elementTypeId: 'node:' + kind, deletable: false, reparentable: false,
+    return [...kinds, 'design'].map(kind => ({ elementTypeId: 'node:' + kind, deletable: false, reparentable: false,
       repositionable: true, resizable: false }));
   }
 
@@ -130,7 +144,9 @@ class RacConfiguration implements DiagramConfiguration {
       ...derived.map(relation => ({ elementTypeId: 'edge:' + relation, deletable: false, repositionable: false,
         routable: true, sourceElementTypeIds: all, targetElementTypeIds: all })),
       { elementTypeId: 'edge:map', deletable: false, repositionable: false, routable: true,
-        sourceElementTypeIds: ['node:kind'], targetElementTypeIds: ['node:kind'] }
+        sourceElementTypeIds: ['node:kind'], targetElementTypeIds: ['node:kind'] },
+      { elementTypeId: 'edge:design', deletable: false, repositionable: false, routable: true,
+        sourceElementTypeIds: ['node:design'], targetElementTypeIds: ['node:design'] }
     ];
   }
 }
@@ -155,6 +171,8 @@ class RacFactory implements GModelFactory {
       if (state.drawn === state.focus && state.layoutRevision === workspace?.layout.revision) collect(state.root);
     } catch { /* No model yet. */ }
 
+    const design = designOf(state.focus);
+    if (design !== undefined) return this.drawDesign(design);
     if (trace && !known(trace, state.focus)) {
       // A renamed or removed concept falls back to its specification.
       const spec = (parseView(state.focus)?.spec ?? state.focus).split(':')[0];
@@ -291,6 +309,50 @@ class RacFactory implements GModelFactory {
     state.updateRoot(graph);
     host.models.set(state.clientId, graph);
   }
+
+  // A view of the designs: its boxes, a plan holding its components, and its edges, laid out by ELK each time. Nothing
+  // of it is edited here: the SysML files are the source, and the design commands edit them.
+  private drawDesign(name: string): void {
+    const state = this.state;
+    const graph = GGraph.builder().id('rac').addArg('focus', state.focus).build();
+    state.targets.clear();
+    const drawn = host.design?.(name);
+    host.layout.set(state.clientId, !!drawn);
+    if (!drawn) return state.updateRoot(graph);
+    const id = (value: string) => encode('d', value);
+    const text = (key: string, type: string, value: string) => GLabel.builder().id(key).type(type).text(value).build();
+    // A box that holds others, such as a plan, has its kind and name at its top, and ELK places what it holds.
+    const holders = new Set(drawn.nodes.map(item => item.parent).filter(Boolean));
+    const nodes = new Map<string, GNode>();
+    for (const item of drawn.nodes) {
+      const key = id(item.id);
+      const labels = [text(key + '_k', 'label:kind', item.kind.toUpperCase()), ...(item.name ? [text(key + '_n', 'label:fixed', item.name)] : []),
+        ...item.rows.map((row, index) => text(key + '_r' + index, 'label:row', row))];
+      const builder = GNode.builder().id(key).type('node:design').addCssClasses('rac', 'design', item.kind);
+      if (holders.has(item.id)) labels.forEach((label, index) => { label.position = { x: 12, y: 8 + index * 16 }; });
+      else builder.layout('vbox').addLayoutOption('paddingLeft', 12).addLayoutOption('paddingRight', 12)
+        .addLayoutOption('paddingTop', 8).addLayoutOption('paddingBottom', 8).addLayoutOption('vGap', 2).addLayoutOption('hAlign', 'left');
+      labels.forEach(label => builder.add(label));
+      nodes.set(item.id, builder.build());
+    }
+    for (const item of drawn.nodes) {
+      const node = nodes.get(item.id)!, parent = (item.parent && nodes.get(item.parent)) || graph;
+      parent.children.push(node);
+      node.parent = parent;
+    }
+    for (const edge of drawn.edges) {
+      if (!nodes.has(edge.source) || !nodes.has(edge.target)) continue;
+      const key = encode('f', edge.id);
+      const builder = GEdge.builder().id(key).type('edge:design').sourceId(id(edge.source)).targetId(id(edge.target))
+        .addCssClasses('rac', 'design', edge.kind);
+      if (edge.label) builder.add(GLabel.builder().id(key + '_l').type('label:edge').text(edge.label).build());
+      graph.children.push(builder.build());
+      graph.children[graph.children.length - 1].parent = graph;
+    }
+    state.drawn = state.focus;
+    state.updateRoot(graph);
+    host.models.set(state.clientId, graph);
+  }
 }
 
 // ELK places the boxes that the layout file does not list. Those it lists go back where they were left, and the
@@ -336,6 +398,9 @@ export class RacLayoutConfigurator extends AbstractLayoutConfigurator {
     if (node.type === 'node:spec' && node.children.some(child => child instanceof GNode))
       return { 'elk.algorithm': 'rectpacking', 'elk.aspectRatio': '1.5', 'elk.spacing.nodeNode': '14',
         'elk.padding': '[top=38,left=14,bottom=14,right=14]' };
+    if (node.type === 'node:design' && node.children.some(child => child instanceof GNode))
+      return { 'elk.algorithm': 'layered', 'elk.direction': 'DOWN', 'elk.spacing.nodeNode': '14',
+        'elk.padding': '[top=46,left=14,bottom=14,right=14]' };
     if (node.type === 'node:group')
       return { 'elk.algorithm': 'rectpacking', 'elk.aspectRatio': '1.8', 'elk.spacing.nodeNode': '10',
         'elk.padding': '[top=30,left=10,bottom=10,right=10]', 'elk.nodeSize.constraints': 'MINIMUM_SIZE',

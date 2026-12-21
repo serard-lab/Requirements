@@ -190,6 +190,139 @@ public static class DesignViews
         }
     }
 
+    /// <summary>
+    /// The views that are boxes and edges, by the name of their file without .mmd, as a diagram that lays them out itself
+    /// draws them: the components, the classes of each resource and each state machine. A sequence has none. Each box
+    /// and edge is the one of the Mermaid view of the same name, with the ID of its element.
+    /// </summary>
+    public static IEnumerable<(string Name, ViewGraph Graph)> Graphs(IReadOnlyList<UmlResource> resources)
+    {
+        yield return ("components", ComponentsGraph(resources));
+        foreach (var resource in resources)
+        {
+            var stem = Path.GetFileNameWithoutExtension(resource.Name);
+            yield return ($"{stem}.classes", ClassesGraph(resources, resource));
+            foreach (var (machine, graph) in StatesGraphs(resource)) yield return ($"{stem}.{machine}.states", graph);
+        }
+    }
+
+    private static ViewGraph ComponentsGraph(IReadOnlyList<UmlResource> resources)
+    {
+        var nodes = new List<ViewNode>();
+        var plans = resources.Where(resource => resource.Root.Metaclass == "Model").ToArray();
+        var owned = new Dictionary<string, string>(StringComparer.Ordinal);
+        foreach (var plan in plans)
+        {
+            nodes.Add(new(plan.Root.Id, "plan", plan.Root.Name ?? plan.Root.Id, []));
+            foreach (var component in plan.Root.Owned("packagedElement").Where(element => element.Metaclass == "Component"))
+            {
+                owned[Part(plan.Root.Id, "component", component.Id)] = component.Id;
+                nodes.Add(new(component.Id, "component", component.Name ?? component.Id, [], plan.Root.Id));
+            }
+        }
+        var outside = new SortedDictionary<string, ViewNode>(StringComparer.Ordinal);
+        var flows = new SortedDictionary<string, ViewEdge>(StringComparer.Ordinal);
+        foreach (var plan in plans)
+        {
+            var elements = plan.Elements();
+            string End(UmlReference reference)
+            {
+                var element = elements[reference.Id];
+                if (element.Metaclass == "Port") return element.Owner!.Id;
+                var part = Part(plan.Root.Id, "context", element.Id);
+                if (owned.TryGetValue(part, out var node)) return node;
+                outside[part] = new($"outside.{part}", element.Metaclass == "Actor" ? "actor" : "outside", element.Name ?? part, []);
+                return $"outside.{part}";
+            }
+            foreach (var flow in plan.Root.Owned("packagedElement").Where(element => element.Metaclass == "InformationFlow"))
+            {
+                var conveyed = string.Join(", ", flow.Targets("conveyed").Select(type => Name(resources, plan, type)));
+                flows[Part(plan.Root.Id, "flow", flow.Id)] = new(flow.Id, End(flow.Targets("informationSource").First()), End(flow.Targets("informationTarget").First()), "flow", $"{flow.Name}: {conveyed}");
+            }
+        }
+        return new([.. nodes, .. outside.Values], [.. flows.Values]);
+    }
+
+    private static ViewGraph ClassesGraph(IReadOnlyList<UmlResource> resources, UmlResource resource)
+    {
+        var nodes = new List<ViewNode>();
+        var edges = new List<ViewEdge>();
+        var elements = resource.Elements();
+        string Typed(UmlElement element)
+        {
+            var (lower, upper) = Uml.BoundsOf(element);
+            var name = element.Targets("type").Select(type => Name(resources, resource, type)).FirstOrDefault() ?? "?";
+            return (lower, upper) switch { (1, 1) => name, (0, 1) => $"{name}?", _ => $"{name}[{lower}..{upper?.ToString(System.Globalization.CultureInfo.InvariantCulture) ?? "*"}]" };
+        }
+        // A type of another resource that a box points to is drawn too, as Mermaid draws a class that it only names.
+        var named = new SortedDictionary<string, ViewNode>(StringComparer.Ordinal);
+        string Other(UmlReference reference)
+        {
+            if (reference.Resource == null || reference.Resource == resource.Name) return reference.Id;
+            var id = $"{reference.Resource}#{reference.Id}";
+            named.TryAdd(id, new(id, "imported", Name(resources, resource, reference), []));
+            return id;
+        }
+        foreach (var element in resource.Root.Owned("packagedElement"))
+        {
+            var kind = element.Metaclass switch { "DataType" => "dataType", "Enumeration" => "enumeration", "Interface" => "interface", "Component" => "component", _ => null };
+            if (kind == null) continue;
+            var rows = new List<string>();
+            rows.AddRange(element.Owned("ownedLiteral").Select(literal => literal.Name ?? literal.Id));
+            rows.AddRange(element.Owned("ownedAttribute").Where(attribute => attribute.Metaclass == "Property").Select(attribute => $"{attribute.Name} : {Typed(attribute)}"));
+            foreach (var operation in element.Owned("ownedOperation"))
+            {
+                var parameters = operation.Owned("ownedParameter").ToArray();
+                var returned = parameters.FirstOrDefault(parameter => parameter["direction"] == "return");
+                rows.Add($"{operation.Name}({string.Join(", ", parameters.Where(parameter => parameter != returned).Select(parameter => $"{parameter.Name} : {Typed(parameter)}"))}){(returned == null ? "" : $" : {Typed(returned)}")}");
+            }
+            nodes.Add(new(element.Id, kind, element.Name ?? element.Id, rows));
+            foreach (var general in element.Owned("generalization").SelectMany(generalization => generalization.Targets("general")))
+                edges.Add(new($"{element.Id}.generalization.{general.Id}", element.Id, Other(general), "generalization", null));
+            foreach (var port in element.Owned("ownedAttribute").Where(attribute => attribute.Metaclass == "Port"))
+            {
+                var type = elements[port.Targets("type").First().Id];
+                var used = resource.Root.Owned("packagedElement").Where(usage => usage.Metaclass == "Usage" && usage.Targets("client").Any(client => client.Id == type.Id))
+                    .SelectMany(usage => usage.Targets("supplier")).Select(supplier => elements[supplier.Id]);
+                var conjugated = port["isConjugated"] == "true";
+                edges.Add(new(port.Id, element.Id, type.Id, conjugated ? "requires" : "provides", port.Name));
+                foreach (var other in used) edges.Add(new($"{port.Id}.{other.Id}", element.Id, other.Id, conjugated ? "provides" : "requires", port.Name));
+            }
+        }
+        return new([.. nodes, .. named.Values], edges);
+    }
+
+    private static IEnumerable<(string Machine, ViewGraph Graph)> StatesGraphs(UmlResource resource)
+    {
+        var elements = resource.Elements();
+        foreach (var machine in elements.Values.Where(element => element.Metaclass == "StateMachine"))
+        {
+            var nodes = new List<ViewNode>();
+            var edges = new List<ViewEdge>();
+            foreach (var region in machine.Owned("region"))
+            {
+                foreach (var state in region.Owned("subvertex").Where(vertex => vertex.Metaclass == "State")) nodes.Add(new(state.Id, "state", state.Name ?? state.Id, []));
+                // Mermaid draws every pseudostate as [*]: here the one that transitions leave is the start, and one that they reach is the end.
+                foreach (var transition in region.Owned("transition"))
+                {
+                    string End(string property, string kind)
+                    {
+                        var id = transition.Targets(property).First().Id;
+                        if (elements[id].Metaclass != "Pseudostate") return id;
+                        var node = $"{id}.{kind}";
+                        if (nodes.All(each => each.Id != node)) nodes.Add(new(node, kind, "", []));
+                        return node;
+                    }
+                    var trigger = transition.Owned("trigger").FirstOrDefault()?.Name;
+                    var guard = transition.Owned("guard").SelectMany(constraint => constraint.Owned("specification")).FirstOrDefault()?["body"];
+                    var label = string.Join(" ", new[] { transition.Name ?? trigger, guard == null ? null : $"[{guard}]" }.OfType<string>());
+                    edges.Add(new(transition.Id, End("source", "initial"), End("target", "final"), "transition", label.Length == 0 ? null : label));
+                }
+            }
+            yield return (machine.Name ?? machine.Id, new(nodes, edges));
+        }
+    }
+
     // The name of what a reference points to: a primitive of UML, or an element of the set.
     private static string Name(IReadOnlyList<UmlResource> resources, UmlResource from, UmlReference reference) =>
         reference.Resource == Uml.PrimitiveTypes ? reference.Id
@@ -200,6 +333,18 @@ public static class DesignViews
 
     private static string Node(string id) => string.Concat(id.Select(letter => char.IsAsciiLetterOrDigit(letter) ? letter : '_'));
 }
+
+/// <summary>A view as boxes and edges, for a diagram that lays them out itself.</summary>
+public sealed record ViewGraph(IReadOnlyList<ViewNode> Nodes, IReadOnlyList<ViewEdge> Edges);
+
+/// <summary>A box of a view: an element with its ID, what it is, its name and the rows under it.</summary>
+/// <param name="Kind">plan, component, actor, outside, dataType, enumeration, interface, imported, state, initial or final.</param>
+/// <param name="Parent">The ID of the box that holds it, such as the plan of a component, or null.</param>
+public sealed record ViewNode(string Id, string Kind, string Name, IReadOnlyList<string> Rows, string? Parent = null);
+
+/// <summary>An edge of a view between two boxes, by their IDs.</summary>
+/// <param name="Kind">flow, generalization, provides, requires or transition.</param>
+public sealed record ViewEdge(string Id, string Source, string Target, string Kind, string? Label);
 
 /// <summary>What a derivation did, for a person and for a program: the units, the trace of every requirement, every correspondence and every diagnostic.</summary>
 public static class TraceReport

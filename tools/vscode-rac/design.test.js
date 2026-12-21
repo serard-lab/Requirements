@@ -21,6 +21,18 @@ function rac() {
   }
 }
 
+test('the URIs of a workspace in the container are those of /work, both ways, values and keys', () => {
+  const paths = model.mountedUris('file:///c%3A/code/Requirements');
+  const sent = model.mapStrings({textDocument: {uri: 'file:///c%3A/code/Requirements/models/plans.yaml', text: 'file:///c%3A/code/Requirements'},
+    other: 'file:///c%3A/code/RequirementsOther/a.sysml', outside: 'file:///d%3A/a.sysml'}, paths.toServer);
+  assert.deepEqual(sent, {textDocument: {uri: 'file:///work/models/plans.yaml', text: 'file:///work'},
+    other: 'file:///c%3A/code/RequirementsOther/a.sysml', outside: 'file:///d%3A/a.sysml'});
+  // rac writes the drive as C:, and a key of a workspace edit is a URI too.
+  assert.equal(paths.toServer('file:///C:/code/Requirements/a.sysml'), 'file:///work/a.sysml');
+  assert.deepEqual(model.mapStrings({changes: {'file:///work/models/system/Saga.sysml': [{newText: 'waiting'}]}, uri: 'file:///workshop/a'}, paths.fromServer),
+    {changes: {'file:///c%3A/code/Requirements/models/system/Saga.sysml': [{newText: 'waiting'}]}, uri: 'file:///workshop/a'});
+});
+
 test('a manifest gives a schema and a system', () => {
   assert.equal(model.isManifest('# Plans\nschema: 1\nsystem: system/Saga.sysml\nplans: []\n'), true);
   assert.equal(model.isManifest('name: ci\non: push\n'), false);
