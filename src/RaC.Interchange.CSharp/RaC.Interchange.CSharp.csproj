@@ -1,0 +1,10 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- The public declarations of a product in C#, read from its sources with the C# parser alone: nothing is built,
+       loaded or run. It knows the product model and nothing else of RaC: SUPPORT.md says what it reads and what it
+       reports as unread. The patcher renames with Roslyn's Workspaces layer, over the sources it is given. -->
+  <ItemGroup>
+    <PackageReference Include="Microsoft.CodeAnalysis.CSharp" />
+    <PackageReference Include="Microsoft.CodeAnalysis.CSharp.Workspaces" />
+    <ProjectReference Include="../RaC.Scaffold/RaC.Scaffold.csproj" />
+  </ItemGroup>
+</Project>

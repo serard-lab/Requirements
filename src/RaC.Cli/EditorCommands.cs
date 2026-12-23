@@ -80,7 +80,13 @@ internal static class EditorCommands
             return 0;
         }
         if (target != "rac") throw new ArgumentException($"rac lsp runs on the host, or in the rac container with --target rac, not in '{target}'.");
-        return await ContainerAsync(workspace, configuration, framework, overrides, keep, rebuild, projects);
+        var relative = projects.Select(project => Path.GetRelativePath(workspace, project).Replace('\\', '/')).ToArray();
+        if (relative.FirstOrDefault(project => project.StartsWith("../", StringComparison.Ordinal) || Path.IsPathRooted(project)) is { } outside)
+            throw new ArgumentException($"--project {outside} is outside the workspace, which is all that the container sees.");
+        return await ContainerAsync(workspace, configuration, framework, overrides, keep, relative, whole: relative.Length == 0,
+            ["lsp", "--workspace", WorkspaceMounts.Folder, "--framework", framework, "--configuration", configuration,
+                .. rebuild ? new[] { "--rebuild-on-change" } : [],
+                .. relative.SelectMany(project => new[] { "--project", $"{WorkspaceMounts.Folder}/{project}" })]);
     }
 
     // The projects given with --project, relative to the workspace or full.
@@ -120,15 +126,18 @@ internal static class EditorCommands
 
     private static string Seconds(Stopwatch clock) => $"{clock.Elapsed.TotalSeconds:0.0} s";
 
-    // The same server, built and run in the rac container: the workspace is read-only there, and the editor maps its paths
+    // A server of rac, built and run in the rac container: the workspace is read-only there, and the editor maps its paths
     // to /work. Build files stay in the container, so the server can build again when a project changes. The container goes
     // away when the editor closes the server's input. A kept build stays in its volumes, for the next start. The restore
     // covers every framework, the build only the one that the server reads (RacFramework in Directory.Build.targets).
     // With named specification projects, one build of a solution of rac and those projects, which the container writes
     // in its build folder, restores and builds them. Otherwise, the whole of RaC.slnx. A kept build is skipped when the
     // fingerprint of what it reads, which this computes on the host, is the one of the last build in the volume.
-    private static async Task<int> ContainerAsync(string workspace, string configuration, string framework, Overrides overrides, bool keep, bool rebuild,
-        IReadOnlyList<string> projects)
+    /// <param name="relative">The projects that the server reads, relative to the workspace, which the container builds with rac.</param>
+    /// <param name="whole">Whether the container builds the whole of RaC.slnx, when no project is named.</param>
+    /// <param name="serve">The arguments of rac in the container, which serves the editor over stdio.</param>
+    internal static async Task<int> ContainerAsync(string workspace, string configuration, string framework, Overrides overrides, bool keep,
+        IReadOnlyList<string> relative, bool whole, IReadOnlyList<string> serve)
     {
         using var stop = new CancellationTokenSource();
         Console.CancelKeyPress += (_, signal) => { signal.Cancel = true; stop.Cancel(); };
@@ -139,11 +148,8 @@ internal static class EditorCommands
             var clock = Stopwatch.StartNew();
             var engine = await ContainerEngine.ConnectAsync(new HostCommands(Console.Error), settings, stop.Token);
             Console.Error.WriteLine($"Connected to {engine.Name} {engine.Version} in {Seconds(clock)}.");
-            var relative = projects.Select(project => Path.GetRelativePath(workspace, project).Replace('\\', '/')).ToArray();
-            if (relative.FirstOrDefault(project => project.StartsWith("../", StringComparison.Ordinal) || Path.IsPathRooted(project)) is { } outside)
-                throw new ArgumentException($"--project {outside} is outside the workspace, which is all that the container sees.");
             string[] arguments = ["-c", configuration, $"-p:RacFramework={framework}", "--nologo", "-v", "quiet"];
-            RaC.Toolchain.Step[] build = relative.Length == 0
+            RaC.Toolchain.Step[] build = whole
                 ? [new(false, "dotnet", "restore", Solution, "--nologo", "-v", "quiet"), new(false, ["dotnet", "build", Solution, "--no-restore", .. arguments])]
                 // A project that the solution does not list, such as a product, is built with the configuration of the
                 // project that references it, not with its own default, Debug.
@@ -151,17 +157,14 @@ internal static class EditorCommands
             RaC.Toolchain.Step[] steps =
             [
                 .. build,
-                new(true, ["dotnet", $"artifacts/bin/RaC.Cli/{configuration.ToLowerInvariant()}_{framework}/rac.dll", "lsp",
-                    "--workspace", WorkspaceMounts.Folder, "--framework", framework, "--configuration", configuration,
-                    .. rebuild ? new[] { "--rebuild-on-change" } : [],
-                    .. relative.SelectMany(project => new[] { "--project", $"{WorkspaceMounts.Folder}/{project}" })]) { Interactive = true }
+                new(true, ["dotnet", $"artifacts/bin/RaC.Cli/{configuration.ToLowerInvariant()}_{framework}/rac.dll", .. serve]) { Interactive = true }
             ];
             var target = Target.Get(toolchain.Target);
             var volume = keep ? ToolchainRunner.BuildVolume(toolchain, toolchain.Default.Value) : null;
             var kept = volume == null ? [] : (string[])[volume, .. (target.Scratch ?? []).Select(folder => ToolchainRunner.ScratchVolume(volume, folder))];
             Console.Error.WriteLine(volume == null ? "The build goes away with the container (--discard-build)."
                 : $"The build is kept in the volumes {string.Join(" and ", kept)}. Remove them to build from the start.");
-            var fingerprint = volume == null ? null : Fingerprint(workspace, target, relative, build);
+            var fingerprint = volume == null ? null : Fingerprint(workspace, target, relative, whole, build);
             var run = await new ToolchainRunner(engine, Console.Error).RunAsync(toolchain, toolchain.Default.Value, steps, [], stop.Token,
                 buildVolume: volume, fingerprint: fingerprint);
             return run.ExitCode;
@@ -177,13 +180,13 @@ internal static class EditorCommands
     // What the build steps read, as a digest: rac, the named specification projects and what they reference, or the
     // projects of the solution, with the files that the rac target names, such as the NuGet registry. Null when it cannot
     // be told, and the container then builds at each start.
-    private static string? Fingerprint(string workspace, Target target, IReadOnlyList<string> relative, IEnumerable<RaC.Toolchain.Step> build)
+    private static string? Fingerprint(string workspace, Target target, IReadOnlyList<string> relative, bool whole, IEnumerable<RaC.Toolchain.Step> build)
     {
         var clock = Stopwatch.StartNew();
         try
         {
-            var projects = relative.Count == 0 ? BuildFingerprint.SolutionProjects(Path.Combine(workspace, Solution)) : [Cli, .. relative];
-            var print = BuildFingerprint.Compute(workspace, projects, [.. target.BuildInputs ?? [], .. relative.Count == 0 ? [Solution] : Array.Empty<string>()],
+            var projects = whole ? BuildFingerprint.SolutionProjects(Path.Combine(workspace, Solution)) : [Cli, .. relative];
+            var print = BuildFingerprint.Compute(workspace, projects, [.. target.BuildInputs ?? [], .. whole ? [Solution] : Array.Empty<string>()],
                 target.Scratch ?? [], build.Select(step => string.Join(' ', step.Command)));
             Console.Error.WriteLine($"Fingerprinted {print.Files} files of {print.Projects.Count} projects in {Seconds(clock)}: {print.Value}.");
             return print.Value;

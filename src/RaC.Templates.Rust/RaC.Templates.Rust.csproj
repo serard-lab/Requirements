@@ -7,6 +7,8 @@
   </PropertyGroup>
   <ItemGroup>
     <ProjectReference Include="../RaC.Scaffold/RaC.Scaffold.csproj" />
+    <!-- The reader of declarations that rac design inspect builds and runs with the cargo of the toolchain, for rust. -->
+    <EmbeddedResource Include="Reader/Cargo.toml;Reader/Cargo.lock;Reader/main.rs" LogicalName="RaC.Templates.Rust.Reader.%(Filename)%(Extension)" />
     <!-- <version>/<profile>/Golden/<fixture>/: the expected output of each profile. Names keep their folders; on
          Windows they have \ separators, which the verifier accepts. Without WithCulture, a name such as
          ac_map_001.rs could go to a satellite assembly for a culture. -->

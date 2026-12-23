@@ -45,10 +45,18 @@ public class RootComposer : PhpTemplate
     }
 }
 
-/// <summary>phpunit.xml: the acceptance tests, and a JUnit report where rac test reads it.</summary>
+/// <summary>phpunit.xml: the acceptance tests, the payload tests of a shared package, and a JUnit report where rac test reads it.</summary>
 public class PhpUnitConfig : PhpTemplate
 {
     public override IEnumerable<PlannedFile> Plan(PhpWorkspace workspace) => [Xml("phpunit.xml", Content(workspace))];
+
+    // A shared package has no criteria, so no acceptance tests: PHPUnit warns about a folder that does not exist.
+    private static IEnumerable<XElement> Suites(PhpWorkspace workspace)
+    {
+        var payloads = PayloadTests.Any(workspace);
+        if (workspace.Model.Criteria.Count > 0 || !payloads) yield return new("testsuite", new XAttribute("name", "acceptance"), new XElement("directory", "tests/Acceptance"));
+        if (payloads) yield return new("testsuite", new XAttribute("name", "payloads"), new XElement("directory", PayloadTests.Folder));
+    }
 
     protected virtual XElement Content(PhpWorkspace workspace)
     {
@@ -59,7 +67,7 @@ public class PhpUnitConfig : PhpTemplate
             new XAttribute("bootstrap", "vendor/autoload.php"),
             new XAttribute("failOnWarning", "true"),
             new XAttribute("failOnRisky", "true"),
-            new XElement("testsuites", new XElement("testsuite", new XAttribute("name", "acceptance"), new XElement("directory", "tests/Acceptance"))),
+            new XElement("testsuites", Suites(workspace)),
             new XElement("logging", new XElement("junit", new XAttribute("outputFile", ".rac/test-results/php/junit.xml"))));
     }
 }

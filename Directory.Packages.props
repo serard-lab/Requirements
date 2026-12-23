@@ -8,6 +8,16 @@
     <PackageVersion Include="MSTest.TestFramework" Version="4.5.3" />
     <PackageVersion Include="YamlDotNet" Version="18.1.1" />
   </ItemGroup>
+  <!-- The independent UML reader of RaC.Modeling.Tests. No product of RaC references it. -->
+  <ItemGroup>
+    <PackageVersion Include="uml4net.xmi" Version="9.4.1" />
+  </ItemGroup>
+  <!-- The ReqIF reader and writer of RaC.Interchange.ReqIF. ReqIFSharp asks for Logging.Abstractions 6.0.0 or later:
+       RaC.Interchange.ReqIF references it itself, so that the build takes a version of today. -->
+  <ItemGroup>
+    <PackageVersion Include="ReqIFSharp" Version="11.0.0" />
+    <PackageVersion Include="Microsoft.Extensions.Logging.Abstractions" Version="11.0.1" />
+  </ItemGroup>
   <!-- What the copies of FrenchExDev's Result and Builder use, in the versions of FrenchExDev/FrenchExDev. -->
   <ItemGroup>
     <PackageVersion Include="coverlet.collector" Version="10.1.1" />

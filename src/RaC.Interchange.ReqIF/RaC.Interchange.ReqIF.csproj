@@ -1,0 +1,10 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- Requirements as ReqIF 1.2 documents, read and written with ReqIFSharp. It knows the requirement records that both
+       paths of RaC give, C# specifications and SysML systems, and RaC.Sdk's vocabulary for them, and nothing else of RaC:
+       SUPPORT.md says what is written, what is read back and what is lost. -->
+  <ItemGroup>
+    <PackageReference Include="ReqIFSharp" />
+    <PackageReference Include="Microsoft.Extensions.Logging.Abstractions" />
+    <ProjectReference Include="../RaC.Sdk/RaC.Sdk.csproj" />
+  </ItemGroup>
+</Project>

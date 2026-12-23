@@ -1,0 +1,192 @@
+{
+    "reader": "1.0.0",
+    "files": [
+        {
+            "path": "packages/payments/src/PaymentAdapter.php",
+            "namespaces": [
+                "Payments"
+            ],
+            "types": [
+                {
+                    "kind": "class",
+                    "name": "PaymentAdapter",
+                    "namespace": "Payments",
+                    "uses": {
+                        "RequestPayment": "Contracts\\RequestPayment"
+                    },
+                    "modifiers": [
+                        "final"
+                    ],
+                    "line": 9,
+                    "column": 13,
+                    "doc": null,
+                    "backing": null,
+                    "extends": [],
+                    "implements": [
+                        "\\Payments\\PaymentPortInput"
+                    ],
+                    "members": [
+                        {
+                            "kind": "method",
+                            "name": "__construct",
+                            "line": 16,
+                            "column": 21,
+                            "parameters": [
+                                {
+                                    "name": "orders",
+                                    "line": 16,
+                                    "column": 51,
+                                    "type": "\\Payments\\PaymentPortOutput",
+                                    "modifiers": [],
+                                    "attributes": [],
+                                    "default": false,
+                                    "byReference": false,
+                                    "variadic": false
+                                }
+                            ],
+                            "returns": null,
+                            "byReference": false,
+                            "body": true,
+                            "modifiers": [
+                                "public"
+                            ],
+                            "attributes": [],
+                            "doc": "/**\n     * @phpstan-ignore constructor.unusedParameter\n     */"
+                        },
+                        {
+                            "kind": "method",
+                            "name": "processPayment",
+                            "line": 21,
+                            "column": 21,
+                            "parameters": [
+                                {
+                                    "name": "request",
+                                    "line": 21,
+                                    "column": 51,
+                                    "type": "\\Contracts\\RequestPayment",
+                                    "modifiers": [],
+                                    "attributes": [],
+                                    "default": false,
+                                    "byReference": false,
+                                    "variadic": false
+                                }
+                            ],
+                            "returns": "void",
+                            "byReference": false,
+                            "body": true,
+                            "modifiers": [
+                                "public"
+                            ],
+                            "attributes": [],
+                            "doc": null
+                        }
+                    ]
+                }
+            ]
+        },
+        {
+            "path": "packages/payments/src/PaymentPortInput.php",
+            "namespaces": [
+                "Payments"
+            ],
+            "types": [
+                {
+                    "kind": "interface",
+                    "name": "PaymentPortInput",
+                    "namespace": "Payments",
+                    "uses": {
+                        "RequestPayment": "Contracts\\RequestPayment"
+                    },
+                    "modifiers": [],
+                    "line": 9,
+                    "column": 11,
+                    "doc": null,
+                    "backing": null,
+                    "extends": [],
+                    "implements": [],
+                    "members": [
+                        {
+                            "kind": "method",
+                            "name": "processPayment",
+                            "line": 11,
+                            "column": 21,
+                            "parameters": [
+                                {
+                                    "name": "request",
+                                    "line": 11,
+                                    "column": 51,
+                                    "type": "\\Contracts\\RequestPayment",
+                                    "modifiers": [],
+                                    "attributes": [],
+                                    "default": false,
+                                    "byReference": false,
+                                    "variadic": false
+                                }
+                            ],
+                            "returns": "void",
+                            "byReference": false,
+                            "body": false,
+                            "modifiers": [
+                                "public"
+                            ],
+                            "attributes": [],
+                            "doc": null
+                        }
+                    ]
+                }
+            ]
+        },
+        {
+            "path": "packages/payments/src/PaymentPortOutput.php",
+            "namespaces": [
+                "Payments"
+            ],
+            "types": [
+                {
+                    "kind": "interface",
+                    "name": "PaymentPortOutput",
+                    "namespace": "Payments",
+                    "uses": {
+                        "PaymentRejected": "Contracts\\PaymentRejected"
+                    },
+                    "modifiers": [],
+                    "line": 9,
+                    "column": 11,
+                    "doc": null,
+                    "backing": null,
+                    "extends": [],
+                    "implements": [],
+                    "members": [
+                        {
+                            "kind": "method",
+                            "name": "rejected",
+                            "line": 11,
+                            "column": 21,
+                            "parameters": [
+                                {
+                                    "name": "message",
+                                    "line": 11,
+                                    "column": 46,
+                                    "type": "\\Contracts\\PaymentRejected",
+                                    "modifiers": [],
+                                    "attributes": [],
+                                    "default": false,
+                                    "byReference": false,
+                                    "variadic": false
+                                }
+                            ],
+                            "returns": "void",
+                            "byReference": false,
+                            "body": false,
+                            "modifiers": [
+                                "public"
+                            ],
+                            "attributes": [],
+                            "doc": null
+                        }
+                    ]
+                }
+            ]
+        }
+    ]
+}

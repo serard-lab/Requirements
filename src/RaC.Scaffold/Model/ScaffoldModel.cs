@@ -10,6 +10,15 @@ public sealed record ScaffoldModel(string Id, IReadOnlyList<AcceptanceCriterion>
     /// </summary>
     public ProductModel? Product { get; init; }
 
+    /// <summary>
+    /// Whether the product is a set of messages that programs exchange, such as a shared package of a system. A profile
+    /// that writes the product then writes the JSON of each of its messages (<see cref="Wire"/>) and a test per payload.
+    /// </summary>
+    public bool IsMessageSet { get; init; }
+
+    /// <summary>The payloads of the messages, valid and invalid, that the tests of a message set decode and encode.</summary>
+    public IReadOnlyList<Payload> Payloads { get; init; } = [];
+
     /// <summary>The ID that every test runner reports, such as RESULT:AC-MAP-001.</summary>
     public string QualifiedId(AcceptanceCriterion criterion) => $"{Id}:{criterion.LocalId}";
 

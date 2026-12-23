@@ -1,0 +1,5 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- UML 2.5.1 packages as XMI 2.5.1: the subset that RaC derives, written the same way every time and read back.
+       It references nothing else of RaC, and no UML library: SUPPORT.md says what it writes, and the tests read its
+       files with an independent UML reader. -->
+</Project>

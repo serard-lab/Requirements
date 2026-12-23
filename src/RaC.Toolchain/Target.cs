@@ -105,7 +105,10 @@ public sealed record Target(string Name, string[] Excluded, PackageCache[] Cache
                 new(true, "dotnet", "build", "--no-restore", "--nologo", "-v", "quiet"),
                 new(true, "dotnet", "test", "--no-build", "--nologo")
             ],
-            DotNetOutput),
+            DotNetOutput,
+            // The product is the folder of its project, such as Contracts.CSharp. NuGet reads the packages of the copy of
+            // the registry in .rac/registry, which the workspace's nuget.config names.
+            Registry: new(".nuget", product => [new(true, "dotnet", "pack", product, "-c", "Release", "-o", PackageRegistry.Packed, "--nologo", "-v", "quiet")])),
         new("typescript", NodeFolders, [Npm], [new("node", ["node", "--version"], VersionOfTarget: true), new("npm", ["npm", "--version"])],
             [NpmInstall],
             _ =>

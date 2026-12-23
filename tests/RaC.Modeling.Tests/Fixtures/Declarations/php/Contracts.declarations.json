@@ -1,0 +1,464 @@
+{
+    "reader": "1.0.0",
+    "files": [
+        {
+            "path": "packages/contracts/src/PaymentRejected.php",
+            "namespaces": [
+                "Contracts"
+            ],
+            "types": [
+                {
+                    "kind": "class",
+                    "name": "PaymentRejected",
+                    "namespace": "Contracts",
+                    "uses": {},
+                    "modifiers": [
+                        "final",
+                        "readonly"
+                    ],
+                    "line": 7,
+                    "column": 22,
+                    "doc": null,
+                    "backing": null,
+                    "extends": [],
+                    "implements": [],
+                    "members": [
+                        {
+                            "kind": "method",
+                            "name": "__construct",
+                            "line": 9,
+                            "column": 21,
+                            "parameters": [
+                                {
+                                    "name": "orderId",
+                                    "line": 9,
+                                    "column": 47,
+                                    "type": "string",
+                                    "modifiers": [
+                                        "public"
+                                    ],
+                                    "attributes": [],
+                                    "default": false,
+                                    "byReference": false,
+                                    "variadic": false
+                                },
+                                {
+                                    "name": "eventId",
+                                    "line": 9,
+                                    "column": 71,
+                                    "type": "string",
+                                    "modifiers": [
+                                        "public"
+                                    ],
+                                    "attributes": [],
+                                    "default": false,
+                                    "byReference": false,
+                                    "variadic": false
+                                },
+                                {
+                                    "name": "attempt",
+                                    "line": 9,
+                                    "column": 92,
+                                    "type": "int",
+                                    "modifiers": [
+                                        "public"
+                                    ],
+                                    "attributes": [],
+                                    "default": false,
+                                    "byReference": false,
+                                    "variadic": false
+                                }
+                            ],
+                            "returns": null,
+                            "byReference": false,
+                            "body": true,
+                            "modifiers": [
+                                "public"
+                            ],
+                            "attributes": [],
+                            "doc": null
+                        }
+                    ]
+                }
+            ]
+        },
+        {
+            "path": "packages/contracts/src/RequestPayment.php",
+            "namespaces": [
+                "Contracts"
+            ],
+            "types": [
+                {
+                    "kind": "class",
+                    "name": "RequestPayment",
+                    "namespace": "Contracts",
+                    "uses": {},
+                    "modifiers": [
+                        "final",
+                        "readonly"
+                    ],
+                    "line": 7,
+                    "column": 22,
+                    "doc": null,
+                    "backing": null,
+                    "extends": [],
+                    "implements": [],
+                    "members": [
+                        {
+                            "kind": "method",
+                            "name": "__construct",
+                            "line": 9,
+                            "column": 21,
+                            "parameters": [
+                                {
+                                    "name": "orderId",
+                                    "line": 9,
+                                    "column": 47,
+                                    "type": "string",
+                                    "modifiers": [
+                                        "public"
+                                    ],
+                                    "attributes": [],
+                                    "default": false,
+                                    "byReference": false,
+                                    "variadic": false
+                                },
+                                {
+                                    "name": "attempt",
+                                    "line": 9,
+                                    "column": 68,
+                                    "type": "int",
+                                    "modifiers": [
+                                        "public"
+                                    ],
+                                    "attributes": [],
+                                    "default": false,
+                                    "byReference": false,
+                                    "variadic": false
+                                }
+                            ],
+                            "returns": null,
+                            "byReference": false,
+                            "body": true,
+                            "modifiers": [
+                                "public"
+                            ],
+                            "attributes": [],
+                            "doc": null
+                        }
+                    ]
+                }
+            ]
+        },
+        {
+            "path": "packages/contracts/src/Wire.php",
+            "namespaces": [
+                "Contracts"
+            ],
+            "types": [
+                {
+                    "kind": "class",
+                    "name": "Wire",
+                    "namespace": "Contracts",
+                    "uses": {},
+                    "modifiers": [
+                        "final"
+                    ],
+                    "line": 10,
+                    "column": 13,
+                    "doc": "/**\n * The JSON of the messages of Contracts, which every program reads and writes the same way.\n */",
+                    "backing": null,
+                    "extends": [],
+                    "implements": [],
+                    "members": [
+                        {
+                            "kind": "method",
+                            "name": "encodePaymentRejected",
+                            "line": 15,
+                            "column": 28,
+                            "parameters": [
+                                {
+                                    "name": "value",
+                                    "line": 15,
+                                    "column": 66,
+                                    "type": "\\Contracts\\PaymentRejected",
+                                    "modifiers": [],
+                                    "attributes": [],
+                                    "default": false,
+                                    "byReference": false,
+                                    "variadic": false
+                                }
+                            ],
+                            "returns": "string",
+                            "byReference": false,
+                            "body": true,
+                            "modifiers": [
+                                "public",
+                                "static"
+                            ],
+                            "attributes": [],
+                            "doc": "/**\n     * Writes a PaymentRejected as JSON.\n     */"
+                        },
+                        {
+                            "kind": "method",
+                            "name": "decodePaymentRejected",
+                            "line": 29,
+                            "column": 28,
+                            "parameters": [
+                                {
+                                    "name": "text",
+                                    "line": 29,
+                                    "column": 57,
+                                    "type": "string",
+                                    "modifiers": [],
+                                    "attributes": [],
+                                    "default": false,
+                                    "byReference": false,
+                                    "variadic": false
+                                }
+                            ],
+                            "returns": "\\Contracts\\PaymentRejected",
+                            "byReference": false,
+                            "body": true,
+                            "modifiers": [
+                                "public",
+                                "static"
+                            ],
+                            "attributes": [],
+                            "doc": "/**\n     * Reads a PaymentRejected from JSON.\n     *\n     * @throws \\UnexpectedValueException When the text is not a PaymentRejected: every program refuses it.\n     */"
+                        },
+                        {
+                            "kind": "method",
+                            "name": "encodeRequestPayment",
+                            "line": 42,
+                            "column": 28,
+                            "parameters": [
+                                {
+                                    "name": "value",
+                                    "line": 42,
+                                    "column": 64,
+                                    "type": "\\Contracts\\RequestPayment",
+                                    "modifiers": [],
+                                    "attributes": [],
+                                    "default": false,
+                                    "byReference": false,
+                                    "variadic": false
+                                }
+                            ],
+                            "returns": "string",
+                            "byReference": false,
+                            "body": true,
+                            "modifiers": [
+                                "public",
+                                "static"
+                            ],
+                            "attributes": [],
+                            "doc": "/**\n     * Writes a RequestPayment as JSON.\n     */"
+                        },
+                        {
+                            "kind": "method",
+                            "name": "decodeRequestPayment",
+                            "line": 55,
+                            "column": 28,
+                            "parameters": [
+                                {
+                                    "name": "text",
+                                    "line": 55,
+                                    "column": 56,
+                                    "type": "string",
+                                    "modifiers": [],
+                                    "attributes": [],
+                                    "default": false,
+                                    "byReference": false,
+                                    "variadic": false
+                                }
+                            ],
+                            "returns": "\\Contracts\\RequestPayment",
+                            "byReference": false,
+                            "body": true,
+                            "modifiers": [
+                                "public",
+                                "static"
+                            ],
+                            "attributes": [],
+                            "doc": "/**\n     * Reads a RequestPayment from JSON.\n     *\n     * @throws \\UnexpectedValueException When the text is not a RequestPayment: every program refuses it.\n     */"
+                        },
+                        {
+                            "kind": "method",
+                            "name": "write",
+                            "line": 67,
+                            "column": 29,
+                            "parameters": [
+                                {
+                                    "name": "fields",
+                                    "line": 67,
+                                    "column": 41,
+                                    "type": "array",
+                                    "modifiers": [],
+                                    "attributes": [],
+                                    "default": false,
+                                    "byReference": false,
+                                    "variadic": false
+                                }
+                            ],
+                            "returns": "string",
+                            "byReference": false,
+                            "body": true,
+                            "modifiers": [
+                                "private",
+                                "static"
+                            ],
+                            "attributes": [],
+                            "doc": "/**\n     * @param array<string, mixed> $fields\n     */"
+                        },
+                        {
+                            "kind": "method",
+                            "name": "parse",
+                            "line": 75,
+                            "column": 29,
+                            "parameters": [
+                                {
+                                    "name": "text",
+                                    "line": 75,
+                                    "column": 42,
+                                    "type": "string",
+                                    "modifiers": [],
+                                    "attributes": [],
+                                    "default": false,
+                                    "byReference": false,
+                                    "variadic": false
+                                }
+                            ],
+                            "returns": "array",
+                            "byReference": false,
+                            "body": true,
+                            "modifiers": [
+                                "private",
+                                "static"
+                            ],
+                            "attributes": [],
+                            "doc": "/**\n     * @return array<mixed>\n     */"
+                        },
+                        {
+                            "kind": "method",
+                            "name": "field",
+                            "line": 91,
+                            "column": 29,
+                            "parameters": [
+                                {
+                                    "name": "fields",
+                                    "line": 91,
+                                    "column": 41,
+                                    "type": "array",
+                                    "modifiers": [],
+                                    "attributes": [],
+                                    "default": false,
+                                    "byReference": false,
+                                    "variadic": false
+                                },
+                                {
+                                    "name": "key",
+                                    "line": 91,
+                                    "column": 57,
+                                    "type": "string",
+                                    "modifiers": [],
+                                    "attributes": [],
+                                    "default": false,
+                                    "byReference": false,
+                                    "variadic": false
+                                }
+                            ],
+                            "returns": "mixed",
+                            "byReference": false,
+                            "body": true,
+                            "modifiers": [
+                                "private",
+                                "static"
+                            ],
+                            "attributes": [],
+                            "doc": "/**\n     * @param array<mixed> $fields\n     */"
+                        },
+                        {
+                            "kind": "method",
+                            "name": "readText",
+                            "line": 102,
+                            "column": 29,
+                            "parameters": [
+                                {
+                                    "name": "fields",
+                                    "line": 102,
+                                    "column": 44,
+                                    "type": "array",
+                                    "modifiers": [],
+                                    "attributes": [],
+                                    "default": false,
+                                    "byReference": false,
+                                    "variadic": false
+                                },
+                                {
+                                    "name": "key",
+                                    "line": 102,
+                                    "column": 60,
+                                    "type": "string",
+                                    "modifiers": [],
+                                    "attributes": [],
+                                    "default": false,
+                                    "byReference": false,
+                                    "variadic": false
+                                }
+                            ],
+                            "returns": "string",
+                            "byReference": false,
+                            "body": true,
+                            "modifiers": [
+                                "private",
+                                "static"
+                            ],
+                            "attributes": [],
+                            "doc": "/**\n     * @param array<mixed> $fields\n     */"
+                        },
+                        {
+                            "kind": "method",
+                            "name": "readInteger",
+                            "line": 114,
+                            "column": 29,
+                            "parameters": [
+                                {
+                                    "name": "fields",
+                                    "line": 114,
+                                    "column": 47,
+                                    "type": "array",
+                                    "modifiers": [],
+                                    "attributes": [],
+                                    "default": false,
+                                    "byReference": false,
+                                    "variadic": false
+                                },
+                                {
+                                    "name": "key",
+                                    "line": 114,
+                                    "column": 63,
+                                    "type": "string",
+                                    "modifiers": [],
+                                    "attributes": [],
+                                    "default": false,
+                                    "byReference": false,
+                                    "variadic": false
+                                }
+                            ],
+                            "returns": "int",
+                            "byReference": false,
+                            "body": true,
+                            "modifiers": [
+                                "private",
+                                "static"
+                            ],
+                            "attributes": [],
+                            "doc": "/**\n     * @param array<mixed> $fields\n     */"
+                        }
+                    ]
+                }
+            ]
+        }
+    ]
+}

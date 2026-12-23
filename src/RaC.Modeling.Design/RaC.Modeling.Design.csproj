@@ -1,0 +1,15 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- The files of a system workspace: models/plans.yaml, the system that it names, the baseline that was accepted
+       and the designs that are derived under .rac/models. RaC.Modeling.Transformations decides everything; this
+       project reads its inputs, previews its results and writes them only when a reviewed proposal is applied. -->
+  <ItemGroup>
+    <ProjectReference Include="../RaC.Modeling.Transformations/RaC.Modeling.Transformations.csproj" />
+    <ProjectReference Include="../RaC.Frontend/RaC.Frontend.csproj" />
+    <ProjectReference Include="../RaC.Scaffold.Files/RaC.Scaffold.Files.csproj" />
+    <!-- The reverse direction reads the sources of a product, and never builds them. -->
+    <ProjectReference Include="../RaC.Interchange.CSharp/RaC.Interchange.CSharp.csproj" />
+    <!-- The requirements of the system go to a requirements tool as ReqIF, and come back as reviewed proposals. -->
+    <ProjectReference Include="../RaC.Interchange.ReqIF/RaC.Interchange.ReqIF.csproj" />
+    <InternalsVisibleTo Include="RaC.Modeling.Tests" />
+  </ItemGroup>
+</Project>

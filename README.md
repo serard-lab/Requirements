@@ -1,6 +1,246 @@
 # Requirements as Code
 
-Open [RaC.slnx](RaC.slnx) with the .NET 11 SDK and both .NET 10 and 11 runtimes and targeting packs installed. The test project uses MSTest and Microsoft.NET.Test.Sdk from NuGet.
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="assets/requirements-as-code-dark.webp">
+  <img src="assets/requirements-as-code-light.webp" width="100%" alt="From intent to evidence. AI can help clarify needs, define criteria, implement code and analyze test results.">
+</picture>
+
+**Write requirements in C#. Navigate them in your IDE. Review them in Git. Trace them to running code and test results.**
+
+A customer asks, *“If my payment is declined twice, will you try to charge me a third time?”* Where would you look for the answer? How would you check that the next release still gives the same answer?
+
+Requirements as Code (RaC) puts the business rule, its rationale and its relationships in source control. A requirement is a **real C# type**. A feature references that type. A specification binds the feature to a real method. Acceptance checks exercise the product, and tests link back to criteria. You can follow those links in either direction.
+
+[Follow the links](#from-intent-to-evidence) · [Review with AI](#review-a-change-with-ai) · [Try it locally](#try-it-locally) · [Read the code](#a-requirement-is-a-c-type) · [Explore the evidence](#would-your-tests-catch-the-wrong-behavior) · [Evaluate RaC with your team](#run-a-pilot) · [Technical reference](#technical-reference)
+
+## What changes for your team?
+
+| If you… | Start with a question | What RaC gives you |
+| --- | --- | --- |
+| Write code | “What could I break if I change this method?” | Navigate from a bound operation to features, requirements and related checks in VS Code. |
+| Review a pull request | “Did we change the rule, or just its implementation?” | Review the requirement, rationale, feature switch and tests in the same diff. |
+| Own product behavior | “Who asked for this, and when does it apply?” | Read the statement, source, priority and applicability together. Inspect examples with engineering. |
+| Lead QA or a release | “Would our tests notice a regression?” | Inspect test outcomes, generated cases, missed statements and surviving mutations in the Saga example. |
+| Manage a platform or portfolio | “Do our implementations follow the same contract?” | Scaffold language-specific workspaces from one specification and compare behavior against shared criteria. |
+
+## From intent to evidence
+
+**What tells us the product does what we promised?** Start with the reason for the rule. Follow two paths from the feature. One identifies the code responsible for the behavior. The other defines how to check it. They meet when a test calls the product.
+
+```mermaid
+flowchart TD
+    I["Intent · Recover from transient declines"] --> R["REQ_006 · Retry once when enabled"]
+    R -->|satisfied by| F["Payment retry feature"]
+    F -->|bound operation| O["OrderSaga.Handle"]
+    F -->|acceptance criterion| C["Ignore stale rejections"]
+    C -->|linked test| T["StaleRejectionCannotCancelRetry"]
+    T -->|calls| O
+    T -->|run produces| E["Recorded test result"]
+    E --> X["Generated cases"]
+    E --> Y["Statement coverage"]
+    E --> Z["Mutation results"]
+```
+
+The [reverse path](#from-evidence-back-to-intent) starts with a result and asks which promise is at risk. [See how AI can assist at each step](#review-a-change-with-ai).
+
+## A requirement is a C# type
+
+Here is the complete [payment retry requirement](examples/Saga/Saga.Rac/Saga.Requirements.cs). The statement is written for people. The type and its references give the compiler, IDE and analysis tools something they can resolve.
+
+```csharp
+public sealed class REQ_006_Retry_Rejected_Payment_Once : FunctionalRequirement
+{
+    public override string Statement => "Where payment retry is enabled, the system shall retry once before treating rejection as final.";
+
+    public override Intent Intent => new(
+        Why: "Some rejections are transient.",
+        When: "The first payment attempt is rejected",
+        Where: "Orders with payment retry enabled",
+        How: "Check for one retry and no premature cancellation.");
+
+    public override Classification Classification => new(Level.Software, Priority.Could);
+    public override ImmutableArray<Source> Sources => [new(Origin.Stakeholder, "Payments product")];
+    public override Applicability Applicability => Applicability.When<RetrySwitch>();
+}
+```
+
+Change the wording and Git shows the exact diff. Change the applicability and reviewers can see which orders the rule covers. Delete a referenced type and the compiler points to the broken references. A change from “once” to “twice” in the sentence alone still needs human review and a corresponding change to the checks.
+
+### Follow the rule into production code
+
+The [Saga specification](examples/Saga/Saga.Rac/Saga.Specification.cs) declares which requirements a feature satisfies, what it depends on and which switch controls it.
+
+```csharp
+public sealed class FEAT_PAYMENT_RETRY : Feature, IRequires<FEAT_COMPENSATION>, IControlledBy<RetrySwitch>,
+    ISatisfies<REQ_006_Retry_Rejected_Payment_Once>,
+    ISatisfies<REQ_005_Request_Payment_Once_Per_Attempt>,
+    ISatisfies<REQ_002_Commit_Each_Effect_Once>
+{
+    public override string Title => "Retry a rejected payment once";
+}
+```
+
+The same specification binds the feature to [`OrderSaga.Handle`](examples/Saga/Saga.CSharp/OrderSaga.cs) through a typed expression. The binding captures the method without calling it.
+
+```csharp
+Operation.Bind((OrderSaga saga, IEvent message) => saga.Handle(message))
+    .For<FEAT_RESERVATION>().For<FEAT_COMPENSATION>().For<FEAT_PAYMENT_RETRY>()
+```
+
+Use **Go to Definition**, **Find All References**, completion and rename refactoring as you would with other C# symbols. If a method signature changes incompatibly, the binding fails to compile. Review derived external IDs when renaming operations. [Identity and bindings](#identity-and-bindings) explains which identifiers remain stable.
+
+### Follow a test back to its criterion
+
+The [MSTest fixture](tests/Saga.Tests/OrderSagaRetryTests.cs) uses a typed attribute to connect a test to an acceptance criterion. Here is the full test for late rejection events.
+
+```csharp
+[TestMethod, Id(typeof(AC_RETRY_002_Ignore_Stale_Rejections))]
+public void StaleRejectionCannotCancelRetry()
+{
+    var id = Input.Order;
+    var saga = new OrderSaga(id, RetryEnabled);
+    saga.Handle(new OrderPlaced(id, "placed"));
+    saga.Handle(new StockReserved(id, "ready"));
+    Assert.AreEqual(new RequestPayment(id, 2), saga.Handle(new PaymentRejected(id, "first", 1)));
+    foreach (var noise in Input.Noise) Assert.IsNull(saga.Handle(noise));
+    for (var i = 0; i < Input.Repeats; i++)
+        Assert.IsNull(saga.Handle(new PaymentRejected(id, $"late-{i}", 1)));
+    Assert.IsNull(saga.Handle(new StockReleased(id)));
+    Assert.AreEqual(new ReleaseStock(id), saga.Handle(new PaymentRejected(id, "second", 2)));
+    Assert.AreEqual(new OrderCancelled(id), saga.Handle(new StockReleased(id)));
+}
+```
+
+The first rejection triggers attempt two. Late duplicates of the first rejection must have no effect. If attempt two fails, the saga must request stock release. Only after the stock is released may the order be cancelled.
+
+The runner imports the MSTest result from TRX. [RaC Links for VS Code](tools/vscode-rac/README.md) lets you open the test declaration or inspect the recorded result. The source graph updates as you edit. Rerun the checks to refresh the evidence.
+
+## Would your tests catch the wrong behavior?
+
+Imagine a suite that exercises every statement in the payment handler. It can reach the retry path with retries enabled and the stock release path with retries disabled. **Even 100% statement coverage can miss a third payment attempt.**
+
+One of the [eight mutations in this repository](tests/RaC.Checks/SagaMutations.cs) makes exactly that mistake.
+
+```diff
+- if (context.PaymentRetry && attempt == 1)
++ if (context.PaymentRetry && attempt <= 2)
+```
+
+On the second rejection, the mutant emits `RequestPayment(id, 3)`. The test above expects `ReleaseStock(id)`. That assertion is what detects the regression. You can point to the business rule, the defective condition and the specific observation that distinguishes them.
+
+| Technique | Question it answers | How the C# Saga example uses it |
+| --- | --- | --- |
+| Example tests | Does a known sequence produce the expected commands? | Replay a payment rejection and check the next command. |
+| Fuzz testing | What happens with unusual inputs? | Generate 256 cases per scored method with seed `1729`, including boundary strings and extreme attempt numbers. |
+| Property-based testing | What must remain true as inputs vary? | Exercise 128 combinations per method across four order IDs and 0–31 repetitions. Stale events must leave the active attempt intact. |
+| Statement coverage | Which parts of the implementation ran? | Report statements reached and missed lines for each scored method. |
+| Mutation testing | Which deliberate faults can this test detect? | Replay cases against eight single-edit variants compiled in memory. Inspect survivors by name. |
+
+These measurements belong to the Saga harness. It mutates **product code** and generates **test inputs**. You can also test your own specification logic as ordinary C# or introduce a deliberate rule change during review. RaC does not automatically mutate natural-language statements or infer whether they are correct.
+
+A survivor deserves investigation. A reservation test may have no reason to catch a cancellation defect. Check whether **any relevant test** detects the change before treating it as a gap. [See the scoring rules](#fuzz-property-coverage-and-mutation-scores).
+
+## From evidence back to intent
+
+**Why does this mutation matter?** Start with the “retry twice” variant. The failing assertion tells you which command changed. Follow the test and the operation back to the rule before deciding what to fix.
+
+```mermaid
+flowchart TD
+    M["Mutation detected · Retry twice"] --> A["Expected stock release, got payment attempt 3"]
+    A -->|which test caught it?| T["StaleRejectionCannotCancelRetry"]
+    T -->|typed test ID| C["AC_RETRY_002 · Ignore stale rejections"]
+    T -->|operation exercised| O["OrderSaga.Handle"]
+    C --> F["Payment retry feature"]
+    O --> F
+    F -->|which rule applies?| R["REQ_006 · Retry once when enabled"]
+    R -->|why?| I["Some rejections are transient"]
+```
+
+A detected mutation means the test caught a deliberately introduced defect. If the same assertion fails on the unchanged product, inspect the run revision, the retry switch and the event sequence. The original intent explains why retries exist. The requirement sets the limit.
+
+## Try it locally
+
+With Git, Docker or Podman, and PowerShell installed, run the following from a terminal. The container route keeps .NET and Node off the host. Use a trusted checkout because checks execute code.
+
+```powershell
+git clone https://github.com/serard-lab/Requirements.git
+cd Requirements
+./scripts/Initialize-Rac.ps1
+.rac/bin/rac doctor
+.rac/bin/rac test
+```
+
+On a POSIX shell, replace the initialization line with `sh scripts/initialize-rac.sh`. For a native .NET build, see [Build and run](#build-and-run).
+
+1. Inspect `.rac/trace.net10.0.json` or `.rac/trace.net11.0.json` for the execution snapshot.
+2. With [RaC Links](tools/vscode-rac/README.md) installed, open [Saga.Specification.cs](examples/Saga/Saga.Rac/Saga.Specification.cs) and explore `FEAT_PAYMENT_RETRY`.
+3. Follow the links to the requirement and the bound operation. Open **RaC: Show Related Symbols and Evidence** and inspect the results for the retry tests.
+4. Run **RaC: Show Change Impact** before changing a rule. After an edit, rebuild and rerun. The diagram can flag evidence produced against different code.
+
+**What to expect:** the sample intentionally leaves six obligations pending per framework. They cover latency in a reference environment, recovery after a crash and independent replay in two configurations. A successful default run can still contain pending work. [Read the evidence boundaries](#what-the-checks-establish).
+
+## Review a change with AI
+
+Solid arrows follow the work from intent to evidence. Dotted arrows show what you can ask an AI assistant to do at each step. The feedback loop starts when the evidence exposes a gap.
+
+```mermaid
+flowchart TD
+    I["Intent"] --> R["Requirement"]
+    R --> F["Feature"]
+    F --> C["Acceptance criteria"]
+    C --> O["Implementation"]
+    O --> T["Tests"]
+    T --> E["Evidence"]
+    I -.-> AI1["Clarify who may retry and why"]
+    R -.-> AI2["Draft the limit and its scope"]
+    F -.-> AI3["Find switches and dependencies"]
+    C -.-> AI4["Propose examples and invariants"]
+    O -.-> AI5["Suggest a change to the handler"]
+    T -.-> AI6["Generate edge cases and mutations"]
+    E -.-> AI7["Explain failures and surviving mutants"]
+    E -->|missing case| C
+```
+
+**Who decides?** The product owner validates the rule, engineers review the patch, and the runner records what happened. An AI summary should link to the run it describes.
+
+Suppose product management proposes a second retry. Give a coding agent a question it can investigate against the repository before it writes a patch.
+
+> Start at `REQ_006_Retry_Rejected_Payment_Once`. Trace the feature switch, bound operation, criteria and tests. List the assumptions that depend on the retry limit. Propose a failing test for a third rejection. Explain what happens to stock release and cancellation. Cite files and symbols. Flag any question the product owner must answer. Do not edit the code yet.
+
+A reviewer can now check the proposed impact against the graph. The product owner decides whether the limit applies per order or per payment method. Once the team agrees, update the statement and criteria, demonstrate the failing case, implement the change and rerun the checks.
+
+Review the mutation set too. The old “retry twice” mutant may now describe the intended behavior. Replace it with a fault that violates the new limit. This is why the specification, tests and mutation policy belong in the same review.
+
+This workflow works with the coding assistant you choose. The repository provides the typed context and executable checks. The team owns the decision and verifies any generated changes.
+
+## Run a pilot
+
+Pick **one rule with a history of regressions**. Keep the existing backlog and link its decision record from the specification. Start with the smallest behavior your team can observe.
+
+| Stage | What to do | What to bring to review |
+| --- | --- | --- |
+| Establish a baseline | Ask someone outside the feature team to find the rule, the implementation and the last test run. | Time taken, missing links and unanswered questions. |
+| Model the rule | Capture its intent, source and scope. Bind a feature to an existing operation. | A pull request the product owner and developer can read together. |
+| Challenge the tests | Add one representative case, one invariant and one deliberate defect. | The assertion that catches the defect, or a gap to fix. |
+| Evaluate the result | Repeat the original lookup and review the maintenance effort. | Time to trace a change, stale or missing results, and cost of keeping links current. |
+
+### For engineering leaders and assurance teams
+
+- **Change control.** Use Git history, pull requests and release tags to reconstruct when a rule changed and who reviewed it. Preserve the relevant CI results alongside the release revision under your retention policy.
+- **Release decisions.** Separate failed checks from pending obligations. The optional `--require-complete` flag rejects pending checks too. Local JSON snapshots are unsigned. Apply your own access, retention and approval controls where formal evidence is required.
+- **Production dependencies.** Keep specifications and test tooling in separate projects. The sample build checks product references so the application can ship independently of RaC.
+- **Multiple languages.** Author the specification in C#. [Scaffold workspaces](#scaffold-a-workspace-in-another-language) for Rust, TypeScript, Python, PHP and PowerShell. Teams implement the generated stubs and tests in each language. Compare the behavior against the same criteria.
+- **Adoption cost.** Typed links need maintenance. Start where ambiguity or regression risk justifies that effort. Keep exploratory product discussions in the tools your team already uses.
+
+## Technical reference
+
+| Task | Guide |
+| --- | --- |
+| Run locally or in CI | [Native build](#build-and-run) · [Containers](#build-and-check-in-a-container) · [Workflows](#continuous-integration) |
+| Understand the model | [Project references](#project-references) · [Identity and bindings](#identity-and-bindings) |
+| Navigate the code | [Query the graph](#query-the-graph) · [VS Code](#follow-a-feature-in-vs-code) |
+| Interpret results | [Scoring](#fuzz-property-coverage-and-mutation-scores) · [Scope and limitations](#what-the-checks-establish) |
+| Extend or distribute | [Scaffolding](#scaffold-a-workspace-in-another-language) · [Package registries](#package-registries) · [License](#license) |
 
 ## Build and run
 
@@ -122,7 +362,7 @@ TypeScript has no value equality. Vitest's `toEqual` compares the enumerable pro
 
 A product takes another product of this repository as a package, as it would outside the repository. [Registries](Registries) holds one local registry per language. Each is a folder that the language's package manager reads by itself, so there is no server to run. Git ignores the packages.
 
-### C#
+### C #
 
 The build publishes and restores by itself. `Registries/.nuget` holds:
 

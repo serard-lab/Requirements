@@ -7,6 +7,10 @@
   </PropertyGroup>
   <ItemGroup>
     <ProjectReference Include="../RaC.Scaffold/RaC.Scaffold.csproj" />
+    <!-- The reader of declarations that rac design inspect runs with the Python of the toolchain, for python. -->
+    <EmbeddedResource Include="Reader/declarations.py" LogicalName="RaC.Templates.Python.declarations.py" />
+    <!-- The patcher that rac design patch runs with node: the rename of pyright's language server, which its lock file pins. -->
+    <EmbeddedResource Include="Patcher/rename.mjs;Patcher/package.json;Patcher/package-lock.json" LogicalName="RaC.Templates.Python.Patcher.%(Filename)%(Extension)" />
     <!-- <version>/<profile>/Golden/<fixture>/: the expected output of each profile. Names keep their folders; on
          Windows they have \ separators, which the verifier accepts. Without WithCulture, a name such as
          test_ac_map_001.py could go to a satellite assembly for a culture. -->

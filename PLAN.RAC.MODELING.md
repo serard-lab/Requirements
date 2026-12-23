@@ -1,279 +1,227 @@
-# Modeling: UML and SysML v2 over the C# sources
+# SysML first — one system, several UML software designs
 
-**Proposal.** Show and edit the structure of a product as a class diagram in the [RaC diagram editor](tools/vscode-rac/README.md), exchange it with UML tools as XMI through uml4net, and exchange the requirements, their satisfaction and their verification as SysML v2 through SysML2.NET. The C# sources stay the only model. A diagram, an XMI file and a `.sysml` file are projections of them, as a PHP or a Rust project already is. A change made in a projection becomes a C# edit computed by Roslyn, so modeling works code first and model first with one mechanism.
+**Proposal, 2026-12-20.** Start with a system that exists only in SysML. Allocate its responsibilities to software, derive one UML design per software unit and generate code from each design in one or more languages. A change in code can propose a UML change. A change to a shared UML contract can propose a SysML change. Each proposal goes to the owner of the affected fact.
 
-Nothing in this plan is implemented yet. Written on 2026-12-20, on branch `language/php`. It builds on [PLAN-Bidirectional.md](PLAN-Bidirectional.md) (the live server and the diagram edits) and on [PLAN-Scaffolding.md](PLAN-Scaffolding.md) §2 (the neutral model and the transformers).
+**First deliverable.** On a clean checkout with no product assembly, resolve a Saga system model and produce two UML models, Orders and Payments, plus one shared UML package. Open both in a second UML tool. Rename a shared message in SysML and show exactly which UML elements change. This is the first milestone, ahead of code generation or a diagram editor.
 
-**How the facts were obtained.** The state of the repository comes from reading the code; nothing was built or run. The capabilities of uml4net and SysML2.NET come from their README, wiki and NuGet pages, read on 2026-12-20; none of their APIs was tried. The SysML v2 text in §4.2 is written from the language as I know it and no tool has parsed it. Steps 4 and 5 therefore start with a probe.
-
-## 1. Where it stands
-
-RaC already holds two models and a live editor. Neither model is drawn as UML or exchanged.
-
-| What | Where | Limit for modeling |
-| --- | --- | --- |
-| **The structure of a product.** `ProductModel`: types in six shapes (enum, interface, record, class, module, annotation), their fields, properties, methods, type parameters and constraints, and typed references (list, map, optional, async, callback, tuple). | [ProductModel.cs](src/RaC.Scaffold/Model/ProductModel.cs). Read from compiled types by `CSharpTransformer.Read` ([CSharpTransformer.cs:37](src/RaC.Templates.CSharp/CSharpTransformer.cs#L37)), written back as C# by `Project`. `rac model` prints it. | It is read by reflection, after a build, through [ModelBuilder](src/RaC.Modeling/ModelBuilder.cs), which loads and runs the specification. The live server never sees it. |
-| **The requirements.** `TraceGraph`: specifications, requirements, features, criteria, tests, operations, risks, toggles, artefacts, and the relations that 16 marker interfaces declare, whose names come from UML and SysML ([PLAN.md](PLAN.md) §2.6). | [TraceGraph.cs](src/RaC.Graph/TraceGraph.cs), read statically by [StaticReader](src/RaC.Frontend/StaticReader.cs). | A node has an ID, a kind and a name. The statement of a requirement is not in the graph. |
-| **The live server.** `rac lsp` reads the sources with Roslyn, unsaved text included, and serves `rac/graph`, `rac/at` and `rac/edit`. | [LanguageServer.cs](src/RaC.Frontend/Server/LanguageServer.cs) | It serves the requirement graph only. |
-| **The diagram.** Four views (`explore`, `spec`, `map`, `lanes`) over 16 kinds of boxes. | [server.ts:26](tools/vscode-rac/glsp/server.ts#L26), [diagram.js](tools/vscode-rac/diagram.js) | A whole product is one `product` box. Its types and members are not drawn. |
-| **The edits.** Nine relations, `newConcept` for a requirement, a feature, a risk, an artefact and a precondition, `rename`, `removeConcept`. | [ConceptEdits.cs](src/RaC.Frontend/Edits/ConceptEdits.cs) | No edit creates a product type or a member. |
-| **The projections.** One transformer per language writes `ProductModel` as C#, Rust, TypeScript, Python, PHP and PowerShell. The C# one also reads, and the round trip is tested. | [ITransformer.cs](src/RaC.Scaffold/ITransformer.cs), [CSharpTransformerTests.cs](tests/RaC.Scaffold.Tests/CSharpTransformerTests.cs) | No transformer writes a modeling notation. |
-
-So model-driven development exists already, from C# to five other languages. What is missing is the view of the model as a model, and its exchange with modeling tools.
-
-**The libraries.**
-
-| Library | What it gives | What it does not |
-| --- | --- | --- |
-| uml4net (Starion Group, Apache-2.0, suite 9.4.1) | The UML 2.5.1 classes, a reader and a writer of XMI 2.5.1, Canonical XMI, stereotype applications read and written, a reader extension for Enterprise Architect exports. | Diagram Interchange is kept as raw XML, not as objects. Creating a model in code is not shown in its documentation. |
-| SysML2.NET (Starion Group, Apache-2.0, 0.32.0) | The SysML v2 and KerML classes, generated from the OMG pilot implementation's metamodel; serializers for JSON, XMI, MessagePack and the textual notation; KPAR archives; a REST client. | Its textual notation package holds writers only, as far as its folder names show: no reader of `.sysml` text was found. Version 0.x, eleven releases between June and December 2026. |
-| SysML2Tools (DEMA Consulting, MIT) | A .NET parser of `.sysml` text with name resolution and the standard library, a `lint` command and SVG views. | Young: three stars, a command line that still changes, its own object model. |
-
-## 2. Principles
-
-- **C# stays the only source.** This is the first principle of PLAN-Bidirectional §2, and it holds here. An XMI or a `.sysml` file is written from the sources, or read as a proposed change to them. It is never a second model to keep in step.
-- **No third metamodel.** RaC keeps `ProductModel` for structure and `TraceGraph` for requirements. The classes of uml4net and SysML2.NET are used inside their transformer only. The server and the extension never see them.
-- **Each notation carries what it expresses well.** UML carries the structure of software: classes, members, and generic types as templates. SysML v2 carries requirements, satisfaction, verification, and the structure at the grain of a system. SysML v2 has no type parameters, so it is not the notation for `Result<T, E>`.
-- **Model first is the same edit path.** Drawing a class, or importing a model, gives Roslyn edits that the editor applies without saving and undoes like any refactoring. A new method fails until someone writes it, as the methods that `CSharpTransformer.Project` writes do.
-- **Reading never runs code.** The live path reads symbols, as StaticReader does.
-- **A concept that a notation lacks is kept, not dropped.** It travels in a RaC profile (UML) or a RaC library of metadata (SysML v2), so that reading back what RaC wrote gives the same model.
-
-## 3. Decisions
-
-1. **SysML v2**, not v1. Decided by the user on 2026-12-20.
-2. **`.sysml` and `.uml` files are projections.** *To confirm.* The alternative is `.sysml` files as a source next to C#, which needs a rule for every conflict between the two. This plan does not take it.
-3. **uml4net is used for XMI only.** The class diagram is drawn from `ProductModel` and needs no UML library.
-4. **SysML2.NET holds the SysML v2 model and writes it** as text, JSON and KPAR. **Reading starts with JSON and KPAR**, which SysML2.NET reads and which other SysML v2 tools write. Reading `.sysml` text needs a parser that SysML2.NET does not seem to have; step 8 decides between SysML2Tools and no text import.
-5. **The class diagram is a new view. SysML v2 notation is a switch** on the existing views, because it draws the same graph with other labels.
-6. **File name of this plan.** *To confirm.* `PLAN.RAC.MODELING.md` follows `PLAN.RAC.RAC.md`.
-
-## 4. Mappings
-
-### 4.1 `ProductModel` to UML 2.5.1
-
-| `ProductModel` | UML |
-| --- | --- |
-| Product | `Model`, with one `Package` per namespace |
-| `Enum` and its cases | `Enumeration` and `EnumerationLiteral` |
-| `Interface` | `Interface` |
-| `Record` | `DataType`: two values with the same content are equal |
-| `Class`, `IsAbstract`, sealed | `Class`, `isAbstract`, `isFinalSpecialization` |
-| `Module` | `Class` whose operations are all static |
-| `Annotation` | `Stereotype` if step 4's probe allows it, otherwise a `Class` |
-| Type parameters and `Constraint.Bounds` | `TemplateSignature`, `ClassifierTemplateParameter` and its constraining classifiers |
-| `Base`, `Implements` | `Generalization`, `InterfaceRealization` |
-| Fields and properties, `PropertyAccess.Read` | `Property`, `isReadOnly` |
-| `OptionalRef`, `ListRef`, `ArrayRef`, `SequenceRef` | Multiplicity `0..1` or `0..*`, with `isOrdered` |
-| A property whose type is a type of the model | The same `Property`. The diagram draws it as an association; the XMI holds no `Association`, so that reading it back needs no choice |
-| Method, parameters, `ParameterDirection`, `Returns` | `Operation`, `Parameter` with its direction, a `return` parameter |
-| `IsStatic`, `Inheritance.Abstract`, `Visibility` | `isStatic`, `isAbstract`, `visibility` |
-| `CSharpName`, `Simulates`, `Awaits`, `Operation` (the ID such as `SAGA:OP-HANDLE`), `IsExtension`, `MapRef`, `AsyncRef`, `CallbackRef`, `TupleRef` | Tagged values of a `RaC` profile |
-
-### 4.2 RaC to SysML v2
-
-| RaC | SysML v2 | Note |
-| --- | --- | --- |
-| Specification `SAGA` | `package SAGA` | |
-| Requirement, its stable ID, its `Statement` | `requirement def <'REQ-006'> Name { doc /* statement */ }` | The short name is the stable ID, so an import finds the requirement again after a rename. |
-| Kind of requirement (functional, latency…), `Intent`, `Classification`, `Sources` | Metadata of the `RaC` library | |
-| `partOf` | A `requirement` usage owned by the parent | |
-| `refines`, `derivedFrom` | `#refinement dependency`, `#derivation connection` of the standard library | To check against the library in step 5. |
-| Risk, `addresses` | `concern def` marked `#risk`, `frame concern` in the requirement | *To confirm.* A SysML concern belongs to a stakeholder; a risk is close to it but not the same. |
-| Feature, `satisfies`, `boundTo` | `part def` marked `#feature`, with `satisfy requirement` and `perform action` | *To confirm.* The feature is the logical element that meets the requirement. |
-| Feature `requires` feature, `excludes` | `dependency` marked with RaC metadata | |
-| Criterion (`AcceptanceId`), `verifies`, `belongsTo` | `verification def <'AC-RETRY-001'>` with the feature as `subject` and `verify` in its `objective` | |
-| Toggle, `controlledBy`, `whenEnabled`, `whenDisabled` | The `attribute` that the toggle reads, and RaC metadata on the feature and the criterion | SysML v2 variation points are a later option. |
-| Operation and its parameters | `action def` with `in` and `out` parameters | |
-| Product class, record, enum | `part def`, `attribute def`, `enum def` | *To confirm* for records: Saga's messages would read better as `item def`. |
-| Product interface | An abstract definition of the kind of the types that implement it | |
-| Type parameters, async, constraints | RaC metadata only | UML keeps them (§4.1). |
-| Test, evidence | Not exported | See §9. |
-
-The shape expected for one feature of Saga, from [Saga.Specification.cs:62](examples/Saga/Saga.Rac/Saga.Specification.cs#L62) and [Saga.Requirements.cs:85](examples/Saga/Saga.Rac/Saga.Requirements.cs#L85). Step 5 replaces it with text that a parser accepted.
-
-```sysml
-package SAGA {
-    private import RaC::*;
-
-    part def OrderSaga {
-        perform action handle : Handle;
-    }
-    action def <'OP-HANDLE'> Handle { in message : IEvent; out reply : IMessage[0..1]; }
-
-    requirement def <'REQ-006'> RetryRejectedPaymentOnce {
-        doc /* Where payment retry is enabled, the system shall retry once before treating rejection as final. */
-    }
-
-    #feature part def <'FEAT-PAYMENT-RETRY'> PaymentRetry {
-        perform action handle : Handle;
-        satisfy requirement : RetryRejectedPaymentOnce;
-    }
-
-    verification def <'AC-RETRY-001'> RetryOnlyOnce {
-        subject feature : PaymentRetry;
-        objective { verify requirement : RetryRejectedPaymentOnce; }
-    }
-}
+```mermaid
+flowchart TD
+    S["Saga.sysml · system and allocations"]
+    S <-->|"derive / propose"| K["Contracts.uml · shared messages"]
+    S <-->|"derive / propose"| O["Orders.uml · coordinator"]
+    S <-->|"derive / propose"| P["Payments.uml · adapter"]
+    O -->|imports| K
+    P -->|imports| K
+    O <-->|"generate / inspect"| C["C# or Rust"]
+    P <-->|"generate / inspect"| L["PHP or PowerShell"]
 ```
 
-## 5. Steps
+The language choices are illustrative. Changing a target language leaves the system allocation and both UML designs intact. Every target also receives the contract types it uses.
 
-Parts B and D depend only on part A, not on each other. Part C needs step 1, and its import needs step 3. The order below shows something in the editor first and adds the two libraries afterwards. If SysML v2 matters most, steps 5 and 6 can come right after step 0.
+## 1. What changes in the previous plan
 
-### Part A. The base
+| Previous assumption | Where it fails | Decision |
+| --- | --- | --- |
+| C# is the only source and SysML text input can wait. | A system engineer needs a compiled product before defining the system. | Accept an authored `.sysml` project first. Preserve existing C# workspaces as a separate entry point. |
+| A product class diagram covers the design. | A single system can involve devices, people and several programs that share contracts. | Select software explicitly. Separate allocation, design, diagram and language choices. |
+| `TraceGraph` and `ProductModel` hold everything needed. | Neither represents a typed port on a specific part usage, an allocation or a state transition. | Keep resolved SysML and UML semantics through the transformation. Adapt them to the existing types at their boundaries. |
+| Each notation can be converted back without loss using tags. | A PHP method may represent a property. A Rust enum may represent an interface family. A hand-written method body rarely identifies a system requirement. | Record the rule and identity behind each projection. Admit reverse edits only where the mapping is unambiguous. |
+| A round trip through one library proves interchange. | Reader and writer can share the same bug. Identical XML can still contain broken references. | Resolve the complete exported model set independently and compare semantic facts. |
 
-**Step 0. Verify what this plan stands on.** [HANDOFF-Bidirectional.md](HANDOFF-Bidirectional.md) lists as never run: the server test of the real binary ([Test-RacServer.ps1](scripts/Test-RacServer.ps1)) on the host and in the container, and the extension's tests after the traces were regenerated. I did not check whether they ran since. Run them, record the timings in PLAN-Bidirectional §13, and commit the work in progress on this branch before adding a new front.
+The distinction is a useful division of work for RaC. UML can also describe systems. SysML can include software. **The architectural decision is which responsibilities belong to which programs.** A list of requirements alone cannot determine that split.
 
-Exit tests: `./scripts/Test-RacServer.ps1` passes on the host and with `-Target rac`; `./scripts/Test-Extension.ps1` passes.
+### Standards baseline
 
-### Part B. The class diagram, code first, then model first
+Use the latest formal OMG editions checked on 2026-12-20. Pin the exact specification artifacts, libraries, tool versions and checksums used for a workspace. Upgrade them together through the interoperability tests in §7.
 
-**Step 1. Read `ProductModel` from symbols.**
-
-- Add `ProductReader` to RaC.Frontend. It reads a Roslyn compilation and gives the same `ProductModel` as `CSharpTransformer.Read`, with the site of every type and member. RaC.Frontend references RaC.Scaffold for the model; RaC.Scaffold references only RaC.Scaffold.Files, so RaC.Sdk still does not load.
-- Read what the specification adds: the operation of each bound method, which StaticReader already finds, and `Specification.Names`. Result declares its names as `Names => ResultNames.All` ([Result.Specification.cs:14](examples/Result/Result.Rac/Result.Specification.cs#L14)), so the reader follows that member to its initializer. Anything it cannot follow gets RAC307.
-- What the model cannot express, such as a struct or a `ref` parameter, becomes a new diagnostic, **RAC308**, at the declaration, with the text that `CSharpTransformer.Read` lists today. The live reader does not throw: it leaves that member out.
-- Give each type and member a stable ID: `SAGA:TYPE:OrderSaga` and `SAGA:TYPE:OrderSaga.Handle`, with the neutral name.
-- Later in this step, once parity holds: a symbol reader also reads a compiled assembly, through a metadata reference. `ModelBuilder.Product` can then call it and the reflection reader can go, as SourceIndex did, so that two readers never have to agree.
-
-Exit tests:
-
-- `Describe()` of the symbol reader equals the text files of [tests/RaC.Scaffold.Tests/Models](tests/RaC.Scaffold.Tests/Models) for Result, Builder and Saga, and the `library` fixture.
-- A struct in a fixture gives RAC308 at its declaration, and the other types are still read.
-- No `.Rac` or product assembly is loaded, checked as RaC.Frontend.Tests does today.
-
-**Step 2. Serve the model and draw it.**
-
-- `rac/graph` and `rac/graphChanged` gain `products`: each `ProductModel` as JSON, with the sites and the same version number as the graph. `rac/at` answers with a type or member ID inside a product source.
-- A fifth view, `classes <spec>`, and the command **RaC: Show Class Diagram**. A box per type: its shape as a keyword (`«record»`), then its fields and properties, then its methods. Edges: generalization, realization, and an association for a field or property whose type is a type of the model, with its multiplicity. Types of another product are drawn once, at the border, with the name of their product.
-- A method that an operation binds shows the operation's ID. Double-click opens the `explore` view of that operation, and the `product` box of the other views opens the class diagram. This is the link between the two models.
-- `explore` of a type draws the type and its neighbours only. Result and Builder are whole libraries, so the full view of a product needs this.
-- Positions go in `.rac-layout.local.yaml` under `classes <spec>`, keyed by the IDs of step 1.
-
-Exit tests:
-
-- In [host-test.js](tools/vscode-rac/host-test.js): typing a property in `OrderSaga.cs` without saving adds its row in under a second after warm-up.
-- In `diagram.test.js`: Saga's class view has 14 type boxes, `OrderSaga.Handle` carries `SAGA:OP-HANDLE`, and `IEvent` has six realizations.
-- The four existing views draw the same boxes as before for the three examples.
-
-**Step 3. Edit the structure from the diagram.**
-
-| Operation | Effect |
+| Baseline | Role in RaC |
 | --- | --- |
-| `newType(product, shape, name)` | A new file `<name>.cs` in the product, in the namespace of its siblings |
-| `addMember(type, kind, signature)` | A field of a record, a property or a method. A method's body throws `NotImplementedException` |
-| `removeMember(id)` | Refused while the specification binds the member or a recorded source uses it |
-| `setBase`, `addImplements`, `removeImplements` | From drawing or deleting a generalization or a realization |
-| `rename` | Exists already for types and bound methods; extended to every member |
+| [SysML 2.0](https://www.omg.org/spec/SysML/2.0) and [KerML 1.0](https://www.omg.org/spec/KerML/1.0) | Textual authoring, definitions and usages, requirements, behavior, allocations and standard libraries. Use the [language specification](https://www.omg.org/spec/SysML/2.0/Language/PDF), including §§8.3.15 and 8.4.11 for allocations. |
+| [UML 2.5.1](https://www.omg.org/spec/UML/2.5.1) | Components, interfaces, classes, data types, operations, interactions and state machines. |
+| [XMI 2.5.1](https://www.omg.org/spec/XMI/2.5.1) | Exchange UML semantic elements and cross-resource references. Test layout exchange separately if needed. |
+| [Systems Modeling API and Services 1.0](https://www.omg.org/spec/SystemsModelingAPI/1.0) | Optional future repository integration. Local use requires no server. |
 
-- The text of a declaration comes from the code that `CSharpTransformer.Project` uses, made callable for one type and one member, so that a drawn class and a projected class are written the same way.
-- The rules (a record does not extend a class, an interface has no field) are a table in RaC.Frontend, sent with the model, as `EditRules` is.
-- Every operation returns its inverse, and is refused on an outdated version, as in PLAN-Bidirectional §5.
+The [OMG transformation specification](https://www.omg.org/spec/SysML/2.0/Transformation/PDF) covers SysML v1 to v2. The SysML 2.0 ↔ UML 2.5.1 rules below are RaC design choices. Publish the exact subset supported in each direction. Parsing a file makes no claim of full language conformance.
 
-Exit tests: for each operation, on fixtures with LF and CRLF, a file-scoped namespace, a partial class and a primary constructor: the edit compiles, the model read after it holds the change, and the inverse restores the bytes. In host-test.js: a class drawn in the diagram leaves a dirty new document, and Ctrl+Z removes it.
+## 2. Decide ownership before generation
 
-### Part C. UML exchange
+A **UML plan** is the software design of one independently targeted unit. Each plan has a stable ID, a system scope, owned UML elements, imports, design decisions and zero or more build targets. Component, class, sequence and state machine diagrams are views of those same elements. Creating another view never creates another program.
 
-**Step 4. XMI through uml4net.**
+| Authored input | Owns | Derived output |
+| --- | --- | --- |
+| `models/system/*.sysml` and pinned imports | System boundary, requirements, parts, actions, allocations, exchanged data, constraints, verification intent | Resolved system, trace links and software obligations |
+| `models/plans.yaml` | Which allocated usages form each software unit, external boundaries, shared package owners, mapping choices, target profiles and output roots | Dependency graph and build order |
+| `models/design/<plan>.uml` | Software refinements such as internal classes, local operations, patterns and explicit realizations of obligations | Effective UML design together with derived elements |
+| Target source trees | Algorithms, private details, tests and platform bindings | Observed public declarations and execution evidence |
 
-- **Probe first.** Build `Saga`'s model in memory with uml4net, write it, and read it back. Its documentation shows reading, changing and writing, not creating. Also try a profile with tagged values. Record what works before the rest of the step.
-- New project `src/RaC.Interchange.Uml`, with `UmlTransformer`: `Project(ProductModel)` gives one `<Product>.uml` file in Canonical XMI, so that two exports of the same model are the same bytes; `Read(stream)` gives a `ProductModel` and the list of what it could not carry. The mapping is §4.1.
-- `rac export uml <spec>` writes the file under `.rac/models/`.
-- `rac import uml <file>`:
-  - for a product that does not exist, it writes the C# of `CSharpTransformer.Project` through [FileWriter](src/RaC.Scaffold.Files/FileWriter.cs), with the preview and the safe reruns of PLAN-Scaffolding §5;
-  - for a product that exists, it compares the two models and gives the operations of step 3, shown as a diff before anything is applied.
-- The extension gets **RaC: Export UML Model** and **RaC: Import UML Model…**, which call the same code through `rac lsp`.
-- uml4net is added to [Directory.Packages.props](Directory.Packages.props) and to [THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md).
+Keep authored UML refinements optional. Store them as a separate package referencing stable derived IDs. Persist reviewed bindings from obligations to realizations in the plan manifest. Reject a refinement that changes an inherited contract until the contract owner accepts a proposal. Regenerate the combined exchange files under `.rac/models/`. Never rely on that [ignored directory](.gitignore) to recover authored work.
 
-Exit tests:
+Commit identity bindings, transformation versions and the last accepted correspondence data under `models/`. Store only the normalized fields needed for comparison, with source revisions and hashes. Rebuilding derived files from committed inputs must work after clearing the cache.
 
-- For Result, Builder, Saga and `library`: `Read(Project(model)).Describe()` equals `model.Describe()`.
-- The XMI of the three examples is kept as golden files, compared byte for byte.
-- An XMI file written by another tool, kept as a fixture, is read; a type it holds that the model cannot carry is listed, not dropped silently.
-- Importing Saga's own export into the Saga product gives no operation.
+### How to split one system
 
-### Part D. SysML v2
+1. Resolve the whole SysML import graph with its libraries. Keep the definition, usage, containing usage path, effective type, multiplicity and source location distinct. Two parts typed by the same definition may serve different programs.
+2. Follow explicit SysML allocations from responsibilities to parts. The manifest groups the selected software usages into plans. Classify other targets as external, physical, human or deliberately deferred. A required responsibility with no disposition blocks release. Report every exclusion.
+3. Give each exported contract one owner. Import it by ID wherever used. Check endpoint direction, type, multiplicity, units and version compatibility. Reject overlapping ownership and missing providers unless an external provider is declared. Multiple realizations require an explicit policy.
+4. Sort package dependencies. Extract shared types into a named contract package when approved. A runtime conversation can be cyclic. An unresolved build cycle blocks generation and reports the dependency path.
+5. Produce the UML elements, apply reviewed refinements, validate the full set and then select language profiles. A unit without a target still yields a useful UML design.
 
-**Step 5. Write SysML v2.**
+### Acceptance example — Saga
 
-- **Probe first.** Build the elements of §4.2's sample with SysML2.NET and write them as text. Check `satisfy`, `verify`, `frame concern`, the short names and the user-defined keywords. Replace the sample of §4.2 with what was written, and correct the mapping table.
-- Read the texts that the export needs: `Statement`, `Title`, `How`. The static reader takes them when the getter is a string literal, and reports the others once, as PLAN-Bidirectional §8 foresaw for attributes.
-- `meta/sysml/RaC.sysml`: the library that declares RaC's metadata (`feature`, `risk`, `toggle`, the kinds of requirements, the C# details of §4.2).
-- New project `src/RaC.Interchange.Sysml`. It builds SysML2.NET elements from the graph, the texts and the product models, and writes `.sysml` text, JSON or a KPAR archive: `rac export sysml <spec> [--format text|json|kpar]`.
-- SysML2.NET is pinned to one version and used in this project only.
+Use [the retry requirement](examples/Saga/Saga.Rac/Saga.Requirements.cs#L85), [its checks](examples/Saga/Saga.Rac/Saga.Specification.cs) and [the message shapes](examples/Saga/Saga.CSharp/OrderSaga.cs) as reference material. The existing example has one in-memory coordinator. The proposed payment adapter and distribution boundary are new design decisions for a separate fixture.
 
-Exit tests: golden `.sysml` files for Result, Builder and Saga; every requirement, feature, criterion and risk of the graph is in the export with its stable ID as short name; a requirement whose statement is computed is exported without `doc` and reported.
+This proposed `models/plans.yaml` excerpt shows the split. The `usage` and `items` values reference persistent IDs bound to SysML elements. The allocations themselves remain in SysML.
 
-**Step 6. Check the export with a tool RaC did not write.** A file that only RaC reads proves nothing. Parse and resolve the three exports, with the RaC library, in a container: SysML2Tools `lint --strict-unresolved` is a .NET tool and fits the `rac` image; the OMG pilot implementation is the reference but needs Java. `scripts/Test-SysmlExport.ps1` and its module run it, and [containers.yml](.github/workflows/containers.yml) calls it.
-
-Exit test: no error and no unresolved name for the three examples.
-
-**Step 7. SysML v2 in the editor.**
-
-- A setting `rac.notation`: `rac` or `sysml`. With `sysml`, the existing views label the boxes `«requirement def»`, `«part def»`, `«verification def»` and the edges `«satisfy»`, `«verify»`. The graph and the edits are the same.
-- **RaC: Show SysML v2 Text** opens a read-only document, `rac-sysml:/SAGA.sysml`, that the server writes from the live sources. It follows each change within a second, like the diagram. With it, C#, the diagram and the SysML text are three views of the same declarations, and no file has to be kept in step.
-
-Exit tests: adding `ISatisfies<…>` in C# without saving adds the `satisfy` line in the open SysML document; the document equals `rac export sysml` once the file is saved.
-
-**Step 8. Read SysML v2, model first.**
-
-- Read a KPAR archive or a JSON file with SysML2.NET. Find each element again by its short name. Compare with the live graph and give edit operations: `newConcept`, `addRelation`, `removeRelation`, `rename`, and a new `setText` for a statement that is a string literal.
-- `newConcept` gains the kinds it lacks: criterion and toggle.
-- Show the operations as a diff, apply them as one edit, undo them as one.
-- An element without a RaC keyword is listed with its qualified name and left out. RaC does not guess that a `part def` is a feature.
-- **Decide on text.** Try SysML2Tools' parser on the three exports and on one file from the OMG examples. If it reads them, `rac import sysml` also takes `.sysml` text and the document of step 7 can become editable. If not, text import waits for a reader in SysML2.NET.
-
-Exit tests: importing Saga's own export gives no operation; a KPAR with one more requirement and one more `satisfy` gives exactly `newConcept` and `addRelation`, and the workspace builds after them; a renamed requirement with the same short name gives `rename`, not a deletion and a creation.
-
-### Part E. Close
-
-**Step 9. Requirements, documentation, CI.**
-
-- Create `src/RaC.Rac` as step 1 of [PLAN.RAC.RAC.md](PLAN.RAC.RAC.md) describes, and write the requirements of this plan's features in it as each step is built, with the exit tests above as their criteria.
-- Both READMEs, THIRD-PARTY-NOTICES, and a status section in this file, as PLAN-Bidirectional §13.
-- `Test-Solution.ps1` runs the new test projects; `Test-Extension.ps1` runs the new host tests.
-
-## 6. Files
-
-| New | Changed |
-| --- | --- |
-| `src/RaC.Frontend/ProductReader.cs`, `src/RaC.Frontend/Edits/StructureEdits.cs` | `RaC.Frontend.csproj` (reference to RaC.Scaffold), `LanguageServer.cs`, `StaticReader.cs` (texts) |
-| `src/RaC.Interchange.Uml/`, `src/RaC.Interchange.Sysml/`, `meta/sysml/RaC.sysml` | `RaC.slnx`, `Directory.Packages.props`, `THIRD-PARTY-NOTICES.md` |
-| `tests/RaC.Interchange.Tests/` with the golden files | `src/RaC.Cli` (`export`, `import`), `CSharpTransformer.cs` (writer callable per member) |
-| `scripts/Test-SysmlExport.ps1`, `scripts/lib/Test-SysmlExport.psm1` | `tools/vscode-rac`: `diagram.js`, `glsp/server.ts`, `glsp/workspace.ts`, `package.json`, the tests |
-
-## 7. Verification
-
-```powershell
-./scripts/Test-Solution.ps1 -Checks                # parity of step 1, round trips of steps 4, 5 and 8
-./scripts/Test-Extension.ps1                       # the class view, its edits, the SysML document
-./scripts/Test-RacServer.ps1                       # the server still answers, with products in the graph
-./scripts/Test-SysmlExport.ps1                     # step 6, in the container
-rac export uml SAGA ; rac import uml .rac/models/Saga.uml --diff      # no difference
-rac export sysml SAGA --format kpar ; rac import sysml .rac/models/SAGA.kpar --diff   # no difference
+```yaml
+schema: 1
+system: system/Saga.sysml
+external: [part-inventory]
+packages:
+  - id: contracts
+    name: Contracts
+    items: [item-request-payment, item-payment-rejected]
+plans:
+  - id: orders
+    name: Orders
+    usage: part-orders
+    imports: [contracts]
+    targets: [csharp, rust]
+  - id: payments
+    name: Payments
+    usage: part-payments
+    imports: [contracts]
+    targets: [php, powershell]
 ```
 
-## 8. Risks and open points
+Changing the targets array changes the builds. Moving the retry responsibility to Payments requires editing the allocation in SysML. Renaming a plan changes its display name while its ID and trace links stay stable.
 
-- **SysML2.NET moves fast.** It is at 0.x with a release every two or three weeks. It is pinned, used in one project, and the golden files show what an update changes.
-- **Its licence needs a look.** The libraries are Apache-2.0, but its README says that files holding metamodel information are under LGPL v3. Check which files the NuGet packages carry before `rac` ships them.
-- **No SysML v2 text reader is certain.** Until step 8 decides, import goes through KPAR and JSON, which a person does not write by hand. Model first from SysML then needs another tool to produce the file.
-- **SysML v2 loses the generic types.** They travel as metadata, which another tool will show as annotations at best. UML is the exchange format for the software structure.
-- **Two readers of `ProductModel`** exist from step 1 until the reflection reader is removed. The parity test is what keeps them equal in between.
-- **Large products.** The class view of Result or Builder holds a whole library. The neighbour view of step 2 is the answer; the full view may need filtering by namespace.
-- **The mapping of features and risks is a choice**, not a fact of SysML. Another team could map a feature to a use case. The RaC library keeps the import exact whatever the choice, and the choice can change later without touching the sources.
+| System facts in the fixture | UML output and observable check |
+| --- | --- |
+| `orders` owns the retry decision. When enabled, retry once after the first rejection. Ignore stale rejections. | `Orders.uml` owns a coordinator and its handling operation. Trace `SAGA:REQ-006` through the allocated action to that operation. Keep `SAGA:OP-HANDLE` as the existing RaC binding. |
+| `payments` processes a payment request and reports rejection for the relevant attempt. | `Payments.uml` owns the adapter and its receiving interface. It imports the request and rejection types. It owns no retry policy. |
+| Two directional flows carry `RequestPayment(OrderId, Attempt)` and `PaymentRejected(OrderId, EventId, Attempt)`. | `Contracts.uml` owns both data types once. Both plans reference the same two IDs. A wire binding defines field names, integer bounds and missing-value rules before cross-language testing. |
+| Inventory receives `ReleaseStock` after final rejection. The fixture declares inventory external. | Show the boundary and its outgoing message. Generate no inventory project. |
+| The verification case linked to `SAGA:AC-RETRY-001` exercises the retry rule. | Keep the verification link and create a pending test. Only a scoped run against a specific build can supply a verdict. |
 
-**To confirm.**
+In the behavior milestone, model the scenario explicitly. For retry enabled, rejection of attempt 1 produces request 2, another rejection of attempt 1 produces nothing, and rejection of attempt 2 produces one release. For retry disabled, the first valid rejection produces a release. Check both traces in the UML interaction and the implemented coordinator. A message list by itself supplies no timing or ordering guarantee.
 
-- Decision 2: `.sysml` and `.uml` files are projections, and C# stays the only source.
-- §4.2: a feature is a `part def`, a risk a `concern def`, a record an `attribute def`.
-- The order: the class diagram first, then XMI, then SysML v2; or SysML v2 export (steps 5 and 6) right after step 0.
-- The name of this file.
+## 3. Transformation rules
 
-## 9. Later
+### SysML ↔ UML
 
-- **Evidence as verdicts.** A verification case of SysML v2 returns a verdict. A passed criterion could be exported as one, with the basis of its evidence.
-- **Behaviour.** A `Process` criterion is a sequence of messages, and `OrderSaga` is a state machine. Neither is read as a model today, so no state or sequence view is planned.
-- **The SysML v2 API.** SysML2.NET has a REST client; `rac publish` could send a model to a SysML v2 repository.
-- **UML diagrams in XMI.** uml4net keeps Diagram Interchange as raw XML, so the positions of the class view are not exported.
-- **`rac mcp`.** The edits of step 3 and the imports are operations that an agent can call, as PLAN-Bidirectional §8 says for the others.
+Each rule returns the elements it produced, their source links and diagnostics. Report the outcome for every in-scope fact as exact, represented by an explicit convention, retained at source only, or blocked. Include the rule version, source span, affected plans and suggested resolution. An unsupported fact that changes the meaning of a required contract blocks that target.
+
+| Resolved SysML fact | Forward rule | Reverse limit |
+| --- | --- | --- |
+| Allocated software part usage | Create or bind a UML component and its package. Keep the definition and usage IDs. | Moving a component proposes a plan change. Changing responsibility requires a reviewed allocation edit. |
+| Ports, interfaces, connections and flows | Bind UML ports to provided or required interfaces using the declared endpoints. Model message flows separately from synchronous calls. | An endpoint edit must validate against both peers. A class reference alone establishes no system connection. |
+| Item or attribute with declared value semantics | Map to a UML data type, enumeration or primitive with typed properties. Use a class for identity when explicitly specified. Preserve bounds, order, uniqueness, units and constraints. | A change to a shared field goes to its owner. Reject implicit unit conversion or a narrowed range without a policy. |
+| Allocated action with typed parameters | A declared call binding yields an operation with directions and return mapping. A message binding yields a signal and reception or an explicitly designed handler. | Only a traced signature can propose an action change. A helper method remains local. |
+| Explicit states, transitions, guards and ordered scenarios | Map the supported subset to a UML state machine or interaction. Preserve triggers, guards and ordering. | Unmapped concurrency, time or execution semantics stay in SysML and block claims of behavioral equivalence. |
+| Requirement, satisfaction assertion, verification case | Keep the full statement, subject and distinct links in the system. Trace them to UML realizations and test IDs. | UML realizations and passing tests do not create or rewrite satisfaction assertions. |
+| Physical part, stakeholder, risk or RaC feature | Keep its original meaning and show relevant context at software boundaries. | Require an explicit binding to introduce a software element. |
+
+### UML ↔ language
+
+Build a `ProductModel` per code-bearing package from the effective UML design. Use the existing [type model](src/RaC.Scaffold/Model/ProductModel.cs) for the subset it represents. A component can own many classes. Require a realization for every implementable operation before generating a target. A component alone supplies no class API.
+
+| UML design | Mapping to the current generator |
+| --- | --- |
+| Class, interface, enumeration, explicitly record-like value type | `Class`, `Interface`, `Enum`, `Record`. Preserve generalization and interface realization separately. |
+| Property or directed association end | Select field, property or reference explicitly. Distinguish optionality from nullability, and ordered collections from sets. Preserve association identity in UML. |
+| Operation and parameters | Map names, visibility, parameter direction, return type, overload ID and operation binding. Require a policy for multiple outputs. |
+| Template parameters, constraints and concrete bindings | Map supported bounds and type arguments. Carry target-only spelling, async conventions and extensions in the relevant target binding. |
+| State machine, interaction, constraint or timing budget | Generate traceable test obligations where specified. Keep behavioral models intact. A scaffolded body must fail visibly until implemented. |
+
+Code readers compare observed declarations with **the expected output for that target**. Store the original UML ID and the target-specific transformation for each symbol, including one-to-many expansions. Start with names, public signatures, typed fields and enum literals. Keep unsupported language constructs visible in the report.
+
+| Adapter | Forward behavior to test | Reverse evidence required |
+| --- | --- | --- |
+| [C#](src/RaC.Templates.CSharp/CSharpTransformer.cs) | Generate product sources and a buildable project. | Roslyn symbols for partial types, overloads, generic arity and nullability. Compare with the [existing compiled round trips](tests/RaC.Scaffold.Tests/CSharpTransformerTests.cs). |
+| [PHP](src/RaC.Templates.PHP/PhpTransformer.cs) | Readonly records, property accessors, renamed overloads and PHPDoc templates. | Static syntax and PHPDoc plus recorded bindings. Missing template information stays unknown. |
+| [Rust](src/RaC.Templates.Rust/RustTransformer.cs) | Structs, traits, closed enum families and borrowed parameters. | Static declarations plus mapping records for traits and families. Flag macro-generated or configuration-dependent APIs that cannot be resolved. |
+| [PowerShell](src/RaC.Templates.PowerShell/PowerShellTransformer.cs) | Module declarations and the companion C# types under `Types/`. | Parse the PowerShell AST and companion C# together. Never import a module to inspect it. |
+| Python and TypeScript | Reuse both existing writers after their fixtures pass. | Enable reverse support separately after testing annotated and ambiguous declarations. |
+
+For a shared package, generate a dependency in each selected language and bind the consuming project's dependency version. Test the agreed wire representation with the same valid and invalid payloads on both sides. Matching type names provide no transport, serialization or compatibility guarantee.
+
+## 4. Synchronize without losing work
+
+**Identity.** Assign an immutable project-scoped ID to each tracked definition, usage, relationship, UML element and realization. Preserve incoming persistent IDs with their origin. For text, persist a RaC ID in validated metadata or an explicit binding with a source anchor. Names, short names, file paths and signatures are lookup hints. Require explicit reconciliation if the anchor disappears or duplicates. Never silently match by name.
+
+**Trace.** One correspondence record holds source ID(s), target ID(s), role, plan, rule and version, target profile, accepted field values on both sides and current locations. Give generated elements deterministic IDs from stable source IDs, plan, role and a persistent discriminator. Shared definitions use the shared owner's ID. Keep removed IDs as tombstones. File ownership and symbol identity are separate concerns.
+
+**Update protocol**
+
+1. Read the last accepted baseline, current owner and observed projection. Compare normalized fields per correspondence. Without a baseline, show a proposed initial binding and require review.
+2. Accept identical edits once. Regenerate a changed owner into unmodified derived fields. Route an observed-only change to its owner as a proposal. Combine independent edits only if the resulting model validates. Conflicting edits to the same field, deletion versus modification, missing IDs and ambiguous mappings block apply.
+3. For code → UML → SysML, inspect each boundary separately. A design-local change stops in UML. A system contract change lists every affected producer, consumer, target and check before approval. Recompute all affected designs from the proposed inputs and verify that the requested change survives regeneration.
+4. Preview semantic changes, losses and file diffs together. Recheck input versions and dirty buffers before writing. Stage all workspaces, validate them, then apply with a recovery journal. Restore prior bytes on failure and advance the baseline last. Refuse stale previews. Never silently delete files.
+5. Preserve hand-written bodies and comments. Update existing user-owned declarations only through a reviewed syntax-aware patch. Where no safe patcher exists, show the required change and leave the target out of sync. Do not mark it synchronized until a fresh read confirms it.
+
+| Change to the Saga fixture | Required outcome |
+| --- | --- |
+| Rename `Attempt` in SysML with its ID intact. | One shared property rename, both consumers in the impact report, no drop and recreate. Preserve the wire key unless a separate migration is approved. |
+| Add a private cache in PHP. | No UML or SysML proposal. The next generation preserves the implementation. |
+| Add a public, design-local operation in C#. | Propose an Orders refinement only. An explicit binding is required to make it a system obligation. |
+| Change a traced message field in Rust. | Propose a Contracts change, then a system change if the field is system-owned. Revalidate PHP and every other consumer. |
+| Narrow that field in SysML while PHP changes it to text. | One conflict at the field, all affected writes blocked, baseline unchanged. |
+| Import an unmodified export or run generation twice. | Zero semantic edits, zero rewritten files and no identity churn. |
+
+## 5. Integrate with RaC
+
+Keep the existing `rac model --spec` and `rac scaffold --spec` behavior in [ScaffoldCommands](src/RaC.Cli/ScaffoldCommands.cs). The C# ownership rule in [PLAN-Bidirectional](PLAN-Bidirectional.md) and [PLAN-Scaffolding](PLAN-Scaffolding.md) continues to govern those workspaces. Opt into the new path with a system manifest. Never let both paths own the same output tree.
+
+| Proposed boundary | Responsibility and reuse |
+| --- | --- |
+| `RaC.Interchange.Sysml` | Read, resolve and validate text with its imports. Retain source spans and support localized edits. Isolate library types. Add KPAR or JSON interchange only after text works. |
+| `RaC.Interchange.Uml` | Load and write UML packages, stable references and XMI. Preserve unrelated external content or refuse a destructive rewrite. |
+| `RaC.Modeling.Transformations` | Pure allocation, projection, trace and change planning over the supported semantic elements. No editor, file writes or dependency on a compiled specification. |
+| [TraceGraph](src/RaC.Graph/TraceGraph.cs) and [frontend](src/RaC.Frontend/StaticReader.cs) | Expose compatible nodes, edges and locations. Keep requirement text and detailed mapping records alongside the graph. Use separate impact traversal for cross-plan changes. Keep test evidence tied to its build and scope. |
+| [ScaffoldModel](src/RaC.Scaffold/Model/ScaffoldModel.cs), [profiles](src/RaC.Scaffold/Profile.cs) and [transformers](src/RaC.Scaffold/ITransformer.cs) | Supply criteria, product and dependency versions directly. The current [ModelBuilder](src/RaC.Modeling/ModelBuilder.cs) evaluates a trusted specification. Avoid it on the modeling path. |
+| [FilePlan](src/RaC.Scaffold.Files/FilePlan.cs) and [FileWriter](src/RaC.Scaffold.Files/FileWriter.cs) | Reuse collision checks, preview, hashes and scaffold ownership. Add coordination across workspaces. Preserving an existing scaffold does not prove its signature is current. |
+
+**C# needs a dedicated product profile.** The current [C# profile](src/RaC.Templates.CSharp/CSharpProfile.cs) inherits `WritesProduct = false` and the existing CLI excludes C# from `all`. Reuse `CSharpTransformer.Project` in a new profile with project files, dependency references and tests. Leave the legacy default unchanged.
+
+For an existing product, first import its observed public structure into a proposed UML design. Bind it to selected SysML obligations, list gaps and obtain a clean preview before adopting it. Never fabricate requirements from source code. Keep unbound software designs usable for standalone UML ↔ language work.
+
+## 6. Proposed workflow
+
+The following commands describe a future CLI contract. Checks and previews run in memory by default. Only an explicit apply may update files or the accepted baseline.
+
+```text
+rac design check models/plans.yaml
+rac design derive models/plans.yaml --diff
+rac design generate models/plans.yaml --plan Orders --target csharp --diff
+rac design inspect models/plans.yaml --from uml --plan Payments --diff
+rac design inspect models/plans.yaml --from rust --plan Orders --diff
+rac design apply models/plans.yaml --proposal <reviewed-token>
+```
+
+All preview commands should support machine-readable diagnostics and return a proposal token containing the operation, selection and digest of the proposed changes and inputs. Apply recomputes that proposal with the same selection and checks the digest. CI should distinguish a clean result, pending changes, conflicts and invalid inputs. A selected plan limits generation, never the impact analysis.
+
+The editor uses the same operations through [the language server](src/RaC.Frontend/Server/LanguageServer.cs). Show the system boundary and allocations first, then open a plan's component, class or behavior view. Navigate from a requirement to its action, design, code and tests in either direction. Keep layout local. Preview edits against versioned unsaved buffers and undo a reviewed edit as one operation.
+
+## 7. Delivery sequence and release gates
+
+Each stage adds fixtures and regression tests before expanding the supported subset. **M0–M2 deliver the first useful system-to-design workflow.** M3–M4 prove bidirectional editing on one language before scaling it out.
+
+| Stage | Work | Evidence required to finish |
+| --- | --- | --- |
+| M0 · SysML text | Build a standalone Saga fixture under `tests/RaC.Modeling.Tests/Fixtures/Saga/`. Add imports, two software usages, an external participant, typed flows, an allocated action, requirement, satisfaction and verification links. | Two independent tools resolve the fixture with pinned libraries. An unresolved type and duplicate binding produce located errors. The test needs no product project. |
+| M1 · Allocation | Implement the manifest, identity records, ownership checks and dependency sort. | Exactly two software plans, one shared package, one external inventory boundary. A reused definition with two usages stays distinct. Missing or competing owners block generation. |
+| M2 · UML exchange | Produce the three UML resources, their trace report and component and contract views. | An independent UML reader resolves every reference from a relocated directory. Verify the two message IDs, endpoint directions, operation binding and requirement trace. Re-import yields no changes. Repeat after a rename. |
+| M3 · C# generation | Add the product profile, dependency projects and pending verification scaffolds. | Build Orders and Contracts from UML with no original C# inputs. Read back the supported API. An unimplemented check fails for the expected reason. Running twice changes no files. |
+| M4 · Both reverse boundaries | Implement static C# inspection, UML change proposals, localized SysML text edits and recovery. | Run every applicable §4 scenario, including a C# contract change propagated through UML to SysML and back to both plans. Exercise stale inputs and an injected failure after the first write. Preserve unrelated bytes. |
+| M5 · Other languages | Add PHP, Rust and PowerShell one at a time, then Python and TypeScript. Track read and write support independently per profile. | Per language, compile or lint, run pending checks, detect one mapped public edit, reject one ambiguous edit and preserve a private change. Exchange payloads between Orders and Payments in different languages. |
+| M6 · Behavior and editor | Add the explicit Saga state and interaction subset, then editable views and trace navigation. | Verify enabled, disabled and stale-rejection scenarios. An unsaved change updates the affected views. Undo restores the prior state. Existing views and C# workflows pass unchanged. |
+
+### Tool selection and verification
+
+- **M0** — Evaluate [SysML2Tools](https://github.com/demaconsulting/SysML2Tools) for .NET text processing against the [SysML v2 pilot implementation](https://github.com/Systems-Modeling/SysML-v2-Pilot-Implementation). Test the OMG Simple Vehicle example for independent input alongside the smaller fixture. Compare resolved facts and diagnostics. If the .NET reader misses essential semantics, try an isolated pilot adapter and retain an independent checker. Keep text authoring mandatory.
+- **M2** — Probe [uml4net](https://github.com/STARIONGROUP/uml4net) for construction, external references, stable IDs and round trips. Cross-read with [Eclipse UML2](https://projects.eclipse.org/projects/modeling.uml2) or an independent UML tool. Record the exact dialect and any resource mapping required. Test an independently authored model in the opposite direction.
+- **Before adopting a dependency** — Record tested versions, redistribution terms for code, metamodels and libraries, supported constructs and observed losses. Evaluate [SysML2.NET](https://github.com/STARIONGROUP/SysML2.NET) separately for archive or structured interchange. Keep unverified capabilities out of the support matrix.
+- **Continuous checks** — Integrate semantic fixtures with [Test-Solution.ps1](scripts/Test-Solution.ps1). Add `scripts/Test-ModelInterchange.ps1` and its module for independent tools. Compare normalized facts and stable IDs across tools, deterministic bytes within a pinned writer and exact source preservation outside accepted edits. Include wrong units, multiplicities, broken imports, orphaned refinements and conflicting deletions.
+- **Regression checks** — Retain [existing product fixtures](tests/RaC.Scaffold.Tests/Models), particularly Result's generic types and Saga's optional return. Use [Test-RacServer.ps1](scripts/Test-RacServer.ps1) and [Test-Extension.ps1](scripts/Test-Extension.ps1) when editor integration lands. Document supported mappings, migration and known losses alongside each release.
+
+**Definition of done for a bidirectional mapping.** An unchanged round trip is empty. A supported change survives regeneration in both directions. An ambiguous change names the unresolved decision and writes nothing. Facts outside the mapping survive untouched. Advertise this guarantee per tested rule and target, never for a whole language by implication.

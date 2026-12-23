@@ -7,6 +7,9 @@
   </PropertyGroup>
   <ItemGroup>
     <ProjectReference Include="../RaC.Scaffold/RaC.Scaffold.csproj" />
+    <!-- The reader of declarations that rac design inspect runs with the Node of the toolchain, for typescript: a script,
+         and the npm package that pins the parser that it loads. -->
+    <EmbeddedResource Include="Reader/declarations.mjs;Reader/rename.mjs;Reader/package.json;Reader/package-lock.json" LogicalName="RaC.Templates.TypeScript.Reader.%(Filename)%(Extension)" />
     <!-- <version>/<profile>/Golden/<fixture>/: the expected output of each profile. Names keep their folders; on
          Windows they have \ separators, which the verifier accepts. Without WithCulture, a name such as
          ac-map-001.test.ts would go to a satellite assembly for the "test" culture. -->

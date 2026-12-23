@@ -10,12 +10,17 @@ namespace RaC.Templates.Rust.Rust1100.Nextest.Templates;
 public class ProductManifest : RustTemplate
 {
     public override IEnumerable<PlannedFile> Plan(RustWorkspace workspace) =>
-        workspace.Product == null ? [] : [File($"{RustWorkspace.CrateFolder(workspace.Product.Crate)}/Cargo.toml", Content(workspace.Product))];
+        workspace.Product == null ? [] : [File($"{RustWorkspace.CrateFolder(workspace.Product.Crate)}/Cargo.toml",
+            Content(workspace.Product, WireCodec.Messages(workspace).Count > 0 ? [WireCodec.JsonCrate] : []))];
 
-    protected virtual Code Content(RustProduct product)
+    protected virtual Code Content(RustProduct product) => Content(product, []);
+
+    /// <param name="more">Crates of crates.io that the files of the template, not the product's sources, use.</param>
+    protected virtual Code Content(RustProduct product, IReadOnlyList<(string Crate, string Version)> more)
     {
         var description = product.Model.Description.Length == 0 ? Code.Empty : Code.Of($"description = {Toml.String(product.Model.Description)}\n");
-        Code[] all = [.. product.Dependencies.Select(Dependency), .. product.ExternalCrates.Select(External)];
+        var external = product.ExternalCrates.Concat(more).DistinctBy(crate => crate.Crate).OrderBy(crate => crate.Crate, StringComparer.Ordinal);
+        Code[] all = [.. product.Dependencies.Select(Dependency), .. external.Select(External)];
         var dependencies = all.Length == 0 ? Code.Empty : Code.Of($"\n\n[dependencies]\n{Code.Join(Code.Of($"\n"), all)}");
         return Code.Of($"""
             [package]
@@ -38,7 +43,30 @@ public class ProductManifest : RustTemplate
 public class ProductSources : RustTemplate
 {
     public override IEnumerable<PlannedFile> Plan(RustWorkspace workspace) => workspace.Product == null ? []
-        : new RustTransformer().Project(workspace.Product.Model).Select(file => file with { Path = $"{RustWorkspace.CrateFolder(workspace.Product.Crate)}/{file.Path}" });
+        : new RustTransformer().Project(workspace.Product.Model).Select(file => file with
+        {
+            Path = $"{RustWorkspace.CrateFolder(workspace.Product.Crate)}/{file.Path}",
+            Content = file.Path == "src/lib.rs" && WireCodec.Messages(workspace).Count > 0 ? WithCodec(file.Content) : file.Content
+        });
+
+    /// <summary>
+    /// lib.rs with pub mod wire among the declarations of its modules, in the order of their names, as rustfmt keeps
+    /// them. The codec is not part of the design, so the transformer does not declare it.
+    /// </summary>
+    private static string WithCodec(string library)
+    {
+        var lines = library.Split('\n').ToList();
+        var declaration = $"pub mod {RustReader.WireModule};";
+        static string? Module(string line) => line.StartsWith("pub mod ", StringComparison.Ordinal) ? line[8..^1] : line.StartsWith("mod ", StringComparison.Ordinal) ? line[4..^1] : null;
+        var first = lines.FindIndex(line => Module(line) != null);
+        if (first < 0) return library.TrimEnd('\n') + $"\n\n{declaration}\n";
+        var end = first;
+        while (end < lines.Count && Module(lines[end]) != null) end++;
+        var at = first;
+        while (at < end && string.CompareOrdinal(Module(lines[at]), RustReader.WireModule) < 0) at++;
+        lines.Insert(at, declaration);
+        return string.Join('\n', lines);
+    }
 }
 
 /// <summary>.cargo/config.toml: where cargo finds the crates of other products. Only a product that uses one needs it.</summary>

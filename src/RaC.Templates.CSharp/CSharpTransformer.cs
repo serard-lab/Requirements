@@ -176,6 +176,9 @@ public sealed class CSharpTransformer(string suffix = CSharpTransformer.Suffix) 
         _ => Type(type)
     };
 
+    /// <summary>A type of a design as the generator writes it in C#, such as IReadOnlyList&lt;int&gt;: rac design patch writes it the same way.</summary>
+    public static string Written(TypeRef type) => Type(type).Text;
+
     private static Code Type(TypeRef type) => type switch
     {
         BasicRef { Type: var basic } => basic switch

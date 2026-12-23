@@ -1,6 +1,7 @@
 using RaC.Scaffold;
 using RaC.Templates.CSharp.CSharp14.MSTest;
 using RaC.Templates.CSharp.CSharp15.MSTest;
+using RaC.Templates.CSharp.CSharp15.Product;
 
 [assembly: RacTemplatePack(typeof(RaC.Templates.CSharp.CSharpPack))]
 
@@ -26,7 +27,7 @@ public sealed class CSharpPack : TemplatePack<CSharpProfile>
         new("mcr.microsoft.com/dotnet/sdk:10.0", "sha256:8e275ae10c1e25bad09a33afd15ae38a96fb8c7b7183b3a158a35d58e4dd46da"),
         MSTest: "4.5.3", TestSdk: "18.13.0");
 
-    public static CSharpVersion CSharp15 { get; } = new("csharp15", "1.2.0", "sha256:e96bba03a04541978c551eb3c734e8bf0b14973ff8f584fcaf5c79b83d11ba08",
+    public static CSharpVersion CSharp15 { get; } = new("csharp15", "1.4.0", "sha256:a5436d0749eda91bb8ad0fcce1bb3836a8e0dfb2554c11b7d5694fe4797fe8c2",
         LangVersion: "15", Framework: "net11.0", Sdk: "11.0.100",
         new("mcr.microsoft.com/dotnet/sdk:11.0", "sha256:2a660309f71c98a08ed4f643fa97af262918c1ceb692121c05b08ad9b5e36e01"),
         MSTest: "4.5.3", TestSdk: "18.13.0");
@@ -37,7 +38,7 @@ public sealed class CSharpPack : TemplatePack<CSharpProfile>
     /// Adds profiles to the built-in ones, such as one for a C# version that RaC does not know yet. A profile with the
     /// version and name of a built-in one replaces it.
     /// </summary>
-    public CSharpPack(IEnumerable<CSharpProfile> more) : base([new CSharp14MSTestProfile(), new CSharp15MSTestProfile()], more) { }
+    public CSharpPack(IEnumerable<CSharpProfile> more) : base([new CSharp14MSTestProfile(), new CSharp15MSTestProfile(), new CSharp15ProductProfile()], more) { }
 
     public override string Name => "csharp";
     public override string Folder => "CSharp";

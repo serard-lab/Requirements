@@ -66,7 +66,7 @@ function New-RacLinksPackage {
   </Assets>
 </PackageManifest>
 "@
-            foreach ($file in 'package.json', 'README.md', 'extension.js', 'trace.js', 'diagram.js') {
+            foreach ($file in 'package.json', 'README.md', 'extension.js', 'trace.js', 'diagram.js', 'design.js', 'design-model.js', 'design-rpc.js') {
                 Add-PackageText $zip "extension/$file" (Get-Content -Raw -Encoding UTF8 -LiteralPath (Join-Path $extension $file))
             }
             Add-PackageText $zip 'extension/LICENSE.txt' (Get-Content -Raw -Encoding UTF8 -LiteralPath (Join-Path $root 'LICENSE'))

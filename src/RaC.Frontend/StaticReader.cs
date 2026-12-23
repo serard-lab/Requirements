@@ -387,34 +387,11 @@ public static class StaticReader
             return found;
         }
 
-        // The type that declares a property, from the type up through its base types in the sources. Null when the
-        // declaration that applies is RaC.Sdk's own default.
-        private static INamedTypeSymbol? Declaring(INamedTypeSymbol type, string property)
-        {
-            for (var current = type; current != null; current = current.BaseType)
-                if (current.GetMembers(property).OfType<IPropertySymbol>().Any())
-                    return current.Locations.Any(l => l.IsInSource) ? current : null;
-            return null;
-        }
+        private static INamedTypeSymbol? Declaring(INamedTypeSymbol type, string property) => PropertySyntax.Declaring(type, property);
 
-        private static IPropertySymbol? Property(INamedTypeSymbol type, string name) =>
-            type.GetMembers(name).OfType<IPropertySymbol>().FirstOrDefault();
+        private static IPropertySymbol? Property(INamedTypeSymbol type, string name) => PropertySyntax.Property(type, name);
 
-        // The expression that a property of a type returns: => expression, a getter that returns it, or an initializer.
-        private static ExpressionSyntax? Expression(INamedTypeSymbol type, string name, Compilation compilation)
-        {
-            var owner = Declaring(type, name) ?? type;
-            foreach (var reference in Property(owner, name)?.DeclaringSyntaxReferences ?? [])
-                if (reference.GetSyntax() is PropertyDeclarationSyntax property)
-                {
-                    if (property.ExpressionBody != null) return property.ExpressionBody.Expression;
-                    if (property.Initializer != null) return property.Initializer.Value;
-                    var getter = property.AccessorList?.Accessors.FirstOrDefault(a => a.IsKind(SyntaxKind.GetAccessorDeclaration));
-                    if (getter?.ExpressionBody != null) return getter.ExpressionBody.Expression;
-                    if (getter?.Body?.Statements is [ReturnStatementSyntax { Expression: { } returned }]) return returned;
-                }
-            return null;
-        }
+        private static ExpressionSyntax? Expression(INamedTypeSymbol type, string name, Compilation _) => PropertySyntax.Expression(type, name);
 
         private static INamedTypeSymbol? IdOf(ISymbol symbol) =>
             symbol.GetAttributes().FirstOrDefault(a => SymbolKeys.IsSdk(a.AttributeClass, "RaC.Sdk.IdAttribute"))

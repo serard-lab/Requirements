@@ -1,0 +1,12 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup><IsTestProject>true</IsTestProject></PropertyGroup>
+  <ItemGroup>
+    <PackageReference Include="Microsoft.NET.Test.Sdk" />
+    <PackageReference Include="MSTest.TestAdapter" PrivateAssets="all" />
+    <PackageReference Include="MSTest.TestFramework" />
+    <!-- RaC.Frontend.Tests must not reference RaC.Sdk, and the exchange does, through the vocabulary of
+         RaC.Interchange.ReqIF: its tests are a project of their own, with the same fixture. -->
+    <ProjectReference Include="../../src/RaC.Frontend.Exchange/RaC.Frontend.Exchange.csproj" />
+    <Compile Include="../RaC.Frontend.Tests/Fixture.cs" Link="Fixture.cs" />
+  </ItemGroup>
+</Project>

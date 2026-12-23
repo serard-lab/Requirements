@@ -1,0 +1,23 @@
+[package]
+name = "rac-declarations"
+version = "1.0.0"
+edition = "2024"
+publish = false
+description = "Writes the declarations of Rust sources as JSON, for rac design inspect."
+
+# The versions are exact: what the reader writes must not change because a newer syn came out.
+[dependencies]
+proc-macro2 = { version = "=1.0.107", default-features = false, features = ["span-locations"] }
+quote = { version = "=1.0.47", default-features = false }
+syn = { version = "=2.0.119", default-features = false, features = ["full", "parsing", "printing"] }
+
+[[bin]]
+name = "rac-declarations"
+path = "main.rs"
+
+# The reader is its own workspace, whichever workspace holds the folder that cargo builds it in.
+[workspace]
+
+# A build without optimizations is quicker to make, and quick enough to read a crate.
+[profile.dev]
+debug = false

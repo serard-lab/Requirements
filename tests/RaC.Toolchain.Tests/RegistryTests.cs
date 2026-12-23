@@ -55,6 +55,8 @@ public sealed class RegistryTests
     [DataRow("typescript", "rac-local-result-0.1.0.tgz", "rac-local-result 0.1.0")]
     [DataRow("python", "rac_result-0.1.0-py3-none-any.whl", "rac_result 0.1.0")]
     [DataRow("python", "rac_result-1.0.0rc1-py3-none-any.whl", "rac_result 1.0.0rc1")]
+    [DataRow("csharp", "Contracts.CSharp.0.1.0.nupkg", "Contracts.CSharp 0.1.0")]
+    [DataRow("csharp", "RaC.Sdk.0.1.0-local.20261216003742.nupkg", "RaC.Sdk 0.1.0-local.20261216003742")]
     public void APackageInOneFileKeepsItsName(string target, string file, string expected)
     {
         using var workspace = new TestWorkspace();
@@ -174,10 +176,11 @@ public sealed class RegistryTests
     }
 
     [TestMethod]
-    public void EveryLanguageBesideCSharpHasItsOwnRegistry()
+    public void EveryLanguageHasItsOwnRegistry()
     {
         var registries = Target.All.Where(target => target.Registry != null).ToDictionary(target => target.Name, target => target.Registry!);
-        CollectionAssert.AreEquivalent(new[] { "typescript", "php", "python", "rust", "powershell" }, registries.Keys);
+        // rac itself publishes through its build: Registries/.nuget/Publish.targets.
+        CollectionAssert.AreEquivalent(new[] { "csharp", "typescript", "php", "python", "rust", "powershell" }, registries.Keys);
         CollectionAssert.AllItemsAreUnique(registries.Values.Select(spec => spec.Folder).ToArray());
         foreach (var (target, spec) in registries)
         {

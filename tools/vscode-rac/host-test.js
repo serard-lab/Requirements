@@ -371,7 +371,125 @@ async function run() {
   const impact = vscode.window.activeTextEditor.document.getText();
   assert.ok(impact.includes('SAGA:TEST:AC-RETRY-001') && impact.includes('via resultOf'), impact);
   await vscode.commands.executeCommand('workbench.action.revertAndCloseActiveEditor');
+  await designs(api);
   console.log('RaC VS Code hover and definitions passed.');
   return 'Passed: gated Mermaid hover, diagram model, focus changes, live graph (typed relation in ' + latency +
-    ' ms), RaC output, diagnostics, unsaved edits, undo, refused stale edit, rename, stale results, layout, PHP Show and navigation, test navigation, definitions and impact.';
+    ' ms), RaC output, diagnostics, unsaved edits, undo, refused stale edit, rename, stale results, layout, PHP Show and navigation, test navigation, definitions and impact; design views, requirement trace, and the rename, type and multiplicity of a system feature, each applied as one edit and undone.';
+}
+
+// The design path on the Saga system of the modeling tests: rac design serve derives it, and each design command runs as
+// a user runs it, with the input box, the confirmation and the pick answered here. Nothing is saved.
+async function designs(api) {
+  const folder = vscode.workspace.workspaceFolders[0].uri;
+  const models = vscode.Uri.joinPath(folder, 'tests/RaC.Modeling.Tests/Fixtures/Saga/models');
+  const messages = await vscode.workspace.openTextDocument(vscode.Uri.joinPath(models, 'system/SagaMessages.sysml'));
+  const system = await vscode.workspace.openTextDocument(vscode.Uri.joinPath(models, 'system/Saga.sysml'));
+  const original = messages.getText();
+  const {window} = vscode;
+  const stubbed = {showInputBox: window.showInputBox, showInformationMessage: window.showInformationMessage, showQuickPick: window.showQuickPick,
+    showWarningMessage: window.showWarningMessage, showErrorMessage: window.showErrorMessage};
+  const said = [];
+  let answer;
+  let picked;
+  window.showInputBox = async () => answer;
+  window.showInformationMessage = async (message, ...rest) => {
+    said.push(message);
+    return rest.includes('Apply') ? 'Apply' : undefined;
+  };
+  window.showWarningMessage = async message => { said.push('warning: ' + message); };
+  window.showErrorMessage = async message => { said.push('error: ' + message); };
+  window.showQuickPick = async (items, options) => {
+    picked = {title: options?.title, item: (await items)[0]};
+    return picked.item;
+  };
+  const wait = async (what, test, seconds = 30) => {
+    for (let i = 0; i < seconds * 10; i++) {
+      if (await test()) return;
+      await new Promise(resolve => setTimeout(resolve, 100));
+    }
+    assert.fail('Timed out: ' + what + '. RaC said: ' + said.join(' | '));
+  };
+  const at = async (document, text, offset = 0) => {
+    const editor = await window.showTextDocument(document, {viewColumn: vscode.ViewColumn.One, preview: false});
+    const position = document.positionAt(document.getText().indexOf(text) + offset);
+    editor.selection = new vscode.Selection(position, position);
+  };
+  // The texts of the diagram that is open, as the GLSP server last built it.
+  const drawn = () => {
+    const editor = api.diagrams;
+    const texts = [];
+    const walk = element => { if (element.text !== undefined) texts.push(element.text); (element.children ?? []).forEach(walk); };
+    const model = editor.diagram && editor.host.models.get(editor.diagram.client);
+    if (model) walk(model);
+    return texts;
+  };
+  // One edit of the attribute attempt of RequestPayment, applied, then taken back by one undo.
+  const edit = async (command, value, expected, row) => {
+    await at(messages, 'attribute attempt : Integer', 'attribute '.length + 1);
+    answer = value;
+    const version = messages.version;
+    await vscode.commands.executeCommand(command);
+    await wait(command + ' applied', () => messages.version > version && messages.getText().includes(expected));
+    // The diagram draws the classes again from the unsaved text.
+    await wait(command + ' drawn', () => drawn().includes(row));
+    assert.equal(system.isDirty, false, command + ' changed only SagaMessages.sysml');
+    await window.showTextDocument(messages, {viewColumn: vscode.ViewColumn.One, preview: false});
+    await vscode.commands.executeCommand('undo');
+    await wait(command + ' undone', () => messages.getText() === original);
+  };
+  // The design server runs where the RaC server of this run does.
+  const config = vscode.workspace.getConfiguration('rac');
+  const server = config.inspect('server').globalValue;
+  await config.update('server', process.env.RAC_SERVER ?? 'host', vscode.ConfigurationTarget.Global);
+  try {
+    const session = await api.design.session(vscode.Uri.joinPath(models, 'plans.yaml').fsPath);
+    // In the container, rac is built before it serves.
+    await wait('designs derived', () => session.state?.views?.length > 0, process.env.RAC_SERVER === 'container' ? 1200 : 60);
+
+    await vscode.commands.executeCommand('rac.designViews');
+    await wait('design views open', () => window.tabGroups.all.flatMap(group => group.tabs).some(tab => tab.label === 'RaC Designs'));
+
+    await at(system, "requirement <'REQ-006'> retryRejectedPaymentOnce", "requirement <'REQ-006'> ".length + 2);
+    await vscode.commands.executeCommand('rac.designTrace');
+    await wait('trace picked', () => picked);
+    assert.match(picked.title, /^RaC · Trace of SAGA:REQ-006/);
+    await wait('trace opened', () => window.activeTextEditor?.document.uri.fsPath.toLowerCase() === vscode.Uri.parse(picked.item.item.location.uri).fsPath.toLowerCase());
+
+    // The classes that hold RequestPayment, drawn by the diagram editor.
+    const classes = session.state.views.find(view => view.graph?.nodes.some(node => node.name === 'RequestPayment'));
+    assert.ok(classes, session.state.views.map(view => view.name).join(', '));
+    await vscode.commands.executeCommand('rac.designDiagram', classes.name);
+    await wait('design view drawn', () => drawn().includes('RequestPayment') && drawn().includes('attempt : Integer'));
+
+    await edit('rac.designMultiplicity', '0..1', 'attribute attempt : Integer [0..1] {', 'attempt : Integer?');
+    await edit('rac.designRetype', 'String', 'attribute attempt : String {', 'attempt : String');
+    await edit('rac.designRename', 'tries', 'attribute tries : Integer {', 'tries : Integer');
+    assert.ok(said.includes('Give attempt the multiplicity [0..1]') && said.includes('Type attempt by String') && said.includes('Rename attempt to tries'), said.join(' | '));
+
+    // A proposal that the text no longer gives is not applied.
+    await at(messages, 'attribute attempt : Integer', 'attribute '.length + 1);
+    answer = '1..*';
+    window.showInformationMessage = async (message, ...rest) => {
+      said.push(message);
+      if (!rest.includes('Apply')) return;
+      const editor = await window.showTextDocument(messages, {viewColumn: vscode.ViewColumn.One, preview: false});
+      await editor.edit(builder => builder.insert(new vscode.Position(0, 0), '// A change in between.\n'));
+      // The server derives the new text a moment after the change.
+      await new Promise(resolve => setTimeout(resolve, 1500));
+      return 'Apply';
+    };
+    await vscode.commands.executeCommand('rac.designMultiplicity');
+    await wait('stale proposal refused', () => said.some(message => message.startsWith('warning: Nothing was changed.')));
+    assert.ok(!messages.getText().includes('[1..*]'));
+    assert.ok(!said.some(message => message.startsWith('error: ')), said.join(' | '));
+  } finally {
+    Object.assign(window, stubbed);
+    await config.update('server', server, vscode.ConfigurationTarget.Global);
+    api.diagrams.diagram?.panel.dispose();
+    for (const document of [messages, system])
+      if (document.isDirty) {
+        await window.showTextDocument(document);
+        await vscode.commands.executeCommand('workbench.action.files.revert');
+      }
+  }
 }

@@ -1,0 +1,10 @@
+{
+  "name": "rac-python-rename",
+  "version": "1.0.0",
+  "description": "The language server of pyright, whose rename rac design patch runs on Python sources.",
+  "private": true,
+  "license": "MIT",
+  "dependencies": {
+    "pyright": "1.1.414"
+  }
+}
