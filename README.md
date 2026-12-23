@@ -29,16 +29,16 @@ Requirements as Code (RaC) puts the business rule, its rationale and its relatio
 
 ```mermaid
 flowchart TD
-    I["Intent · Recover from transient declines"] --> R["REQ_006 · Retry once when enabled"]
-    R -->|satisfied by| F["Payment retry feature"]
-    F -->|bound operation| O["OrderSaga.Handle"]
-    F -->|acceptance criterion| C["Ignore stale rejections"]
-    C -->|linked test| T["StaleRejectionCannotCancelRetry"]
+    I["Intent · Recover from transient declines"] -->|motivates| R["REQ_006 · Retry once when enabled"]
+    R -->|is satisfied by| F["Payment retry feature"]
+    F -->|is bound to| O["OrderSaga.Handle"]
+    F -->|has criterion| C["Ignore stale rejections"]
+    C -->|is verified by| T["StaleRejectionCannotCancelRetry"]
     T -->|calls| O
-    T -->|run produces| E["Recorded test result"]
-    E --> X["Generated cases"]
-    E --> Y["Statement coverage"]
-    E --> Z["Mutation results"]
+    T -->|produces| E["Recorded test result"]
+    E -->|reports outcomes for| X["Generated cases"]
+    E -->|records| Y["Statement coverage"]
+    E -->|lists| Z["Mutation results"]
 ```
 
 The [reverse path](#from-evidence-back-to-intent) starts with a result and asks which promise is at risk. [See how AI can assist at each step](#review-a-change-with-ai).
@@ -146,14 +146,14 @@ A survivor deserves investigation. A reservation test may have no reason to catc
 
 ```mermaid
 flowchart TD
-    M["Mutation detected · Retry twice"] --> A["Expected stock release, got payment attempt 3"]
-    A -->|which test caught it?| T["StaleRejectionCannotCancelRetry"]
-    T -->|typed test ID| C["AC_RETRY_002 · Ignore stale rejections"]
-    T -->|operation exercised| O["OrderSaga.Handle"]
-    C --> F["Payment retry feature"]
-    O --> F
-    F -->|which rule applies?| R["REQ_006 · Retry once when enabled"]
-    R -->|why?| I["Some rejections are transient"]
+    M["Retry twice mutant"] -->|is detected by| A["Assertion failure · Expected stock release, got attempt 3"]
+    A -->|occurs in| T["StaleRejectionCannotCancelRetry"]
+    T -->|verifies| C["AC_RETRY_002 · Ignore stale rejections"]
+    T -->|exercises| O["OrderSaga.Handle"]
+    C -->|belongs to| F["Payment retry feature"]
+    O -->|is bound to| F
+    F -->|satisfies| R["REQ_006 · Retry once when enabled"]
+    R -->|is motivated by| I["Transient payment declines"]
 ```
 
 A detected mutation means the test caught a deliberately introduced defect. If the same assertion fails on the unchanged product, inspect the run revision, the retry switch and the event sequence. The original intent explains why retries exist. The requirement sets the limit.
@@ -185,20 +185,20 @@ Solid arrows follow the work from intent to evidence. Dotted arrows show what yo
 
 ```mermaid
 flowchart TD
-    I["Intent"] --> R["Requirement"]
-    R --> F["Feature"]
-    F --> C["Acceptance criteria"]
-    C --> O["Implementation"]
-    O --> T["Tests"]
-    T --> E["Evidence"]
-    I -.-> AI1["Clarify who may retry and why"]
-    R -.-> AI2["Draft the limit and its scope"]
-    F -.-> AI3["Find switches and dependencies"]
-    C -.-> AI4["Propose examples and invariants"]
-    O -.-> AI5["Suggest a change to the handler"]
-    T -.-> AI6["Generate edge cases and mutations"]
-    E -.-> AI7["Explain failures and surviving mutants"]
-    E -->|missing case| C
+    I["Intent"] -->|motivates| R["Requirement"]
+    R -->|is satisfied by| F["Feature"]
+    F -->|defines| C["Acceptance criteria"]
+    C -->|guide| O["Implementation"]
+    O -->|is exercised by| T["Tests"]
+    T -->|produce| E["Evidence"]
+    I -.->|AI clarifies| AI1["Who may retry and why"]
+    R -.->|AI drafts| AI2["The retry limit and its scope"]
+    F -.->|AI identifies| AI3["Switches and dependencies"]
+    C -.->|AI proposes| AI4["Examples and invariants"]
+    O -.->|AI suggests| AI5["A handler change"]
+    T -.->|AI generates| AI6["Edge cases and mutations"]
+    E -.->|AI analyzes| AI7["Failures and surviving mutants"]
+    E -->|reveals gaps in| C
 ```
 
 **Who decides?** The product owner validates the rule, engineers review the patch, and the runner records what happened. An AI summary should link to the run it describes.
@@ -411,52 +411,60 @@ An npm package must hold compiled JavaScript, because Node loads no TypeScript f
 
 ## Project references
 
-Every solid arrow means “references”. The dotted one is a package reference. The graph is acyclic.
+Read each arrow as a sentence. For example, `Saga.Tests` **exercises** `Saga.CSharp`. These views group related projects and show selected direct dependencies. Dotted arrows identify package dependencies.
+
+### Checks and product code
 
 ```mermaid
-flowchart LR
-    Checks[RaC.Checks] --> BR[Builder.Rac]
-    Checks --> Compiler[RaC.Compiler]
-    Compiler --> Graph[RaC.Graph]
-    Compiler --> SDK[RaC.Sdk]
-    CLI[RaC.Cli] --> Graph
-    CLI --> Toolchain[RaC.Toolchain]
-    CLI --> Modeling[RaC.Modeling]
-    CLI --> TCS & TPH & TPS & TPY & TRS & TTS
-    Modeling --> Compiler
-    Modeling --> Scaffold
-    Modeling --> TCS
-    SCT --> Modeling
-    SCT --> BR
-    SCT --> SR
-    TT[RaC.Toolchain.Tests] --> Toolchain
-    Scaffold[RaC.Scaffold] --> Files[RaC.Scaffold.Files]
-    TTS[RaC.Templates.TypeScript] --> Scaffold
-    TCS[RaC.Templates.CSharp] --> Scaffold
-    TPH[RaC.Templates.PHP] --> Scaffold
-    TPS[RaC.Templates.PowerShell] --> Scaffold
-    TPY[RaC.Templates.Python] --> Scaffold
-    TRS[RaC.Templates.Rust] --> Scaffold
-    SCT[RaC.Scaffold.Tests] --> TTS
-    SCT --> TCS
-    SCT --> TPH
-    SCT --> TPS
-    SCT --> TPY
-    SCT --> TRS
-    SCT --> RR
-    Checks --> RR[Result.Rac]
-    Checks --> SR[Saga.Rac]
-    Checks --> ST[Saga.Tests]
-    ST --> SR
-    ST --> S
-    BR --> B[Builder.CSharp]
-    B -. package .-> R[Result.CSharp]
-    RR --> R
-    SR --> S[Saga.CSharp]
-    BR --> SDK[RaC.Sdk]
-    RR --> SDK
-    SR --> SDK
+flowchart TD
+    Run["RaC.Checks"] -->|runs checks through| Compiler["RaC.Compiler"]
+    Run -->|loads| Specs["Builder.Rac, Result.Rac and Saga.Rac"]
+    Run -->|scores tests from| Tests["Saga.Tests"]
+    Tests -->|references criteria in| Saga["Saga.Rac"]
+    Tests -->|exercises| Product["Saga.CSharp"]
+    Saga -->|specifies| Product
+    Specs -->|use types from| SDK["RaC.Sdk"]
+    Compiler -->|uses types from| SDK
 ```
+
+### Example specifications and packaging
+
+```mermaid
+flowchart TD
+    BR["Builder.Rac"] -->|specifies| B["Builder.CSharp"]
+    BR -->|loads as an analyzer| G["Builder.CSharp.Generator"]
+    B -->|packages| G
+    B -.->|consumes via NuGet| R["Result.CSharp"]
+    RR["Result.Rac"] -->|specifies| R
+    SR["Saga.Rac"] -->|specifies| S["Saga.CSharp"]
+```
+
+### CLI, analysis and scaffolding
+
+The template group covers C#, PHP, PowerShell, Python, Rust and TypeScript. The PowerShell pack also references the C# pack.
+
+```mermaid
+flowchart TD
+    CLI["RaC.Cli"] -->|uses| Model["RaC.Modeling"]
+    CLI -->|loads| Packs["Six language template packs"]
+    CLI -->|invokes| Tools["RaC.Toolchain"]
+    TT["RaC.Toolchain.Tests"] -->|tests| Tools
+    ST["RaC.Scaffold.Tests"] -->|tests| Packs
+    ST -->|exercises| Model
+    Model -->|compiles specifications with| Compiler["RaC.Compiler"]
+    Model -->|uses| Scaffold["RaC.Scaffold"]
+    Packs -->|depend on| Scaffold
+    Scaffold -->|uses file types from| Files["RaC.Scaffold.Files"]
+    Compiler -->|reads source through| Front["RaC.Frontend"]
+    Compiler -->|uses| Graph["RaC.Graph"]
+    Front -->|builds| Graph
+```
+
+Other direct references include the following.
+
+- [RaC.Cli](src/RaC.Cli/RaC.Cli.csproj) also references RaC.Graph, RaC.Frontend, RaC.Frontend.Exchange and RaC.Modeling.Design.
+- [RaC.Modeling](src/RaC.Modeling/RaC.Modeling.csproj) also references the C# template pack.
+- [RaC.Scaffold.Tests](tests/RaC.Scaffold.Tests/RaC.Scaffold.Tests.csproj) also references RaC.Scaffold, the three example specifications and Builder.CSharp.Generator.
 
 | Product | Native specification | Requirements and criterion descriptions |
 | --- | --- | --- |
