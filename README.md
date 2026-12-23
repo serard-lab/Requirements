@@ -1,6 +1,246 @@
 # Requirements as Code
 
-Open [RaC.slnx](RaC.slnx) with the .NET 11 SDK and both .NET 10 and 11 runtimes and targeting packs installed. The test project uses MSTest and Microsoft.NET.Test.Sdk from NuGet.
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="assets/requirements-as-code-dark.webp">
+  <img src="assets/requirements-as-code-light.webp" width="100%" alt="From intent to evidence. AI can help clarify needs, define criteria, implement code and analyze test results.">
+</picture>
+
+**Write requirements in C#. Navigate them in your IDE. Review them in Git. Trace them to running code and test results.**
+
+A customer asks, *“If my payment is declined twice, will you try to charge me a third time?”* Where would you look for the answer? How would you check that the next release still gives the same answer?
+
+Requirements as Code (RaC) puts the business rule, its rationale and its relationships in source control. A requirement is a **real C# type**. A feature references that type. A specification binds the feature to a real method. Acceptance checks exercise the product, and tests link back to criteria. You can follow those links in either direction.
+
+[Follow the links](#from-intent-to-evidence) · [Review with AI](#review-a-change-with-ai) · [Try it locally](#try-it-locally) · [Read the code](#a-requirement-is-a-c-type) · [Explore the evidence](#would-your-tests-catch-the-wrong-behavior) · [Evaluate RaC with your team](#run-a-pilot) · [Technical reference](#technical-reference)
+
+## What changes for your team?
+
+| If you… | Start with a question | What RaC gives you |
+| --- | --- | --- |
+| Write code | “What could I break if I change this method?” | Navigate from a bound operation to features, requirements and related checks in VS Code. |
+| Review a pull request | “Did we change the rule, or just its implementation?” | Review the requirement, rationale, feature switch and tests in the same diff. |
+| Own product behavior | “Who asked for this, and when does it apply?” | Read the statement, source, priority and applicability together. Inspect examples with engineering. |
+| Lead QA or a release | “Would our tests notice a regression?” | Inspect test outcomes, generated cases, missed statements and surviving mutations in the Saga example. |
+| Manage a platform or portfolio | “Do our implementations follow the same contract?” | Scaffold language-specific workspaces from one specification and compare behavior against shared criteria. |
+
+## From intent to evidence
+
+**What tells us the product does what we promised?** Start with the reason for the rule. Follow two paths from the feature. One identifies the code responsible for the behavior. The other defines how to check it. They meet when a test calls the product.
+
+```mermaid
+flowchart TD
+    I["Intent · Recover from transient declines"] --> R["REQ_006 · Retry once when enabled"]
+    R -->|satisfied by| F["Payment retry feature"]
+    F -->|bound operation| O["OrderSaga.Handle"]
+    F -->|acceptance criterion| C["Ignore stale rejections"]
+    C -->|linked test| T["StaleRejectionCannotCancelRetry"]
+    T -->|calls| O
+    T -->|run produces| E["Recorded test result"]
+    E --> X["Generated cases"]
+    E --> Y["Statement coverage"]
+    E --> Z["Mutation results"]
+```
+
+The [reverse path](#from-evidence-back-to-intent) starts with a result and asks which promise is at risk. [See how AI can assist at each step](#review-a-change-with-ai).
+
+## A requirement is a C# type
+
+Here is the complete [payment retry requirement](examples/Saga/Saga.Rac/Saga.Requirements.cs). The statement is written for people. The type and its references give the compiler, IDE and analysis tools something they can resolve.
+
+```csharp
+public sealed class REQ_006_Retry_Rejected_Payment_Once : FunctionalRequirement
+{
+    public override string Statement => "Where payment retry is enabled, the system shall retry once before treating rejection as final.";
+
+    public override Intent Intent => new(
+        Why: "Some rejections are transient.",
+        When: "The first payment attempt is rejected",
+        Where: "Orders with payment retry enabled",
+        How: "Check for one retry and no premature cancellation.");
+
+    public override Classification Classification => new(Level.Software, Priority.Could);
+    public override ImmutableArray<Source> Sources => [new(Origin.Stakeholder, "Payments product")];
+    public override Applicability Applicability => Applicability.When<RetrySwitch>();
+}
+```
+
+Change the wording and Git shows the exact diff. Change the applicability and reviewers can see which orders the rule covers. Delete a referenced type and the compiler points to the broken references. A change from “once” to “twice” in the sentence alone still needs human review and a corresponding change to the checks.
+
+### Follow the rule into production code
+
+The [Saga specification](examples/Saga/Saga.Rac/Saga.Specification.cs) declares which requirements a feature satisfies, what it depends on and which switch controls it.
+
+```csharp
+public sealed class FEAT_PAYMENT_RETRY : Feature, IRequires<FEAT_COMPENSATION>, IControlledBy<RetrySwitch>,
+    ISatisfies<REQ_006_Retry_Rejected_Payment_Once>,
+    ISatisfies<REQ_005_Request_Payment_Once_Per_Attempt>,
+    ISatisfies<REQ_002_Commit_Each_Effect_Once>
+{
+    public override string Title => "Retry a rejected payment once";
+}
+```
+
+The same specification binds the feature to [`OrderSaga.Handle`](examples/Saga/Saga.CSharp/OrderSaga.cs) through a typed expression. The binding captures the method without calling it.
+
+```csharp
+Operation.Bind((OrderSaga saga, IEvent message) => saga.Handle(message))
+    .For<FEAT_RESERVATION>().For<FEAT_COMPENSATION>().For<FEAT_PAYMENT_RETRY>()
+```
+
+Use **Go to Definition**, **Find All References**, completion and rename refactoring as you would with other C# symbols. If a method signature changes incompatibly, the binding fails to compile. Review derived external IDs when renaming operations. [Identity and bindings](#identity-and-bindings) explains which identifiers remain stable.
+
+### Follow a test back to its criterion
+
+The [MSTest fixture](tests/Saga.Tests/OrderSagaRetryTests.cs) uses a typed attribute to connect a test to an acceptance criterion. Here is the full test for late rejection events.
+
+```csharp
+[TestMethod, Id(typeof(AC_RETRY_002_Ignore_Stale_Rejections))]
+public void StaleRejectionCannotCancelRetry()
+{
+    var id = Input.Order;
+    var saga = new OrderSaga(id, RetryEnabled);
+    saga.Handle(new OrderPlaced(id, "placed"));
+    saga.Handle(new StockReserved(id, "ready"));
+    Assert.AreEqual(new RequestPayment(id, 2), saga.Handle(new PaymentRejected(id, "first", 1)));
+    foreach (var noise in Input.Noise) Assert.IsNull(saga.Handle(noise));
+    for (var i = 0; i < Input.Repeats; i++)
+        Assert.IsNull(saga.Handle(new PaymentRejected(id, $"late-{i}", 1)));
+    Assert.IsNull(saga.Handle(new StockReleased(id)));
+    Assert.AreEqual(new ReleaseStock(id), saga.Handle(new PaymentRejected(id, "second", 2)));
+    Assert.AreEqual(new OrderCancelled(id), saga.Handle(new StockReleased(id)));
+}
+```
+
+The first rejection triggers attempt two. Late duplicates of the first rejection must have no effect. If attempt two fails, the saga must request stock release. Only after the stock is released may the order be cancelled.
+
+The runner imports the MSTest result from TRX. [RaC Links for VS Code](tools/vscode-rac/README.md) lets you open the test declaration or inspect the recorded result. The source graph updates as you edit. Rerun the checks to refresh the evidence.
+
+## Would your tests catch the wrong behavior?
+
+Imagine a suite that exercises every statement in the payment handler. It can reach the retry path with retries enabled and the stock release path with retries disabled. **Even 100% statement coverage can miss a third payment attempt.**
+
+One of the [eight mutations in this repository](tests/RaC.Checks/SagaMutations.cs) makes exactly that mistake.
+
+```diff
+- if (context.PaymentRetry && attempt == 1)
++ if (context.PaymentRetry && attempt <= 2)
+```
+
+On the second rejection, the mutant emits `RequestPayment(id, 3)`. The test above expects `ReleaseStock(id)`. That assertion is what detects the regression. You can point to the business rule, the defective condition and the specific observation that distinguishes them.
+
+| Technique | Question it answers | How the C# Saga example uses it |
+| --- | --- | --- |
+| Example tests | Does a known sequence produce the expected commands? | Replay a payment rejection and check the next command. |
+| Fuzz testing | What happens with unusual inputs? | Generate 256 cases per scored method with seed `1729`, including boundary strings and extreme attempt numbers. |
+| Property-based testing | What must remain true as inputs vary? | Exercise 128 combinations per method across four order IDs and 0–31 repetitions. Stale events must leave the active attempt intact. |
+| Statement coverage | Which parts of the implementation ran? | Report statements reached and missed lines for each scored method. |
+| Mutation testing | Which deliberate faults can this test detect? | Replay cases against eight single-edit variants compiled in memory. Inspect survivors by name. |
+
+These measurements belong to the Saga harness. It mutates **product code** and generates **test inputs**. You can also test your own specification logic as ordinary C# or introduce a deliberate rule change during review. RaC does not automatically mutate natural-language statements or infer whether they are correct.
+
+A survivor deserves investigation. A reservation test may have no reason to catch a cancellation defect. Check whether **any relevant test** detects the change before treating it as a gap. [See the scoring rules](#fuzz-property-coverage-and-mutation-scores).
+
+## From evidence back to intent
+
+**Why does this mutation matter?** Start with the “retry twice” variant. The failing assertion tells you which command changed. Follow the test and the operation back to the rule before deciding what to fix.
+
+```mermaid
+flowchart TD
+    M["Mutation detected · Retry twice"] --> A["Expected stock release, got payment attempt 3"]
+    A -->|which test caught it?| T["StaleRejectionCannotCancelRetry"]
+    T -->|typed test ID| C["AC_RETRY_002 · Ignore stale rejections"]
+    T -->|operation exercised| O["OrderSaga.Handle"]
+    C --> F["Payment retry feature"]
+    O --> F
+    F -->|which rule applies?| R["REQ_006 · Retry once when enabled"]
+    R -->|why?| I["Some rejections are transient"]
+```
+
+A detected mutation means the test caught a deliberately introduced defect. If the same assertion fails on the unchanged product, inspect the run revision, the retry switch and the event sequence. The original intent explains why retries exist. The requirement sets the limit.
+
+## Try it locally
+
+With Git, Docker or Podman, and PowerShell installed, run the following from a terminal. The container route keeps .NET and Node off the host. Use a trusted checkout because checks execute code.
+
+```powershell
+git clone https://github.com/serard-lab/Requirements.git
+cd Requirements
+./scripts/Initialize-Rac.ps1
+.rac/bin/rac doctor
+.rac/bin/rac test
+```
+
+On a POSIX shell, replace the initialization line with `sh scripts/initialize-rac.sh`. For a native .NET build, see [Build and run](#build-and-run).
+
+1. Inspect `.rac/trace.net10.0.json` or `.rac/trace.net11.0.json` for the execution snapshot.
+2. With [RaC Links](tools/vscode-rac/README.md) installed, open [Saga.Specification.cs](examples/Saga/Saga.Rac/Saga.Specification.cs) and explore `FEAT_PAYMENT_RETRY`.
+3. Follow the links to the requirement and the bound operation. Open **RaC: Show Related Symbols and Evidence** and inspect the results for the retry tests.
+4. Run **RaC: Show Change Impact** before changing a rule. After an edit, rebuild and rerun. The diagram can flag evidence produced against different code.
+
+**What to expect:** the sample intentionally leaves six obligations pending per framework. They cover latency in a reference environment, recovery after a crash and independent replay in two configurations. A successful default run can still contain pending work. [Read the evidence boundaries](#what-the-checks-establish).
+
+## Review a change with AI
+
+Solid arrows follow the work from intent to evidence. Dotted arrows show what you can ask an AI assistant to do at each step. The feedback loop starts when the evidence exposes a gap.
+
+```mermaid
+flowchart TD
+    I["Intent"] --> R["Requirement"]
+    R --> F["Feature"]
+    F --> C["Acceptance criteria"]
+    C --> O["Implementation"]
+    O --> T["Tests"]
+    T --> E["Evidence"]
+    I -.-> AI1["Clarify who may retry and why"]
+    R -.-> AI2["Draft the limit and its scope"]
+    F -.-> AI3["Find switches and dependencies"]
+    C -.-> AI4["Propose examples and invariants"]
+    O -.-> AI5["Suggest a change to the handler"]
+    T -.-> AI6["Generate edge cases and mutations"]
+    E -.-> AI7["Explain failures and surviving mutants"]
+    E -->|missing case| C
+```
+
+**Who decides?** The product owner validates the rule, engineers review the patch, and the runner records what happened. An AI summary should link to the run it describes.
+
+Suppose product management proposes a second retry. Give a coding agent a question it can investigate against the repository before it writes a patch.
+
+> Start at `REQ_006_Retry_Rejected_Payment_Once`. Trace the feature switch, bound operation, criteria and tests. List the assumptions that depend on the retry limit. Propose a failing test for a third rejection. Explain what happens to stock release and cancellation. Cite files and symbols. Flag any question the product owner must answer. Do not edit the code yet.
+
+A reviewer can now check the proposed impact against the graph. The product owner decides whether the limit applies per order or per payment method. Once the team agrees, update the statement and criteria, demonstrate the failing case, implement the change and rerun the checks.
+
+Review the mutation set too. The old “retry twice” mutant may now describe the intended behavior. Replace it with a fault that violates the new limit. This is why the specification, tests and mutation policy belong in the same review.
+
+This workflow works with the coding assistant you choose. The repository provides the typed context and executable checks. The team owns the decision and verifies any generated changes.
+
+## Run a pilot
+
+Pick **one rule with a history of regressions**. Keep the existing backlog and link its decision record from the specification. Start with the smallest behavior your team can observe.
+
+| Stage | What to do | What to bring to review |
+| --- | --- | --- |
+| Establish a baseline | Ask someone outside the feature team to find the rule, the implementation and the last test run. | Time taken, missing links and unanswered questions. |
+| Model the rule | Capture its intent, source and scope. Bind a feature to an existing operation. | A pull request the product owner and developer can read together. |
+| Challenge the tests | Add one representative case, one invariant and one deliberate defect. | The assertion that catches the defect, or a gap to fix. |
+| Evaluate the result | Repeat the original lookup and review the maintenance effort. | Time to trace a change, stale or missing results, and cost of keeping links current. |
+
+### For engineering leaders and assurance teams
+
+- **Change control.** Use Git history, pull requests and release tags to reconstruct when a rule changed and who reviewed it. Preserve the relevant CI results alongside the release revision under your retention policy.
+- **Release decisions.** Separate failed checks from pending obligations. The optional `--require-complete` flag rejects pending checks too. Local JSON snapshots are unsigned. Apply your own access, retention and approval controls where formal evidence is required.
+- **Production dependencies.** Keep specifications and test tooling in separate projects. The sample build checks product references so the application can ship independently of RaC.
+- **Multiple languages.** Author the specification in C#. [Scaffold workspaces](#scaffold-a-workspace-in-another-language) for Rust, TypeScript, Python, PHP and PowerShell. Teams implement the generated stubs and tests in each language. Compare the behavior against the same criteria.
+- **Adoption cost.** Typed links need maintenance. Start where ambiguity or regression risk justifies that effort. Keep exploratory product discussions in the tools your team already uses.
+
+## Technical reference
+
+| Task | Guide |
+| --- | --- |
+| Run locally or in CI | [Native build](#build-and-run) · [Containers](#build-and-check-in-a-container) · [Workflows](#continuous-integration) |
+| Understand the model | [Project references](#project-references) · [Identity and bindings](#identity-and-bindings) |
+| Navigate the code | [Query the graph](#query-the-graph) · [VS Code](#follow-a-feature-in-vs-code) |
+| Interpret results | [Scoring](#fuzz-property-coverage-and-mutation-scores) · [Scope and limitations](#what-the-checks-establish) |
+| Extend or distribute | [Scaffolding](#scaffold-a-workspace-in-another-language) · [Package registries](#package-registries) · [License](#license) |
 
 ## Build and run
 
@@ -118,203 +358,11 @@ Each refuses a product that it cannot write, such as a Rust trait with a generic
 
 TypeScript has no value equality. Vitest's `toEqual` compares the enumerable properties of two objects, and `#private` fields are not among them, so two different objects whose state is private compare equal. Give such a type an `equals` method and compare with it, as [Result](examples/Result/Result.TypeScript/packages/result/src/validated-result.ts) does.
 
-## Design a system before its programs
-
-`rac design` starts from a system that exists only in SysML v2 text. It splits the system into software plans, derives one UML design per plan, and generates a product from an accepted design. It needs no specification and no code: [PLAN.RAC.MODELING.md](PLAN.RAC.MODELING.md) describes the whole path, and this section says what exists today.
-
-A system workspace holds a manifest next to the system, as [the Saga fixture](tests/RaC.Modeling.Tests/Fixtures/Saga/models/plans.yaml) does:
-
-```yaml
-schema: 1
-system: system/Saga.sysml
-libraries:
-  - path: lib/Rac.sysml
-    sha256: 8f7f19db8138947db6985d9b0406ca9aecded854681239f3e0a51c4690a76768
-external: [part-inventory]            # another team's: a boundary in the designs, and no project
-packages:
-  - id: contracts
-    name: Contracts
-    items: [item-request-payment, item-payment-rejected]
-plans:
-  - id: orders
-    name: Orders
-    usage: part-orders
-    imports: [contracts]
-    targets: [csharp, rust, typescript]
-    realization: component            # the component is its own class
-```
-
-Every ID is a persistent ID that the system gives with `@Id { id = "part-orders"; }`, the metadata of the [Rac library](src/RaC.Interchange.Sysml/Library/Rac.sysml). A name can change, an ID cannot. The allocations themselves stay in SysML: the manifest only groups their targets. [rac-plans.schema.json](meta/rac-plans.schema.json) describes the file.
-
-```powershell
-rac design check models/plans.yaml                       # reads, allocates and derives in memory; says what blocks
-rac design derive models/plans.yaml --diff               # what the designs change since the accepted baseline, and a token
-rac design apply models/plans.yaml --proposal <token>    # writes .rac/models and models/baseline.json
-rac design generate models/plans.yaml --plan Orders --target csharp --diff
-rac design apply models/plans.yaml --proposal <token>    # writes Contracts.CSharp and Orders.CSharp
-rac design inspect models/plans.yaml --from csharp --plan Orders --diff
-rac design apply models/plans.yaml --proposal <token>    # changes the system text or the refinement of Orders, derives and accepts
-```
-
-Every command but `apply` only reads files. A preview ends with a token that names the operation, the selection and a digest of the inputs and of what is proposed. `apply` computes the proposal again and writes nothing when it is no longer the one that was reviewed. The exit code is 0 for a clean result, 1 for pending changes, 2 for invalid inputs and 3 for conflicts. `--json` gives the same answer to a program.
-
-| Step | What it does |
-| --- | --- |
-| Read | [RaC.Interchange.Sysml](src/RaC.Interchange.Sysml/SUPPORT.md) reads a subset of SysML v2 text and locates every error. What is outside the subset stays in the source and is reported. |
-| Allocate | Each part usage is software of one plan, external or deferred. Each flow needs exactly one provider, each allocated action a binding (`Rac::Call` or `Rac::Message`), and each item that two plans exchange one owner, which both import. A missing or a competing owner blocks everything, and an output that nothing consumes is a warning. |
-| Derive | One [UML resource](src/RaC.Interchange.Uml/SUPPORT.md) per plan and per shared package, under `.rac/models`, with `trace.json`, `trace.md` and Mermaid views. Git ignores that folder: RaC makes it again from what is committed. |
-| Accept | `models/baseline.json` holds the facts that were accepted, the digests of the inputs and the IDs that were removed. Commit it. Without it, every element is a first binding to review. |
-| Generate | The plan and each shared package that it imports become workspaces of the target language (C#, PHP, PowerShell, Python, Rust or TypeScript): the types of the design without their bodies, and one failing test per verification case of the requirements that the plan realizes. A file of yours is never changed. |
-| Inspect | The C#, the PHP, the PowerShell, the Python, the Rust or the TypeScript of the plan and of its packages is read, without a build, and compared with its design and with what it last agreed with. A difference that a tested rule can take back is a proposal for the owner of the fact. Every other difference is a finding that names the decision. |
-
-A rename with the ID intact is one changed `name`, with the plans that use the element in the impact. Requirements stay in SysML: the trace names what realizes and what verifies each one. The operation that the system binds, such as `SAGA:OP-HANDLE`, is the one that the generated method throws with until someone writes it.
-
-Each language reads the packages of a plan from the `Registries` folder that `rac publish` fills, as the golden workspaces do. For C#, the plan binds version 0.1.0 of each package that it imports, and its `nuget.config` reads that package from `.rac/registry` of its workspace, where `rac test` copies `Registries/.nuget/feed` before each run:
-
-```powershell
-.rac/bin/rac publish --workspace Contracts.CSharp   # dotnet pack in the container, then fills Registries/.nuget/feed
-.rac/bin/rac test --workspace Orders.CSharp         # SAGA:AC-RETRY-001 fails until someone writes it
-```
-
-Without a container, pack the package into `.rac/registry` yourself and build with the .NET SDK of the computer, as [the script](scripts/Test-DesignGeneration.ps1) does by default: `dotnet pack Contracts.CSharp/Contracts.CSharp -c Release -o Orders.CSharp/.rac/registry`. Its `-Container` switch takes the first way.
-
-### Messages on the wire
-
-A shared package holds the messages that the plans exchange, so every language must write and read them the same way. Each generated package has a codec of its records of values (text, booleans, 32-bit integers and numbers): `_wire.py` in Python, `wire.ts` exported as `./wire` in TypeScript, `pub mod wire` with serde_json in Rust, the class `Wire` in PHP, and `Wire.g.cs` in C# and in the C# types of a PowerShell module. A message is one JSON object whose keys are its attribute names, such as `orderId`, in their order. A program refuses a text that is not an object, a missing key, a value of another type, and an integer that is not a whole number from -2³¹ to 2³¹-1 (`3.0` is the integer 3). It ignores a key that it does not know, so that a message can gain an attribute before every program reads it. RaC rewrites the codec. Inspection does not read it, since it is not part of the design.
-
-Examples go beside the manifest, in `models/payloads/<Message>/valid/*.json` and `invalid/*.json`, named in lower-case words joined by `-`. Each one becomes a test of the package in each language. A valid payload is decoded and encoded again, which must give the same JSON value as RaC's reference does. An invalid one must be refused. `rac design generate` checks each payload against the reference first: a valid one that breaks a rule, an invalid one that breaks none, or a name that a language cannot make a test of is an error, which blocks the generation. An inspection that proposes to change the type of a field warns about each payload that the new type contradicts: correct those payloads before you generate again.
-
-`scripts/Test-PayloadExchange.ps1` generates the package in the six languages from a copy of the fixture, runs the linters of each one, and runs its tests. All of them must pass. Every language then agrees with the same reference on the same payloads, so any two of them can exchange these messages. The script does not send a message between two running programs.
-
-### Behavior: states and scenarios
-
-A part definition can exhibit a state, and a verification case can tell its scenario as messages between the parts, in order:
-
-```sysml
-part def OrderCoordinator {
-    exhibit state retry : PaymentRetry { @Id { id = "order-coordinator-retry"; } }
-}
-state def PaymentRetry {
-    in paymentRetry : Boolean;
-    entry; then charging;
-    state charging;
-    state retrying;
-    transition retryOnce
-        first charging
-        accept rejection : PaymentRejected
-        if paymentRetry and rejection.attempt == 1
-        then retrying;
-}
-verification <'AC-RETRY-001'> retryOnlyOnce {
-    objective { verify retryRejectedPaymentOnce; }
-    message firstRejection of PaymentRejected from system.payments to system.orders;
-    message retry of RequestPayment from system.orders to system.payments;
-    first firstRejection then retry;
-}
-```
-
-The state becomes a UML state machine of the component, whose transitions are triggered by a call of the operation through which the component receives what they accept. A guard stays SysML text: RaC evaluates no expression. A transition that accepts what no port of the part receives blocks the plan. The scenario becomes an interaction in each plan that realizes a requirement that it verifies, with the messages in the order of the successions. The views gain `<Plan>.<State>.states.mmd` and `<Plan>.<scenario>.sequence.mmd`, and the trace lists the messages of each verification case. The verification case is still one pending test, which fails with its ID until someone writes it: RaC writes no test from a scenario. SysML2Tools agrees with RaC on the states, the transitions, their guards and the messages, and uml4net reads the state machine and the interactions.
-
-A state can say what it performs when it is entered, while it is in and when it is left, with one `entry action`, `do action` and `exit action`. An action definition orders its own actions with successions:
-
-```sysml
-action def AskAgain {
-    action countAttempt;
-    action requestPayment;
-    first countAttempt then requestPayment;
-}
-state def PaymentRetry {
-    state retrying {
-        entry action askAgain : AskAgain;
-        exit action note;
-    }
-}
-```
-
-Each action becomes an activity of its state in UML, which calls the activity of its action definition when one types it. That activity has an action for each action of the definition and a control flow for each succession, from an initial node to a final node. A definition with several actions and no succession gives a warning and no flow, since its text does not say their order. The views gain `<Plan>.<Action>.activity.mmd`, a flowchart, and the state diagram shows `entry / askAgain` in its state. Nothing of an activity reaches the code yet: what the code gets of it waits until a test says what it must do.
-
-### Take a change of the code back
-
-Once the code exists, people change it. `rac design inspect --from csharp --plan Orders`, `--from rust --plan Orders`, `--from php --plan Payments`, `--from powershell --plan Payments`, `--from python --plan Payments` or `--from typescript --plan Orders` reads the sources of Orders and of the packages that it imports, and tells what they ask of the design. Only public declarations are read: a private cache or the body of a method is not part of a design. Each difference is one finding, with the file and the line of the declaration:
-
-| Finding | When | What `apply` does |
-| --- | --- | --- |
-| `proposal` | Only the code changed, and a rule takes the change to the owner of the fact. | Writes it there. |
-| `out-of-sync` | The system changed, and the code still has what it agreed with before. | Nothing. The finding shows the change to make in the code. For C#, TypeScript and Python, `rac design patch` makes it. |
-| `conflict` | The system and the code both changed the same field, each its own way. | Nothing, for any finding, until one side gives way. Exit code 3. |
-| `ambiguous` | The difference has two readings, such as a field that is gone and another that is new. RaC never matches by name. | Nothing. The finding names the decision: give `--decide RequestPayment.Tries=rename` to `inspect`, then the same to `apply`, and the element takes the new name where the system declares it and keeps its ID. A new type that comes with the rename is a second proposal. |
-| `unmapped` | No rule takes the difference back: a new type of a shared package, a changed signature of an operation that the system allocates, a public field of a component class. | Nothing. The finding says where to make the change. |
-
-Five rules write, and each is tested on the Saga fixture:
-
-- **A public method added to the component class** becomes an operation in `models/design/Orders.design.uml`, the refinement file of the plan. It stays local to Orders. Nothing of it becomes an obligation of the system: only an explicit binding in SysML does that.
-- **A new public record or enumeration of a plan** becomes a data type or an enumeration of the same refinement file, with IDs such as `orders.design.order-note`. Generation writes it in every language as it writes the system's types. A change of it in the code gives it again, whole. A new type of a shared package stays a finding: the system owns what plans share.
-- **A new field of a value** of a shared package, such as `string? Currency`, becomes an attribute of the item in the system, on a line of its own before the `}` of the item, with the ID `request-payment-currency`.
-- **An optional value or a list** of the type that the design has, such as `int?` or `IReadOnlyList<int>` for an `Integer`, becomes the multiplicity of the SysML attribute: `[0..1]` or `[*]`.
-- **A changed type of a field of a value** goes through the UML property to the SysML attribute that owns it. The type name is the only text that changes in the system file: the line ends, a byte order mark and the comments of its author keep their bytes. The finding lists every plan that uses the field with its languages, whichever plan was selected, and the verification cases to run again.
-
-`rac design apply` with the token of the inspection writes the inputs, derives the designs again and accepts them as the baseline, in that order and under a journal. When a write fails, every file gets its bytes back and the baseline does not move. When the process dies, the next `apply` restores the files before it reads them. A proposal is refused when the designs have changes that nobody accepted yet, so that the review of one change never carries another.
-
-Each workspace holds `.rac-design.json` next to `.rac-scaffold.json`: the name and the type that each declaration last agreed with. It is what tells code that changed from code that did not follow a change of the system. `rac design generate` writes it for the types that it creates, and an applied inspection updates it. Commit it with the code. A workspace without one is compared with the baseline alone.
-
-`rac design inspect --from uml --plan Payments --in <dir>` reads UML files that another tool may have changed, such as those that `rac design derive --out <dir>` wrote. A changed `name` or `type` of an element that one SysML element owns goes back to the system text, and an operation added to a component goes to the refinement file. An export that nobody changed gives no finding. `--out` also writes `.rac-uml.json`, what the files held then: a change of the system since the export is out of sync, to export again, and not a proposal to undo it. Keep the record with the files.
-
-PHP is read by PHP itself: `rac design inspect --from php` runs [a reader](src/RaC.Templates.PHP/Reader/declarations.php) over `packages/<package>` with the tokenizer of the PHP toolchain, the installed `php` on Windows when there is one, and the toolchain container otherwise. The reader writes the declarations it found, with their lines and columns, to `.rac/inspect/php-declarations.json`, which is used again while the sources stay the same. A file that PHP cannot parse stops the inspection with its line. The PHP is mapped back to the design that it was generated from: a `final readonly class` is a value with the promoted parameters of its constructor as fields, a getter is a property, the PHPDoc `list<T>` and `array<K, V>` give the collections, and an `int` is an `Int64` where the design has one. PHP has one more ambiguity than C#: a new public method that takes nothing and returns a value can be a property or an operation, and the finding asks which. A constant, a trait, a public property and an `extends` of a type are not read, and are reported as such.
-
-Rust is read by syn, the parser of Rust's own macros: `rac design inspect --from rust` writes [a small reader](src/RaC.Templates.Rust/Reader/main.rs) with its `Cargo.lock` to `.rac/inspect/rust`, where cargo builds it once and runs it over `crates/<crate>/src`, with the installed cargo on Windows when there is one, and the toolchain container otherwise. The first run downloads syn and builds the reader, which takes about half a minute; the next ones use what was built. A type is public when lib.rs gives it with `pub use`, or when its module is `pub`. A struct with public fields is a value, and one with functions a component: a function of `&self` without parameters is a property, and one of `&mut self` an operation, so Rust has none of the ambiguity of PHP. A `Vec` is the list that the design has at the same place, a parameter with a default is an `Option`, and the `/// SAGA:OP-HANDLE` comment of a function is the operation of the system that it realizes. A generic type, a tuple struct, a trait that provides functions (an abstract class of the design) and the traits of the standard library that a struct implements beyond `Error` are not read, and are reported as such.
-
-A PowerShell module is read in two parts, and never imported. PowerShell's own parser reads its classes and enumerations, in [a script](src/RaC.Templates.PowerShell/Reader/declarations.ps1) that runs with the installed `pwsh` on Windows and in the toolchain container otherwise; a type that only the module loads, such as one of its C# types, is no error there. RaC's C# reader reads the C# types of `Types/`, which the module compiles, under the namespace `<Module>.PowerShell`. PowerShell ignores case, a parameter named like an automatic variable takes `Value` after its name, and a class that can be absent is written as the class: the design says which it is. A `hidden` member is not part of the module. A public property of a class and a function of the module are not read, and are reported as such.
-
-Python is read by its own `ast` module, in [a script](src/RaC.Templates.Python/Reader/declarations.py) that parses the package and never imports it. It runs with the installed `python` on Windows when it is the toolchain's version or newer, and in the toolchain container otherwise: Python 3.15 writes the lazy imports that close a cycle between modules, which an older `ast` cannot read. The types that `__init__.py` gives are public. A frozen dataclass is a value, a `Protocol` an interface, a class that extends `Enum` an enumeration, and `type X = A | B` a family. A `@property` is a property, with its setter when it can be set, `__init__` and the class methods `create` and `with_…` that return `Self` are constructors, and a name that begins with `_` is protected, so a private change is no part of the design. `int` is the integer that the design has at the same place, `T | None = None` a parameter with a default, and a docstring of one word such as `SAGA:OP-HANDLE` the operation that a method realizes. A generic type, a special method such as `__getitem__`, and an attribute of a class that is not a dataclass are not read, and are reported as such.
-
-TypeScript is read by its own parser, which builds a syntax tree and checks nothing. The workspace's TypeScript 7 gives its tree only through an API that it calls unstable, so [the reader](src/RaC.Templates.TypeScript/Reader/declarations.mjs) has its own `package.json` and `package-lock.json`, which pin `typescript` 6.0.3, the last version written in TypeScript, for the same language. npm installs it once in `.rac/inspect/typescript`, and Node runs the reader, with the installed Node on Windows and in the toolchain container otherwise. The types that `index.ts` exports are public, and a module that it exports as a namespace is a module of functions. A constant object `as const` with a type of the same name is an enumeration, a union of classes a family, and a class with read-only fields that its constructor sets a value when the design says so. A getter is a property, with its setter when it can be set, and `create` and `with…` are the constructors that the class does not declare. A member that is `private` or begins with `#` is no part of the design. A `number` is the number that the design has at the same place, an optional parameter one with a default, and a `/** SAGA:OP-HANDLE */` comment the operation that a method realizes. A generic type, an array or a map that a class extends, and the members that make an object iterable or awaitable are not read, and are reported as such.
-
-Three scripts check this path with tools that RaC did not write. `scripts/Test-ModelInterchange.ps1` reads the system with RaC and with SysML2Tools, and compares what each resolved. `scripts/Test-DesignGeneration.ps1` generates Orders from a copy of the fixture that holds no code, builds it against the package of Contracts with the installed .NET SDK, checks that the pending test fails with its ID and its reason, and that a second generation changes no file. `scripts/Test-DesignInspection.ps1` then changes that C# and the payloads of the changed message, inspects it, applies the proposals and checks that the system text differs by one type name, that inspect and derive are clean afterwards, and that generate rewrites only RaC's own files (the codec and the tests of the payloads) before it is clean too. It then builds the C#. `-Container` makes `Test-DesignGeneration.ps1` publish the package with `rac publish` and test in the container, as the other languages do. With `-Target php`, both scripts do the same for Payments: the PHP workspaces pass PHPStan and PHP-CS-Fixer, the pending check fails with its ID, a private change and an ambiguous method change nothing, and the changed field and the new method become the two proposals. With `-Target powershell`, they do it for Payments: the modules pass PSScriptAnalyzer and Pester, a hidden member changes nothing, and a renamed field of a C# record is ambiguous. With `-Target rust`, they do it for Orders: the crates pass Clippy and rustfmt, a renamed field is ambiguous, and the reader must write what the tests have as fixtures. In each language other than C#, `Test-DesignInspection.ps1` also inspects four changes of RequestPayment with the real parser, and undoes each: a new optional field, an optional value, a list, and a rename given with `--decide`. Each must be one proposal with the same edit of the system as from C#. A decided rename reads the code a second time, against the design as the rename makes it, so that what a language does not say, such as whether a TypeScript `number` is an integer, comes from the member that the new one replaces. A rename that also changes the type gives two proposals. `scripts/Test-PayloadExchange.ps1` checks the codecs of the shared package in the six languages against the payloads of the fixture. The tests of [RaC.Modeling.Tests](tests/RaC.Modeling.Tests) read the UML files with uml4net, and read the compiled C# back as the model that it was written from.
-
-`rac design patch <manifest> --plan Orders` makes the C# of a plan, and of the packages that it imports, follow a change of the system that `inspect` shows as out of sync. A rename is Roslyn's own, over every C# workspace of the system, so that each use of a field of Contracts in Orders follows it, and a type keeps its file name: `RequestPayment.cs` becomes `PaymentRequest.cs`. A new type or multiplicity changes the declaration only, as the generator writes it: the code that uses the member is yours to adapt. RaC's own files, such as the codec, are not patched: `rac design generate` writes them again. The patched code is read again in memory, and patched again when a rename hid a new type, before anything is written. `--diff` shows each changed line, and `rac design apply` with the token writes the files and the record of what the code agrees with, reads the code once more, and gives every file its bytes back when it still does not follow. Nothing is patched while the system has changes that nobody accepted. `Test-DesignInspection.ps1` renames a field in the system that Orders uses, patches, generates and builds.
-
-`rac design patch <manifest> --plan Orders --target typescript` does the same for TypeScript, with the language service of the `typescript` package that the reader pins: every use of the field in every TypeScript workspace of the system follows it, with the parameter of the constructor that sets it, and a renamed type moves to the module of its new name with each import of it. A new type is written as the generator writes it, unless it names a type of a product, which the file would have to import. The workspaces are copied to `.rac/patch`, patched there and read again with TypeScript's parser before anything is written, and the copy is removed. `Test-DesignInspection.ps1 -Target typescript` renames the field that a private method of Orders uses, patches and generates.
-
-`--target python` renames members with the rename of the language server of the `pyright` package that RaC pins, which node runs over every Python workspace of the system, each package found in its `src` folder: the uses through a type annotation and the keyword arguments of a constructor follow, in every workspace. Pyright renames a class but not the module named after it, so a renamed type is refused with what to do. A field takes the annotation that the generator writes, unless it names a type of a product. Pyright is installed once in `.rac/patch-tools/python` on Windows, and runs in the TypeScript container elsewhere. `Test-DesignInspection.ps1 -Target python` renames the field that a private method of Payments uses by a keyword argument, patches and generates.
-
-Not there yet: a patcher for PHP and Rust, whose renames by meaning run only in a language server inside their containers, and for PowerShell, whose scripts use members by name at run time; code from an activity, and the forks, joins and decisions of an activity.
-
-## Exchange requirements with ReqIF
-
-A requirements management tool such as DOORS, Polarion or ReqIF Studio reads and writes [ReqIF](https://www.omg.org/spec/ReqIF/). RaC writes the requirements of a C# specification or of a SysML system as a ReqIF file with [ReqIFSharp](https://www.nuget.org/packages/ReqIFSharp), and takes back what the tool changed as reviewed proposals, as it does for code:
-
-```powershell
-rac reqif export --spec SAGA --out saga.reqif                    # the C# specification of Saga.Rac, from its last build
-rac reqif inspect --spec SAGA --in saga.reqif --diff             # what the tool changed: findings, edits and a token
-rac reqif apply --spec SAGA --in saga.reqif --proposal <token>   # writes the characters of each value, nothing else
-
-rac design export models/plans.yaml --reqif saga.reqif           # the requirements of the system, once accepted
-rac design inspect models/plans.yaml --from reqif --in saga.reqif --diff
-rac design apply models/plans.yaml --proposal <token> --in saga.reqif
-```
-
-Both paths write the same file for the same requirement. Its ID, such as `SAGA:REQ-006`, is its `ReqIF.ForeignID`: RaC finds an object by it, and a type or an attribute by its `LONG-NAME`, never by an identifier, which a tool may regenerate when it saves. The classification uses the names of RaC.Sdk on both paths: a C# requirement states it with `Classification => new(Level.Software, Priority.Could)`, a SysML one with `@Requirement { kind = Kind::Functional; level = Level::Software; priority = Priority::Could; }`, the metadata that the [Rac library](src/RaC.Interchange.Sysml/Library/Rac.sysml) defines. What verifies a requirement and what satisfies it go with it, as objects of the file with their relations.
-
-The export also writes `.rac-reqif.json`: beside the specification project for C#, in `models/` for a system. It is what the file and RaC last agreed on, and the first of the three sides that an inspection compares, with RaC as it is and with the file. Commit it. A change that only the tool made is a proposal, one that only RaC made since the export is `out-of-sync` (export again), and one that both made is a `conflict`, which blocks every write.
-
-| What the tool changed | C# specification | SysML system |
-| --- | --- | --- |
-| The text of a requirement | The string literal of `Statement` | The `doc` of the requirement |
-| Its name | The string literal of `Title`, when the class overrides it | The name of the requirement, wherever the system uses it |
-| Its kind, level, priority or status | The enumeration member that the class writes | Its `@Requirement` metadata, added when it has none |
-| The text of what verifies it | The `How` of the criterion | The `doc` of the verification case |
-| A relation, such as `satisfies` or `verifies` | Added to or removed from the base list, as the diagram does | A finding: an allocation is a decision of the system |
-| A new or a removed object | A finding, with the class to paste for a new requirement | A finding, with the SysML to paste |
-
-Everything else is a finding that says where to make the change, such as a title that the class does not override: its name after the ID is its title. RaC never deletes what a tool removed. `apply` writes under a journal, so that a failure gives every file its bytes back, and keeps the line ends and the byte order mark of each file. What ReqIF keeps and loses is in [RaC.Interchange.ReqIF](src/RaC.Interchange.ReqIF/SUPPORT.md): formatted text becomes plain text, and the attributes, relation groups and attachments of a tool are not read.
-
-`scripts/Test-ReqifExchange.ps1` exports Saga from both paths, checks that they agree on `SAGA:REQ-006`, saves each file as a tool would (a new text, a new priority and a new identifier for every element), then inspects, applies and checks that only those lines changed and that a second inspection is clean. No other ReqIF tool has read these files yet.
-
 ## Package registries
 
 A product takes another product of this repository as a package, as it would outside the repository. [Registries](Registries) holds one local registry per language. Each is a folder that the language's package manager reads by itself, so there is no server to run. Git ignores the packages.
 
-### C#
+### C #
 
 The build publishes and restores by itself. `Registries/.nuget` holds:
 
@@ -323,8 +371,6 @@ The build publishes and restores by itself. `Registries/.nuget` holds:
 | [nuget.config](Registries/.nuget/nuget.config) | The packages that come from the local feed. Everything else comes from nuget.org. Every project restores with this file. |
 | [Publish.targets](Registries/.nuget/Publish.targets) | The products that others use. Each restore packs them first, so a new clone builds with one command. |
 | `feed/` | The packages. Git ignores them. |
-
-A C# workspace that the build does not know names its products in `rac.toolchain.json`, as the other languages do below; a product workspace that `rac scaffold` or `rac design generate` writes names its own. `rac publish` packs them in the container into `feed/`, and `rac test` copies that folder to `.rac/registry` of each workspace, where the `nuget.config` of a plan that `rac design generate` writes reads its packages.
 
 Builder uses Result this way: [Builder.CSharp.csproj](examples/Builder/Builder.CSharp/Builder.CSharp/Builder.CSharp.csproj) has `<PackageReference Include="Result.CSharp" />`, and [Directory.Packages.props](Directory.Packages.props) holds its version. After a change in Result, build as usual: Builder is compiled against the new package, even under the same version number. A `.Rac` project still references its own C# product as a project, because the links from a specification to the code need it.
 
